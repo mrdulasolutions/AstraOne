@@ -143,6 +143,7 @@ let acting = false;
 const actionPointer = require('./actionPointer').createActionPointer({
   getOptions: () => options,
   windowAnchor: nativeAccess?.windowAnchor,
+  displayArea: () => (feed || live)?.area,
   idleChanged: (active) => {
     if (acting === active) return;
     acting = active;
@@ -518,10 +519,14 @@ function selectedDisplay() {
 function captureTarget() {
   if (options.scope === 'all')
     return { layout: displayLayout(loadPrefs().allDisplayIds, screen.getAllDisplays()), display: null };
-  return { display: options.scope === 'picker' ? null : selectedDisplay().id };
+  if (options.scope === 'picker') return { display: null };
+  const chosen = screen.getAllDisplays().find((d) => d.id === options.displayId);
+  if (!chosen) throw Error('Display disconnected. Select a screen in Privacy.');
+  return { display: chosen.id, area: { ...chosen.bounds } };
 }
 function sharedBounds() {
-  return feed?.layout || live?.layout || selectedDisplay().bounds;
+  const owner = feed || live;
+  return owner?.layout || owner?.area || selectedDisplay().bounds;
 }
 function monitors() {
   return screen.getAllDisplays().map((d, i) => ({
@@ -962,6 +967,9 @@ function initAgentStack() {
     access: () => !access || access.canControl(),
     driver: () => require('@nut-tree-fork/libnut/dist/import_libnut').libnut,
     bounds: sharedBounds,
+    // Pin non-spatial input to the same capture as coordinate-based input.
+    displayArea: () => (feed || live)?.area,
+    windowAnchor: nativeAccess?.windowAnchor,
     // Never fall back to moving the user's Mac cursor if native targeting fails.
     pointerEvent:
       process.platform === 'darwin'
@@ -1162,6 +1170,7 @@ function setupIpc() {
     const target = captureTarget();
     feed = createScreen(id, provider, target.display);
     feed.layout = target.layout;
+    feed.area = target.area;
     feed.testDirect =
       test === true && mainWindow.isVisible() && activity.settings && options.scope !== 'picker';
     displayRequest = true;
@@ -1272,14 +1281,16 @@ function setupIpc() {
         model: loadPrefs().liveModel || liveModel,
         share: !!share,
         control: !!control,
-        layout: target.layout,
+        layout: target.layout || target.area,
         currentApp,
         useTool: (id, args, signal) => {
+          if (live?.sessionId !== sessionId || signal.aborted) throw Error('This Live session ended.');
           if (displayRequest || live?.viewOnly)
             throw Error('Desktop actions need direct display access. Check Screen Recording in Permissions.');
           return useDesktop(id, args, signal, 'live');
         },
         emit: (msg) => {
+          if (live?.sessionId !== sessionId) return;
           if (msg.type === 'end') {
             live = null;
             resetDisplayRequest();

@@ -47,7 +47,9 @@ function createDisplayAccess({
       clear();
       return { error: 'Display selection expired.' };
     }
-    const canPick = picker && !part && !owner.testDirect;
+    const single = (screen.getAllDisplays?.().length ?? 1) === 1;
+    // A system picker cannot prove which of multiple displays the user picked.
+    const canPick = picker && !part && !owner.testDirect && (owner.display == null || single);
     const permission =
       process.platform === 'darwin'
         ? (screenPermission?.() ?? systemPreferences.getMediaAccessStatus('screen'))
@@ -58,7 +60,7 @@ function createDisplayAccess({
     }
     const selected = await selectDisplay({
       primary: part?.id ?? owner.display ?? screen.getPrimaryDisplay().id,
-      single: (screen.getAllDisplays?.().length ?? 1) === 1,
+      single,
       list: (opts) => desktopCapturer.getSources(opts),
       picker: canPick,
       permission: forcePicker && canPick ? 'unknown' : permission,

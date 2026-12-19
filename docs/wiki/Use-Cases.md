@@ -50,6 +50,10 @@ Open two versions of a public document, one on each monitor. Make both revision 
 
 Astra uses the arrangement in macOS Displays, including different scaling, heights and offsets. If you need to target a small control on an ultrawide monitor, try sharing that monitor alone. Check the annotation against the dates on screen. Switch back to one display when you finish.
 
+Use the display selector in the menu or **Settings → Privacy**. The menu bar shows the display number or **All displays**. In a screen-sharing Gemini Live session, changing displays ends the old conversation and reconnects. Wait for the new display name and microphone status before speaking. Switching ends Full Bypass. Recent requests remain visible locally, and Astra starts new model context for the selected screen.
+
+For a named click or keystroke, bring the target window onto the shared display first. If the app has windows on both monitors, focus the one you want. Changing the selection does not move your windows.
+
 ## Talk through a changing screen
 
 You can check the connection first using **Settings → Voice → Test Live**. This sends setup information only. Choose **Gemini Live** in the provider menu, review the notice and select **Voice + display** or **Voice + all displays**. Wait for the green microphone and display status. **Voice only** has no desktop tools. Google receives live microphone audio and display frames. Open a sample chart and ask “What changed when I switched from monthly to weekly?” Change the chart, then interrupt with “Focus on the last two weeks.” End Live when finished.

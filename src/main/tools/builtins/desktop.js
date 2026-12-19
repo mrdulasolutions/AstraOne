@@ -3,7 +3,7 @@
 const { setTimeout: pause } = require('node:timers/promises');
 const { Worker } = require('node:worker_threads');
 
-const { position, inspectionTargets } = require('../../displayLayout');
+const { position, inspectionTargets, inside } = require('../../displayLayout');
 const { resolve: resolveApp } = require('../../../shared/commands');
 const marks = ['circle', 'highlight', 'point'];
 const finderActions = ['openFolder', 'revealItem', 'findFiles'];
@@ -249,6 +249,14 @@ async function inspect(signal, bundleId) {
   }
 }
 
+function checkWindow(env, app, required = true) {
+  const area = env.displayArea?.();
+  if (!area || !env.windowAnchor) return;
+  const window = env.windowAnchor(resolveApp(app)?.id || '');
+  if ((window || required) && !inside(area, window))
+    throw Error('Focus the target window on the selected display or switch displays before continuing.');
+}
+
 async function execute(args, env, signal, bypass = false) {
   validate('astra.desktop', args);
   if (bypass && env.grantSignal) signal = AbortSignal.any([signal, env.grantSignal()]);
@@ -265,6 +273,8 @@ async function execute(args, env, signal, bypass = false) {
     if (!target) throw Error('Could not identify the target window. No input was sent.');
   }
   const app = resolveApp(finderActions.includes(args.action) ? 'Finder' : args.app);
+  if (app && !finderActions.includes(args.action) && args.action !== 'newDocument')
+    checkWindow(env, args.app, closesTab(args));
   // Never pass keystrokes, typed content or inspection results to the overlay.
   const begin = (point) =>
     env.actionPointer?.begin(
@@ -283,6 +293,8 @@ async function execute(args, env, signal, bypass = false) {
     namedPress && env.actionPointer
       ? async (center) => {
           signal.throwIfAborted();
+          const area = env.displayArea?.();
+          if (area && !inside(area, center)) throw Error('That button is outside the selected display.');
           visual = begin(center);
           if (visual) await visual.landed;
           signal.throwIfAborted();
@@ -304,6 +316,7 @@ async function execute(args, env, signal, bypass = false) {
 async function dispatch(args, env, signal, bypass, point, target, beforePress) {
   if (finderActions.includes(args.action)) return env.applications.finder(args, signal);
   if (args.action === 'newDocument') return env.applications.newDocument(signal);
+  if (closesTab(args) || opensTab(args)) checkWindow(env, args.app, closesTab(args));
   if (closesTab(args)) return env.applications.closeTab(args.app, signal);
   if (opensTab(args)) return env.applications.newTab(args.app, signal);
   if (args.action === 'activateApp') return env.applications.activate(args.app, signal);
@@ -319,9 +332,13 @@ async function dispatch(args, env, signal, bypass, point, target, beforePress) {
     signal.throwIfAborted();
     if (lostFocus()) throw Error('The target app lost focus. No input was sent.');
     if (env.focused()) throw new Error('No destination selected. Switch apps after approving.');
+    checkWindow(env, args.app);
     if (args.action === 'inspect') {
       const result = await inspect(signal, resolveApp(args.app)?.id);
-      return env.bounds ? inspectionTargets(result, env.bounds()) : result;
+      if (!env.bounds) return result;
+      const mapped = inspectionTargets(result, env.bounds());
+      if (env.displayArea?.()) mapped.controls = mapped.controls.filter((c) => c.target);
+      return mapped;
     }
     if (
       args.action === 'fillField' ||
@@ -329,7 +346,7 @@ async function dispatch(args, env, signal, bypass, point, target, beforePress) {
       (args.action === 'type' && env.applications?.control)
     ) {
       if (!env.applications?.control) throw Error('Accessibility controls require macOS.');
-      return env.applications.control(args, signal, beforePress);
+      return env.applications.control(args, signal, beforePress, env.displayArea?.());
     }
   }
   const driver = point && env.pointerEvent ? null : env.driver();
@@ -342,11 +359,13 @@ async function dispatch(args, env, signal, bypass, point, target, beforePress) {
       signal.throwIfAborted();
       if (lostFocus() || env.focused() || driver.getActiveWindow() !== target)
         throw new Error('Typing stopped because focus changed.');
+      checkWindow(env, args.app);
       driver.typeString(ch);
       await pause(5, null, { signal });
     }
   } else if (args.action === 'key') {
     if (lostFocus()) throw Error('The target app lost focus. No key was sent.');
+    checkWindow(env, args.app);
     if (args.modifiers?.length) driver.keyTap(args.key, args.modifiers);
     else driver.keyTap(args.key);
   } else {
@@ -389,22 +408,21 @@ async function withAppContext(args, result, env, signal) {
     if (!current()) return result;
     await pause(160, null, { signal });
     if (!current()) return result;
+    checkWindow(env, name);
     const read = env.readControls || inspect;
     const snapshot = await read(signal, app.id);
     if (!current()) return result;
     const visible = inspectionTargets(snapshot, env.bounds()).controls.filter(
       (c) => c.target && c.label && c.size[0] > 1 && c.size[1] > 1,
     );
-    const controls = visible
-      .slice(0, 48)
-      .map(({ role, label, target, enabled, expanded, selected }) => ({
-        role,
-        label,
-        target,
-        enabled,
-        expanded,
-        selected,
-      }));
+    const controls = visible.slice(0, 48).map(({ role, label, target, enabled, expanded, selected }) => ({
+      role,
+      label,
+      target,
+      enabled,
+      expanded,
+      selected,
+    }));
     return {
       ...result,
       context: { app: app.name, partial: !!snapshot.partial || visible.length > controls.length, controls },

@@ -49,7 +49,10 @@ function displayOptions() {
 async function changeOptions(changes) {
   const stop = changes.scope && changes.scope !== preferences.scope;
   preferences = await api.preferences(changes);
-  if (stop) feed.stop();
+  if (stop) {
+    previousDisplayTurn = historyTurns.at(-1);
+    feed.stop();
+  }
   displayOptions();
 }
 function engines() {
@@ -109,6 +112,55 @@ async function completeSetup() {
   closeSettings();
   setReply('');
 }
+let switchingDisplay = false;
+function displayName() {
+  if (preferences.scope === 'all') return 'All displays';
+  if (preferences.scope === 'picker') return 'Selected window';
+  return preferences.displays?.find((d) => d.id === preferences.displayId)?.label || 'Selected display';
+}
+function updateDisplayLocks() {
+  const disabled = !!(switchingDisplay || job || pendingApproval || (live.active && !live.canSwitchDisplay));
+  $('menuDisplay').disabled = $('settingsDisplay').disabled = disabled;
+}
+async function switchDisplay(value) {
+  const all = value === 'all';
+  if (!value || switchingDisplay || job || pendingApproval || (live.active && !live.canSwitchDisplay)) {
+    renderDisplays();
+    return;
+  }
+  if (
+    all
+      ? preferences.scope === 'all' && preferences.allReady
+      : preferences.scope === 'primary' && preferences.displayId === Number(value)
+  )
+    return;
+  const selection = all
+    ? { scope: 'all', allDisplayIds: preferences.displays.map((d) => d.id) }
+    : { displayId: Number(value) };
+  const resumeLive = live.canSwitchDisplay;
+  const resumeFeed = feed.active && !feed.viewOnly;
+  const control = mode !== 'guide';
+  const ticket = epoch;
+  switchingDisplay = true;
+  updateDisplayLocks();
+  try {
+    // Close the old media and conversation before changing the coordinate space.
+    // A new Live session prevents previous monitor frames influencing new actions.
+    if (live.active) live.stop();
+    feed.stop();
+    previousDisplayTurn = historyTurns.at(-1);
+    await changeOptions(selection);
+    if (epoch !== ticket) return;
+    if (resumeLive) await live.start(true, control);
+    else if (resumeFeed) await feed.start(activeProvider, true);
+  } catch (e) {
+    setReply(e.message);
+    renderDisplays();
+  } finally {
+    switchingDisplay = false;
+    updateMenu();
+  }
+}
 function renderDisplays() {
   if (!preferences.displays) return;
   const all = preferences.scope === 'all';
@@ -124,7 +176,7 @@ function renderDisplays() {
       return choice(
         d.id,
         d.label + (duplicate ? ' · ' + (i + 1) : ''),
-        d.primary ? 'Main · ' + d.resolution : d.resolution,
+        'Display ' + (i + 1) + (d.primary ? ' · Main · ' : ' · ') + d.resolution,
         'monitor',
       );
     });
@@ -132,24 +184,7 @@ function renderDisplays() {
       screens.push(choice('all', 'All displays', screens.length + ' screens', 'panels-top-left'));
     if (missing) screens.push(new Option('Disconnected · Choose display', ''));
     setChoices(selector, screens, missing ? '' : all ? 'all' : String(preferences.displayId));
-    selector.onchange = async () => {
-      if (!selector.value) return;
-      const resume = feed.active && !feed.viewOnly;
-      try {
-        await changeOptions(
-          selector.value === 'all'
-            ? { scope: 'all', allDisplayIds: preferences.displays.map((d) => d.id) }
-            : { displayId: Number(selector.value) },
-        );
-        if (resume) {
-          feed.stop();
-          await feed.start(activeProvider, true);
-        }
-      } catch (e) {
-        setReply(e.message);
-        renderDisplays();
-      }
-    };
+    selector.onchange = () => switchDisplay(selector.value);
   }
 }
 function wireSettings() {
@@ -157,7 +192,10 @@ function wireSettings() {
     preferences.displays = displays;
     preferences.allReady = allReady;
     displayOptions();
-    if (interrupted) setReply('Display changed. Select your display and start sharing again.');
+    if (interrupted) {
+      previousDisplayTurn = historyTurns.at(-1);
+      setReply('Display changed. Select your display and start sharing again.');
+    }
   });
 
   displayOptions();

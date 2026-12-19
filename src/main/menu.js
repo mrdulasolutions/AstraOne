@@ -29,7 +29,7 @@ function companion() {
     if (win && !win.isDestroyed()) win.hide();
     x = y = undefined;
   }
-  function update(show, options) {
+  function update(show, options, pinDisplay) {
     stop();
     if (!show || !options.pointer) return;
     if (!win || win.isDestroyed()) {
@@ -57,10 +57,12 @@ function companion() {
       void win.loadFile(join(__dirname, '../renderer/pointer.html'));
     }
     const ease = { slow: 0.13, normal: 0.27, fast: 0.53 }[options.speed];
+    const pinned = pinDisplay && screen.getAllDisplays().find((d) => d.id === options.displayId);
     function move() {
       const mouse = screen.getCursorScreenPoint();
-      const display = options.follow ? screen.getDisplayNearestPoint(mouse) : screen.getPrimaryDisplay();
-      const target = position(mouse, display.workArea, options.follow);
+      const nearby = screen.getDisplayNearestPoint(mouse);
+      const display = pinned || (options.follow ? nearby : screen.getPrimaryDisplay());
+      const target = position(mouse, display.workArea, options.follow && display.id === nearby.id);
       const snap = x === undefined || Math.hypot(target.x - x, target.y - y) > 480;
       const blend = (a, b) => (snap || Math.abs(b - a) < 0.7 ? b : a + (b - a) * ease);
       const nx = blend(x, target.x),
@@ -94,6 +96,9 @@ function createMenu({ command, panic, quit }) {
     if (previous === key) return;
     previous = key;
     const { docked, working, sharing, mic, listening, bypass, live, approval } = status;
+    const index = options.displays?.findIndex((d) => d.id === options.displayId) ?? -1;
+    const specific =
+      sharing && status.screenReady && options.scope === 'primary' && index >= 0 && options.displays.length > 1;
     const label = [
       bypass ? 'Bypass' : '',
       live
@@ -107,11 +112,19 @@ function createMenu({ command, panic, quit }) {
             : mic
               ? 'Mic'
               : '',
-      sharing ? (options.scope === 'all' ? 'All displays' : 'Sharing') : '',
+      sharing
+        ? options.scope === 'all'
+          ? 'All displays'
+          : specific
+            ? 'Display ' + (index + 1)
+            : 'Sharing'
+        : '',
     ]
       .filter(Boolean)
       .join(' · ');
-    tray.setToolTip('AstraOne' + (label ? ' · ' + label : ''));
+    tray.setToolTip(
+      'AstraOne' + (label ? ' · ' + label : '') + (specific ? ' · ' + options.displays[index].label : ''),
+    );
     if (process.platform === 'darwin') tray.setTitle(label ? ' ' + label : '');
     const item = (label, name, enabled = true) => ({ label, enabled, click: () => command(name) });
     const available = !working && !approval && !live;
@@ -146,7 +159,7 @@ function createMenu({ command, panic, quit }) {
       { label: 'Stop and clear session', accelerator: 'CommandOrControl+Escape', click: panic },
       { label: 'Quit AstraOne', click: quit },
     ]);
-    pointer.update(!status.acting && docked && !working && !listening && !approval && !live, options);
+    pointer.update(!status.acting && docked && !working && !listening && !approval && !live, options, specific);
   }
   return {
     refresh,

@@ -174,8 +174,8 @@ function createApplications(native, run = promisify(execFile)) {
     return { verified: true, message: 'Opened ' + item + ' in ' + name + '.' };
   }
   const finder = (args, signal) => require('./finder').finder(args, signal, run);
-  const control = (args, signal, beforePress) =>
-    require('./controls').control(args, resolve(args.app)?.id, signal, beforePress);
+  const control = (args, signal, beforePress, area) =>
+    require('./controls').control(args, resolve(args.app)?.id, signal, beforePress, area);
   return { activate, newTab, closeTab, newDocument, isFront, finder, control };
 }
 module.exports = { createApplications, tabScript, closeTabScript };

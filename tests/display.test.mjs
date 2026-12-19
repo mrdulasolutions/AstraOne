@@ -345,3 +345,25 @@ test('The screen compositor draws a Retina track and a wider 1× track in logica
     [3440, seam, 0, canvas.width - seam, canvas.height],
   ]);
 });
+
+test('A pinned monitor cannot fall back to another screen or the system picker', async () => {
+  const owner = { display: 99 },
+    win = { isVisible: () => true };
+  const access = createDisplayAccess({
+    getOwner: () => owner,
+    getWindow: () => win,
+    picker: true,
+    electron: {
+      session: {
+        defaultSession: {
+          setDisplayMediaRequestHandler: (handler, opts) => assert.equal(opts.useSystemPicker, false),
+        },
+      },
+      screen: { getAllDisplays: () => [{ id: 1 }, { id: 99 }] },
+      desktopCapturer: { getSources: async () => [{ display_id: '1' }] },
+      systemPreferences: { getMediaAccessStatus: () => 'granted' },
+    },
+  });
+  assert.match((await access.prepare(owner)).error, /unavailable/);
+  assert.match(layoutHint({ x: -3440, y: 60, width: 3440, height: 1440 }), /Exactly one display/);
+});

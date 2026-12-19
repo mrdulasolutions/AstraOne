@@ -138,6 +138,12 @@ function createLive({ status, caption, changed }, bridge = window.glass) {
     get ready() {
       return current?.phase === 'ready';
     },
+    get canSwitchDisplay() {
+      return current?.phase === 'ready' && current.hasVideo && !current.viewOnly;
+    },
+    get viewOnly() {
+      return !!current?.viewOnly;
+    },
     get sharing() {
       return !!current?.hasVideo;
     },

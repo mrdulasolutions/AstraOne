@@ -180,6 +180,7 @@ let catalog = {},
 let epoch = 0,
   job,
   historyTurns = [],
+  previousDisplayTurn,
   task = '',
   speechEpoch = 0;
 const api = window.glass;
@@ -337,6 +338,7 @@ async function refreshState() {
   if (activeProvider !== s.provider) {
     feed.stop();
     historyTurns = [];
+    previousDisplayTurn = undefined;
     renderHistory();
     clearAnswer();
   }
@@ -425,7 +427,7 @@ const live = createLive({
             ? 'Microphone + window · View only'
             : preferences.scope === 'all'
               ? 'Microphone + all displays'
-              : 'Microphone + display';
+              : 'Microphone + ' + displayName();
     $('btnLive').querySelector('span').textContent = on ? 'End live' : 'Gemini Live';
     for (const id of ['btnMic', 'screen', 'providerChip', 'btnSettings', 'mode', 'btnReplySpeak'])
       $(id).disabled = on;
@@ -470,6 +472,7 @@ async function send(spoken) {
     setReply('Finish dictation before sending.');
     return;
   }
+  if (switchingDisplay) return setReply('Wait for the selected display to connect.');
   if (live.active) {
     if (!live.send(prompt)) return setReply('Gemini Live is still connecting. Send once it’s listening.');
     $('prompt').value = '';
@@ -497,7 +500,9 @@ async function send(spoken) {
   }
   const ticket = ++epoch;
   const previous = job;
-  const context = [...historyTurns];
+  // Recents stay available locally. A new display starts a new model context.
+  const boundary = historyTurns.indexOf(previousDisplayTurn) + 1;
+  const context = historyTurns.slice(boundary);
   if (previous) {
     context.push(
       { role: 'user', content: task },
@@ -536,6 +541,7 @@ async function send(spoken) {
     if (r.needsAttention || !r.text?.trim()) compactView(false);
     $('question').textContent = task;
     historyTurns = [
+      ...historyTurns.slice(0, boundary),
       ...context,
       { role: 'user', content: prompt },
       { role: 'assistant', content: r.text },
@@ -566,6 +572,7 @@ function reset() {
   job = null;
   task = captionSide = '';
   historyTurns = [];
+  previousDisplayTurn = undefined;
   if (micRecorder) {
     micRecorder.onstop = micRecorder.ondataavailable = null;
     stopMicRecording();
@@ -764,6 +771,7 @@ function connect() {
 
   $('btnReplyClose').onclick = () => {
     historyTurns = [];
+    previousDisplayTurn = undefined;
     renderHistory();
     clearAnswer();
   };
@@ -2020,7 +2028,9 @@ function updateMenu(openSize = null) {
   $('menuState').classList.toggle('needsSetup', !live.active && !!needsSetup);
   $('contextText').textContent = live.active
     ? live.ready
-      ? 'Streaming to Google'
+      ? live.sharing
+        ? (live.viewOnly ? 'Window' : displayName()) + ' → Google'
+        : 'Mic → Google'
       : 'Gemini Live setup'
     : sharing
       ? feed.ready
@@ -2028,7 +2038,7 @@ function updateMenu(openSize = null) {
           ? 'Selected view on request'
           : preferences.scope === 'all'
             ? 'All displays shared on request'
-            : 'Screen shared on request'
+            : displayName() + ' on request'
         : 'Starting screen share…'
       : 'Screen sharing off';
   if (spec?.backup && !live.active) $('contextText').textContent += ' · Backup: ' + catalog[spec.backup].name;
@@ -2048,7 +2058,7 @@ function updateMenu(openSize = null) {
     approval: !!pendingApproval,
     modal: authorizing || $('disclosure').open,
   });
-  $('menuDisplay').disabled = !!(running || pendingApproval || live.active);
+  updateDisplayLocks();
   $('providerChip').disabled = !!(running || pendingApproval || live.active || micRecorder);
   for (const b of document.querySelectorAll('#quickModes button')) b.disabled = !!(running || pendingApproval);
   $('wakeButton').setAttribute('aria-pressed', String(voiceEnabled));
@@ -2184,7 +2194,7 @@ const guide = createAccessGuide({
       return voicePhase === 'standby' ? 'Listening' : voicePhase === 'loading' ? 'Starting…' : voicePhase;
   },
   start(key, test = false) {
-    if (job || pendingApproval || live.active || micRecorder) return;
+    if (switchingDisplay || job || pendingApproval || live.active || micRecorder) return;
     if (key === 'screen') {
       if (preferences.scope === 'picker') return;
       if (

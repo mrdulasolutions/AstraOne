@@ -61,11 +61,11 @@ For a provider, keep credentials in the main process, propagate abort signals, a
 | `npm run test:finder` | Opens a temporary Finder window and verifies selection of a scratch file on macOS. Requires Automation access to Finder. |
 | `npm run test:aside` | Optional real Aside CLI tool discovery through an independent A2A SDK server and MCP. Requires Aside on PATH. No browser actions. |
 | `npm run test:activation` | macOS foreground changes through Electron. Opens or switches to Finder, Chrome and Aside. Requires both browsers. |
-| `npm run test:browser-actions -- Aside` | macOS browser actions on each connected display. Substitute `Chrome` for Aside. Append a logical width such as `3440` to select a display. |
+| `npm run test:browser-actions -- Aside` | macOS browser actions on each connected display. Substitute `Chrome` for Aside. Append a logical width such as `3440` to select a display. Add `--single` after the width to test single-display coordinates and rejection of button and field actions on the other screen. |
 | `npm run test:cursor` | Optional macOS test. Uses Accessibility to send clicks and wheel events only to a temporary test window on each monitor. Leave the physical mouse still for the position assertion. |
 | `npm run test:pointer` | Isolated cursor renderer, display edges, labels and cancellation |
 | `npm run test:desktop` | Temporary profile, simulated providers and permissions, onboarding, approval and screen flows |
-| `npm run test:startup` | Menu lifecycle, sharing and wake startup with simulated grants and local speech files |
+| `npm run test:startup` | Menu lifecycle, sharing, wake startup, and single/all display switches with synthetic streams and a simulated Gemini transport |
 | `npm run test:voice` | Generated speech through the audio worklet and actual local recognizer with simulated actions |
 
 The browser actions suite needs Accessibility and Automation permission. It opens a temporary window in your regular browser profile and serves an editor on loopback. Leave the window in front and avoid using the keyboard or mouse until the test finishes. The suite checks window placement, activation, a Show more button nested beneath 27 accessibility groups after 950 entries, three adjacent targets, duplicate and disabled labels, field entry, selection, font size, highlight, underline, link navigation and tab IDs. It checks the requested cursor destination with a simulated animation delay. Use `test:pointer` for the renderer and `test:cursor` for native event delivery. These tests use controlled content and do not send your desktop to a model.

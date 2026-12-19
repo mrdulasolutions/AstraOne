@@ -272,3 +272,51 @@ test('Full Bypass runs an enabled MCP tool followed by a desktop action without 
   );
   assert.equal(calls[1][0], 'mouseClick');
 });
+
+test('A single shared display rejects window controls, keys and tab changes on another screen', async () => {
+  const calls = [];
+  const env = {
+    ...makeEnv(calls),
+    displayArea: bounds,
+    windowAnchor: () => ({ x: -1, y: 8 }),
+    applications: { activate: assert.fail, control: assert.fail, closeTab: assert.fail, newTab: assert.fail },
+  };
+  for (const action of [
+    { action: 'pressControl', label: 'Show more' },
+    { action: 'fillField', label: 'City', text: 'A' },
+    { action: 'type', text: 'Test' },
+    { action: 'inspect' },
+    { action: 'key', key: 'a', modifiers: ['cmd'] },
+    { action: 'closeTab' },
+    { action: 'newTab' },
+  ]) {
+    await assert.rejects(
+      execute({ ...action, app: 'Aside' }, env, new AbortController().signal, true),
+      /selected display/,
+    );
+  }
+  assert.deepEqual(calls, []);
+});
+
+test('A spanning window cannot send the action cursor to an unshared control', async () => {
+  const calls = [];
+  const env = {
+    ...makeEnv(calls),
+    displayArea: bounds,
+    windowAnchor: () => ({ x: 7, y: 12 }),
+    actionPointer: { begin: assert.fail },
+    applications: {
+      activate: async () => {},
+      isFront: () => true,
+      control: async (args, signal, beforePress, area) => {
+        assert.deepEqual(area, bounds());
+        await beforePress({ x: 1920, y: 25 });
+        assert.fail('No input allowed.');
+      },
+    },
+  };
+  await assert.rejects(
+    execute({ action: 'pressControl', app: 'Aside', label: 'Go' }, env, new AbortController().signal, true),
+    /outside the selected display/,
+  );
+});

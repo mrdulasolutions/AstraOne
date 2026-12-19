@@ -201,8 +201,8 @@ static bool confirmedInsertion(AXUIElementRef node, CFIndex start, NSString *tex
 // sent to a model. A failed verification never causes a second write.
 static napi_value control(napi_env env, napi_callback_info info) {
   @autoreleasepool {
-    size_t argc = 6;
-    napi_value argv[6];
+    size_t argc = 7;
+    napi_value argv[7];
     napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
     if (argc < 5)
       return failure(env, "Missing control parameters.");
@@ -256,8 +256,32 @@ static napi_value control(napi_env env, napi_callback_info info) {
       return failure(env, "Secure fields cannot receive text from AstraOne.");
     if ([attribute(node, kAXEnabledAttribute) isEqual:@NO])
       return failure(env, "This control is disabled.");
+    auto center = [&]() -> CGPoint {
+      id p = attribute(node,kAXPositionAttribute), s = attribute(node,kAXSizeAttribute);
+      CGPoint pos; CGSize size;
+      if (!p || !s || CFGetTypeID((__bridge CFTypeRef)p) != AXValueGetTypeID() ||
+          CFGetTypeID((__bridge CFTypeRef)s) != AXValueGetTypeID() ||
+          !AXValueGetValue((__bridge AXValueRef)p,kAXValueTypeCGPoint,&pos) ||
+          !AXValueGetValue((__bridge AXValueRef)s,kAXValueTypeCGSize,&size) ||
+          size.width <= 0 || size.height <= 0) return CGPointMake(NAN,NAN);
+      return CGPointMake(floor(pos.x + size.width/2),floor(pos.y + size.height/2));
+    };
+    CGRect area = CGRectZero;
+    if (argc >= 7) {
+      double numbers[4];
+      for (int i=0; i<4; ++i) {
+        napi_value value;
+        if (napi_get_element(env,argv[6],i,&value) != napi_ok ||
+            napi_get_value_double(env,value,&numbers[i]) != napi_ok || !isfinite(numbers[i]))
+          return failure(env,"Invalid display bounds.");
+      }
+      area = CGRectMake(numbers[0],numbers[1],numbers[2],numbers[3]);
+      if (CGRectIsEmpty(area) || !CGRectContainsPoint(area,center()))
+        return failure(env,"The control is outside the selected display. No input was sent.");
+    }
     auto current = [&]() {
-      return sameNode(window, attribute(app, kAXFocusedWindowAttribute)) &&
+      return (argc < 7 || CGRectContainsPoint(area,center())) &&
+             sameNode(window, attribute(app, kAXFocusedWindowAttribute)) &&
              [attribute(app, kAXFrontmostAttribute) isEqual:@YES] && !cancelled(query);
     };
     if (label.length && [cleanLabel(controlLabel(node)) caseInsensitiveCompare:cleanLabel(label)] != NSOrderedSame)
@@ -267,17 +291,8 @@ static napi_value control(napi_env env, napi_callback_info info) {
         return failure(env, "The target changed. No press was sent.");
       // Hand the resolved center, never content, to the isolated cursor.
       // Keep the exact AX object alive until the animation lands.
-      auto center = [&]() -> CGPoint {
-        id p = attribute(node,kAXPositionAttribute), s = attribute(node,kAXSizeAttribute);
-        CGPoint pos; CGSize size;
-        if (!p || !s || CFGetTypeID((__bridge CFTypeRef)p) != AXValueGetTypeID() ||
-            CFGetTypeID((__bridge CFTypeRef)s) != AXValueGetTypeID() ||
-            !AXValueGetValue((__bridge AXValueRef)p,kAXValueTypeCGPoint,&pos) ||
-            !AXValueGetValue((__bridge AXValueRef)s,kAXValueTypeCGSize,&size) ||
-            size.width <= 0 || size.height <= 0) return CGPointMake(NAN,NAN);
-        return CGPointMake(floor(pos.x + size.width/2),floor(pos.y + size.height/2));
-      };
-      if (argc == 6) {
+      napi_valuetype callback;
+      if (argc >= 6 && napi_typeof(env,argv[5],&callback) == napi_ok && callback == napi_function) {
         CGPoint before = center();
         if (isfinite(before.x) && isfinite(before.y)) {
           napi_value coords[2], receiver, ok;

@@ -17,6 +17,15 @@ function displayLayout(ids, screens) {
   const height = Math.max(...displays.map((d) => d.y + d.height)) - y;
   return { x, y, width, height, displays };
 }
+function inside(bounds, point) {
+  return (
+    !!point &&
+    point.x >= bounds.x &&
+    point.x < bounds.x + bounds.width &&
+    point.y >= bounds.y &&
+    point.y < bounds.y + bounds.height
+  );
+}
 function containingDisplay(bounds, point) {
   if (!bounds.displays) return bounds;
   const display = bounds.displays.find(
@@ -45,7 +54,9 @@ function normalized(point, bounds) {
   return { x: axis(point.x, bounds.x, bounds.width), y: axis(point.y, bounds.y, bounds.height) };
 }
 function layoutHint(bounds) {
-  if (!bounds?.displays) return '';
+  if (!bounds) return '';
+  if (!bounds.displays)
+    return 'Exactly one display is shared. Use 0–1000 across this frame alone. Never use another display or a previous view. If the requested app is elsewhere, ask the user to bring it onto this display.';
   const regions = bounds.displays.map((d) => {
     const first = normalized(d, bounds);
     const last = normalized({ x: d.x + d.width - 1, y: d.y + d.height - 1 }, bounds);
@@ -81,6 +92,7 @@ module.exports = {
   displayLayout,
   sameDisplays,
   containingDisplay,
+  inside,
   inspectionTargets,
   layoutHint,
   normalized,

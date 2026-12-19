@@ -4,7 +4,7 @@ const { Worker } = require('node:worker_threads');
 
 // Keep AX traversal off the main thread. Worker.terminate() cannot interrupt
 // native code, so hand it a shared cancellation flag as well.
-async function control(args, bundle, signal, beforePress) {
+async function control(args, bundle, signal, beforePress, area) {
   if (process.platform !== 'darwin') throw Error('Accessibility controls require macOS.');
   const stop = AbortSignal.any([signal, AbortSignal.timeout(7500)]);
   stop.throwIfAborted();
@@ -22,6 +22,10 @@ async function control(args, bundle, signal, beforePress) {
       Atomics.wait(w.landing,0,0,1800);
       return Atomics.load(w.landing,0)===1;
     });
+    if(w.area) {
+      if(!w.animate) args.push(undefined);
+      args.push([w.area.x,w.area.y,w.area.width,w.area.height]);
+    }
     parentPort.postMessage(require(w.path).control(...args));`,
     {
       eval: true,
@@ -34,6 +38,7 @@ async function control(args, bundle, signal, beforePress) {
         cancelled,
         landing,
         animate: !!beforePress,
+        area,
       },
     },
   );

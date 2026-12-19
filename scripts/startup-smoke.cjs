@@ -63,6 +63,26 @@ global.fetch = async () => {
   calls++;
   throw Error('Unexpected provider request');
 };
+// Use the actual session and capture IPC. Only the transport to Google is stubbed.
+const sessions = [];
+require(path.join(root, 'src/main/providers/live.js')).startLive = ({ emit, layout, useTool }) => {
+  const session = {
+    emit,
+    hint: layout,
+    useTool,
+    frames: 0,
+    input(kind) {
+      if (kind === 'video') this.frames++;
+    },
+    stop() {
+      this.ended = true;
+      emit({ type: 'end' });
+    },
+  };
+  sessions.push(session);
+  setTimeout(() => emit({ type: 'ready' }), 80);
+  return session;
+};
 require(path.join(root, 'src/main/index.js'));
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 app
@@ -149,12 +169,78 @@ app
       'feed.ready && preferences.scope==="all" && tracks.length===4 && composite[0]>220 && composite[5]>100 && composite[6]>100',
     );
     assert.ok(await run('tracks[1].readyState==="ended" && tracks.slice(2).every(t=>t.readyState==="live")'));
+    async function choose(id, liveMode, selector = 'menuDisplay') {
+      const n = await run('tracks.length');
+      const old = sessions.at(-1);
+      const value = JSON.stringify(String(id));
+      assert.equal(await run('$(' + JSON.stringify(selector) + ').disabled'), false);
+      await run(
+        '(()=>{const el=$(' +
+          JSON.stringify(selector) +
+          ');el.value=' +
+          value +
+          ';el.dispatchEvent(new Event("change"))})()',
+      );
+      const count = id === 'all' ? 2 : 1;
+      await until(
+        '!switchingDisplay && ' +
+          (liveMode ? 'live.ready' : 'feed.ready') +
+          ' && tracks.length===' +
+          (n + count),
+      );
+      assert.ok(
+        await run(
+          'tracks.slice(0,' +
+            n +
+            ').every(t=>t.readyState==="ended") && tracks.slice(' +
+            n +
+            ').every(t=>t.readyState==="live")',
+        ),
+      );
+      assert.ok(await run('$("menuDisplay").value===' + value + ' && $("settingsDisplay").value===' + value));
+      const saved = JSON.parse(fs.readFileSync(path.join(temp, 'prefs.json')));
+      assert.equal(saved.scope, id === 'all' ? 'all' : 'primary');
+      if (id !== 'all') {
+        assert.equal(saved.displayId, id);
+        assert.equal(saved.allDisplayIds, undefined);
+        await until(
+          id === extra.id ? 'composite[0]>220 && composite[4]>220' : 'composite[0]<50 && composite[4]<50',
+        );
+      } else await until('composite[0]>220 && composite[4]<50');
+      if (liveMode) {
+        assert.ok(old.ended);
+        const next = sessions.at(-1);
+        if (id === 'all')
+          assert.deepEqual(
+            next.hint.displays.map((d) => d.id),
+            [primary.id, extra.id],
+          );
+        else assert.deepEqual(next.hint, id === extra.id ? extra.bounds : primary.bounds);
+        old.emit({ type: 'end' });
+        await assert.rejects(
+          async () => old.useTool('astra.desktop', { action: 'inspect' }, new AbortController().signal),
+          /ended/,
+        );
+        await wait(100);
+        assert.ok(next.frames > 0 && (await run('live.ready')));
+      }
+    }
+    await choose(extra.id, false, 'settingsDisplay');
+    await choose(primary.id, false);
+    await choose('all', false);
+    await run(
+      'speech.stop();api.setProviderApiKey({providerId:"gemini",key:"offline-placeholder"}).then(()=>refreshState())',
+    );
+    await run('live.start(true,true,feed.id)');
+    await until('live.ready && !feed.active');
+    await choose(extra.id, true);
+    await choose(primary.id, true);
+    await choose('all', true);
+    await choose(primary.id, true);
+    await choose('all', true);
     connected = false;
     require('electron').screen.emit('display-removed', {}, extra);
-    await until(
-      '!feed.active && tracks[1].readyState==="ended" && document.getElementById("menuDisplay").value===""',
-    );
-    assert.equal(await run('tracks.length'), 4);
+    await until('!feed.active && !live.active && document.getElementById("menuDisplay").value===""');
     assert.ok(await run('tracks.every(t=>t.readyState==="ended")'));
     assert.equal(calls, 0);
     console.log('Switched between two synthetic displays. Disconnect stopped capture.');

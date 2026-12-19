@@ -117,7 +117,7 @@ function createRouter(deps) {
 
     const messages = [];
     const sys = String(getSystemPrompt() || '').trim();
-    const displayHint = require('../displayLayout').layoutHint(opts.screen?.layout);
+    const displayHint = require('../displayLayout').layoutHint(opts.screen?.layout || opts.screen?.area);
     if (sys || displayHint)
       messages.push({ role: 'system', content: [sys, displayHint].filter(Boolean).join('\n') });
     if (opts.control !== false && deps.bypass?.('astra.desktop', {}, 'local')) {

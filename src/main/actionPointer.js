@@ -16,7 +16,7 @@ function trajectory(point, from, bounds, speed) {
   return { x, y, startX, startY, duration };
 }
 
-function createActionPointer({ getOptions, idleChanged, windowAnchor }) {
+function createActionPointer({ getOptions, idleChanged, windowAnchor, displayArea }) {
   const { BrowserWindow, screen } = require('electron');
   let lastPoint,
     active,
@@ -77,6 +77,9 @@ function createActionPointer({ getOptions, idleChanged, windowAnchor }) {
   function anchor(info) {
     if (info.point) return info.point;
     const point = windowAnchor?.(info.bundle || '');
+    const area = displayArea?.();
+    if (area && !require('./displayLayout').inside(area, point))
+      return { x: Math.round(area.x + area.width / 2), y: area.y + 26 };
     if (
       point &&
       screen

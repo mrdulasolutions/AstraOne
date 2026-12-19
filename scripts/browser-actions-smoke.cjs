@@ -138,6 +138,7 @@ if (id of active tab of front window as text) is not (item 2 of argumentsList) t
 async function checkTarget() {
   assert.equal(binding.frontBundle(), bundle, 'Test app lost focus');
   if (ownedTab) return script(guard, windowID, ownedTab);
+  assert.ok(state.focused, 'Test page lost focus');
   await script(
     guard +
       '\nif URL of active tab of front window does not start with (item 3 of argumentsList) then error "Test page navigated"',
@@ -179,6 +180,8 @@ async function suite(display, layout) {
     return run(exe, ['-e', code, windowID, ownedTab || tabID], opts);
   });
   let cursor;
+  const single = process.argv.includes('--single');
+  const shared = single ? display.bounds : layout;
   const actionPointer = {
     begin(info) {
       cursor = info;
@@ -190,7 +193,9 @@ async function suite(display, layout) {
     actionPointer,
     access: () => binding.canPost(),
     focused: () => false,
-    bounds: () => layout,
+    bounds: () => shared,
+    displayArea: () => (single ? shared : null),
+    windowAnchor: binding.windowAnchor,
     covered: () => false,
     pointerEvent: binding.pointerEvent,
     driver: () => require('@nut-tree-fork/libnut/dist/import_libnut').libnut,
@@ -246,6 +251,31 @@ async function suite(display, layout) {
       assert.equal(activated.context?.app, resolve(app).name);
       assert.ok(activated.context.controls.some((c) => c.label === 'Show more' && c.enabled && c.target));
     });
+    const other = layout.displays?.find((d) => d.id !== display.id);
+    if (single && other) {
+      await test('reject named press on unshared monitor', async () => {
+        await checkTarget();
+        const args = { action: 'pressControl', app, label: 'Show more' };
+        await assert.rejects(
+          execute(args, { ...env, displayArea: () => other }, AbortSignal.timeout(12000), true),
+          /selected display/,
+        );
+        await assert.rejects(
+          applications.control(args, AbortSignal.timeout(12000), undefined, other),
+          /outside the selected display/,
+        );
+        assert.ok(!state.expanded);
+      });
+      await test('reject field input on unshared monitor', async () => {
+        await checkTarget();
+        const args = { action: 'fillField', app, label: 'Project name', text: 'Blue Ridge' };
+        await assert.rejects(
+          applications.control(args, AbortSignal.timeout(12000), undefined, other),
+          /outside the selected display/,
+        );
+        assert.ok(!state.filled);
+      });
+    }
     let inspected = await act({ action: 'inspect', app });
     const target = (name) => {
       const c = inspected.controls.find((c) => c.label === name);
@@ -257,7 +287,7 @@ async function suite(display, layout) {
       await until(() => state.expanded, 'Show more');
       assert.equal(state.counts.more, 1);
       assert.equal(p.verified, true, 'Expansion unverified');
-      const expected = position(target('Show more'), layout);
+      const expected = position(target('Show more'), shared);
       assert.deepEqual(cursor.point, expected, 'Cursor did not land on the inspected control');
     });
     inspected = await act({ action: 'inspect', app });
@@ -313,6 +343,7 @@ async function suite(display, layout) {
         const closed = await act('Close the current tab in ' + app);
         assert.ok(closed.verified);
         ownedTab = null;
+        await until(() => state.focused, 'return focus to the original tab');
         await checkTarget();
       });
   } catch (err) {
@@ -354,7 +385,9 @@ async function suite(display, layout) {
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const selected = [...screens]
     .reverse()
-    .filter((s) => !process.argv[3] || s.bounds.width === Number(process.argv[3]));
+    .filter(
+      (s) => !process.argv[3] || process.argv[3] === '--single' || s.bounds.width === Number(process.argv[3]),
+    );
   assert.ok(selected.length, 'No matching display found');
   for (const display of selected) {
     try {

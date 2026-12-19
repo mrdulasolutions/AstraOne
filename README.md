@@ -4,7 +4,7 @@
 
 <h1 align="center">AstraOne</h1>
 
-<p align="center"><strong>Ask by voice. See where Astra points. Decide when it acts.</strong></p>
+<p align="center"><strong>“Hey Astra, show me where to click.”</strong></p>
 <p align="center">
   <a href="https://github.com/mrdulasolutions/AstraOne/actions/workflows/ci.yml"><img src="https://github.com/mrdulasolutions/AstraOne/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI on main"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache_2.0-4645dc" alt="Apache License 2.0"></a>
@@ -12,8 +12,8 @@
 </p>
 
 <p align="center">
-  <a href="docs/screenshots.md">Screenshots</a> ·
-  <a href="#quick-start">Quick start</a> ·
+  <a href="#quick-start">Try AstraOne</a> ·
+  <a href="docs/screenshots.md">See the app</a> ·
   <a href="docs/wiki/Getting-Started.md">Setup</a> ·
   <a href="docs/wiki/Connectors.md">Models</a> ·
   <a href="PRIVACY.md">Privacy</a> ·
@@ -21,7 +21,11 @@
   <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
-AstraOne is an open-source macOS menu bar assistant. Ask about a window, have Astra circle a control, or let it act in another app. Follow the Astra cursor and interrupt a task by speaking or typing a correction.
+**You don’t have to know what the button is called. Just tell Astra what you want to do.**
+
+You’re sending a proposal to a client. The sharing dialog has a dozen options. You ask, **“How do I let them read this without changing it?”**
+
+AstraOne can circle the permissions dropdown on the display you’ve shared. Say **“Select Viewer”** and watch the Astra cursor move after you approve the click. You stay in the document the whole time.
 
 <p align="center">
   <img src="docs/astraone.png" width="43%" alt="AstraOne menu with voice, sharing and approval controls">
@@ -29,8 +33,14 @@ AstraOne is an open-source macOS menu bar assistant. Ask about a window, have As
   <img src="docs/providers.png" width="43%" alt="Model menu with hosted, local and CLI options">
 </p>
 
-> [!IMPORTANT]
-> **Development preview.** This page describes the source on `main`. The older Astra Dock release predates this interface. Build from source to try the current version. Apple silicon is the tested target.
+**AstraOne is an open-source AI assistant for macOS.** Press **⌘ Shift Space** to talk from any app. Ask Astra to guide you, or let it click, scroll and type for you. Change your mind mid-task? Speak a correction or press **⌘ Esc** to stop.
+
+Choose a cloud model, connect Codex or Claude Code, or run a model locally with Ollama. Screen guidance requires vision and tool support.
+
+[See the approval flow](docs/screenshots.md#desktop-actions) · [Compare models](docs/wiki/Connectors.md) · [What leaves your Mac?](PRIVACY.md)
+
+> [!NOTE]
+> **Development preview.** Build from source for the experience shown here. The older Astra Dock download predates AstraOne’s current interface. Apple silicon is the tested target.
 
 ## Quick start
 
@@ -43,31 +53,27 @@ npm ci
 npm start
 ```
 
-1. **Agent** — choose a provider. For a local chat model, start Ollama or LM Studio and choose **Find installed models**.
-2. **Permissions** — allow only the capabilities you want. Sharing and wake listening can start automatically once enabled and ready. Turn off **Start sharing and listening on launch** for manual control.
-3. **Voice** — install local speech recognition when prompted, or use the keyboard. Open the menu bar icon to begin.
+### Try it without an API key
+
+Skip model and voice setup, open AstraOne in the menu bar and type **“Open a new tab in Safari.”** Approve the action. macOS may also ask for Automation permission. AstraOne runs the command locally and checks with Safari that the new tab opened. You can leave screen sharing off.
+
+<p align="center"><img src="docs/action-pointer.png" width="405" alt="The Astra cursor confirming a new tab in Aside"></p>
+
+This also works with Aside, Chrome, Edge and Brave. A green check means the browser confirmed the result. **Click sent** means only that the input reached the desktop. [How desktop control works](docs/wiki/Agent-Mode.md)
+
+### Give Astra a view of your screen
+
+Choose a [model that supports vision and tools](docs/wiki/Connectors.md), allow Screen Recording and share a display. Allow Accessibility for clicks and typing. Try these requests with a document or app you’re comfortable sharing.
+
+| What you want to do | What to ask |
+| --- | --- |
+| Learn a new app in **Guide only** | “Circle the export button and tell me what it does.” |
+| Work across two monitors with **All displays** | “Which of these two documents has the later revision date? Circle it.” |
+| Delegate a step in **Ask first** | “Click the search field and type ‘quarterly report’.” |
+
+For hands-free requests, enable the microphone and set up local **Hey Astra** recognition in Voice. Sharing and wake listening can start automatically once enabled and ready.
 
 [First-run guide](docs/wiki/Getting-Started.md) · [Build a signed local copy](BUILDING.md) · [Resolve permission problems](docs/wiki/FAQ.md)
-
-## Installer preview
-
-<p align="center">
-  <a href="docs/screenshots.md"><img src="docs/installer.png" width="680" alt="AstraOne in Finder with a star trail pointing toward the Applications folder"></a>
-</p>
-
-This is the Finder window from a local DMG. The redesigned installer hasn't shipped yet. [Tour setup, screen sharing, approvals and settings](docs/screenshots.md).
-
-## Try three requests
-
-| Ask Astra | What happens |
-| --- | --- |
-| “Open a new tab in Aside.” | A local command asks the browser to create a tab and checks the result. No model or shared display is needed for this command. |
-| “Circle the search field and tell me what it searches.” | In **Guide only**, a vision model can draw a temporary marker on a shared screen. |
-| “Click the search field.” | In **Ask first**, inspect the target before approving. The cursor glides to the location and pulses when it sends input. |
-
-<p align="center"><img src="docs/action-pointer.png" width="405" alt="Cursor preview with a verified new tab in Aside"></p>
-
-A green check indicates a confirmed outcome. **Click sent** means the input reached the desktop. The destination app may still need to respond. [How desktop control works](docs/wiki/Agent-Mode.md)
 
 ## Choose how Astra works
 
@@ -84,11 +90,19 @@ Model support for images and tools varies. [Compare providers](docs/wiki/Connect
 
 ## Stay in control
 
-Press **⌘ Esc** to stop work, end sharing and listening, and revoke temporary grants. **⌘ Shift Space** starts a voice request. Closing the menu leaves active sessions running.
+Press **⌘ Esc** to stop work, end sharing and listening, and revoke temporary grants. Closing the menu leaves active sessions running.
 
 **Ask first** is the default for desktop actions. **Full Bypass** lets a user-initiated task use enabled tools for 15 minutes, including tools that send or delete data. macOS permissions and separate requests from external agents still apply. Stop cannot undo completed actions.
 
 A standard chat request can send a fresh frame of the selected display to your model on each turn. Gemini Live can stream microphone audio and display frames continuously. [Review data flows](PRIVACY.md) before sharing sensitive material.
+
+## Installer preview
+
+<p align="center">
+  <a href="docs/screenshots.md"><img src="docs/installer.png" width="680" alt="AstraOne in Finder with a star trail pointing toward the Applications folder"></a>
+</p>
+
+This is the Finder window from a local DMG. The redesigned installer hasn't shipped yet. [Tour setup, screen sharing, approvals and settings](docs/screenshots.md).
 
 ## Work on AstraOne
 

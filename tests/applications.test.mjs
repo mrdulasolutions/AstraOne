@@ -255,3 +255,60 @@ test('Blank → Create in Pages is one verified action, never a guessed second c
   await assert.rejects(fail.router.run({ prompt }), /Could not verify/);
   assert.equal(fail.calls.length, 1);
 });
+
+import { closeTabScript } from '../src/main/tools/builtins/applications.js';
+test('Named controls resolve against the browser actually displaying Google', () => {
+  for (const app of ['Aside', 'Google Chrome', 'Safari']) {
+    const id = commands.resolve(app).id;
+    for (const phrase of [
+      'Click Show more',
+      'Click on the Show more button in Google',
+      'Tap the Show more button on Google Search',
+    ]) {
+      assert.deepEqual(commands.plan(phrase, id), { action: 'pressControl', app, label: 'show more' });
+    }
+  }
+  assert.equal(commands.plan('Click Show more on Google', 'com.apple.Notes'), null);
+  assert.equal(commands.plan('Click the Delete button and then close the tab', aside), null);
+  assert.equal(commands.plan('Click the Next button', undefined), null);
+});
+test('Aside closes one active tab by ID and verifies surviving IDs without inspecting page content', async () => {
+  for (const prompt of [
+    'Close a tab in Aside',
+    'Close the active tab in a side',
+    'In Aside, close the current tab',
+    'Close this tab',
+  ]) {
+    assert.deepEqual(commands.plan(prompt, aside), { action: 'closeTab', app: 'Aside' });
+  }
+  for (const phrase of [
+    'Close all tabs in Aside',
+    'Close the previous tab in Aside',
+    'Do not close this tab',
+    'Close this tab and open Mail',
+    'Close this tab in Safari',
+  ])
+    assert.equal(commands.plan(phrase, aside), null);
+  assert.throws(() => closeTabScript('TextEdit'));
+  assert.throws(() => preview({ action: 'closeTab', app: 'Aside', text: 'other' }));
+  const script = closeTabScript('Aside');
+  assert.match(script, /close candidate/);
+  assert.match(script, /activeID is not in remainingIDs/);
+  assert.doesNotMatch(script, /close (win|front)|javascript|URL|title/i);
+  const prompt = 'Close the current tab in Aside';
+  const { router, calls } = fixture();
+  await assert.rejects(router.run({ prompt, control: false }), /Guide/);
+  assert.equal(calls.length, 0);
+  assert.match((await router.run({ prompt })).text, /Closed the active tab/);
+  assert.equal(calls[0][1][1], script);
+  for (const [stdout, reason] of [
+    ['last', /only tab/],
+    ['changed', /changed/],
+    ['unconfirmed', /verify/],
+    ['empty', /No open/],
+  ]) {
+    const attempt = fixture({ run: async () => ({ stdout }) });
+    await assert.rejects(attempt.router.run({ prompt }), reason);
+    assert.equal(attempt.calls.length, 1);
+  }
+});

@@ -477,7 +477,10 @@ async function send(spoken) {
     return;
   }
   const spec = catalog[activeProvider];
-  const localCommand = localCommands && desktopCommands.plan(prompt);
+  const localCommand =
+    localCommands &&
+    (desktopCommands.plan(prompt) ||
+      ((!spec?.hasKey || (feed.active && !feed.ready)) && (await api.canPlan(prompt))));
   if (!localCommand && !spec?.cli && !spec?.local && !spec?.hasKey) {
     openSettings();
     if (voice) {

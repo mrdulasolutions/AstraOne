@@ -14,6 +14,7 @@ require(
 ).loadNative = () => ({
   screenAllowed: () => false,
   canPost: () => false,
+  frontBundle: () => 'at.studio.AsideBrowser',
 });
 // Never automate a real app, including when exercising the local voice route.
 const tabs = [];
@@ -30,6 +31,11 @@ require(
   newDocument: async () => {
     documents++;
     return { verified: true, message: 'Blank document verified.' };
+  },
+  closeTab: async (app) => {
+    assert.deepEqual(tabs, [app]);
+    tabs.pop();
+    return { verified: true, message: 'Closed tab verified.' };
   },
   newTab: async (app) => {
     tabs.push(app);
@@ -200,6 +206,24 @@ app
     await run('document.querySelector("#btnApprove").click()');
     await until('$("replyBody").textContent==="Blank document verified." && compact()');
     assert.equal(documents, 1);
+    assert.equal(requests.length, 3);
+    await run('menuAction("talk")');
+    await until('voicePhase==="once"');
+    await wait(400);
+    await say('Close the current tab in Aside', true);
+    await until('!!pendingApproval');
+    assert.deepEqual(tabs, ['Aside']);
+    await run('document.querySelector("#btnApprove").click()');
+    await until('$("replyBody").textContent==="Closed tab verified." && compact()');
+    assert.deepEqual(tabs, []);
+    await run('menuAction("talk")');
+    await until('voicePhase==="once"');
+    await wait(400);
+    await say('Click the Show more button on Google', true);
+    await until('!!pendingApproval');
+    assert.match(await run('$("approvalPreview").textContent'), /press.*show more.*aside/i);
+    await run('document.querySelector("#btnDeny").click()');
+    await until('!pendingApproval && !job');
     assert.equal(requests.length, 3);
     await run('synthetic.close()');
     console.log('Local speech smoke passed');

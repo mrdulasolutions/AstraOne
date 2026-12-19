@@ -44,6 +44,8 @@ After [setup](#quick-start), open the [local demo](docs/wiki/Use-Cases.md#fill-a
 | When you want to… | Try saying… | Setup |
 | --- | --- | --- |
 | [Open a browser tab hands-free](docs/wiki/Use-Cases.md#make-a-reading-list) | “Open a new tab in Aside.” | Local command · Automation |
+| Expand an answer in your browser | “Click the Show more button on Google.” | Local command · Accessibility · One matching button |
+| Close just the active tab | “Close the current tab in Aside.” | Local command · Automation · Keeps the last tab open |
 | [Find a misplaced document](docs/wiki/Use-Cases.md#find-a-file-while-writing) | “Find files named budget.” | Local command · Spotlight |
 | [Compare two monitors](docs/wiki/Use-Cases.md#compare-two-displays) | “Read both revision dates and circle the newer one.” | Vision and tools · All displays |
 | [Talk through a chart](docs/wiki/Use-Cases.md#talk-through-a-changing-screen) | “What changed when I switched from monthly to weekly?” | Gemini Live · Voice + display |

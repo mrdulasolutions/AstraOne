@@ -90,6 +90,15 @@ static bool buttonRole(NSString *role) {
     @"AXButton", @"AXCheckBox", @"AXRadioButton", @"AXPopUpButton", @"AXMenuButton", @"AXTab", @"AXLink"
   ] containsObject:role];
 }
+static NSString *cleanLabel(NSString *text) {
+  NSArray *words = [text componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+  NSMutableArray *parts = [NSMutableArray array];
+  for (NSString *word in words) if (word.length) [parts addObject:word];
+  NSString *label = [parts componentsJoinedByString:@" "];
+  if ([label hasSuffix:@"…"]) return [label substringToIndex:label.length-1];
+  if ([label hasSuffix:@"..."]) return [label substringToIndex:label.length-3];
+  return label;
+}
 static NSString *controlLabel(AXUIElementRef element) {
   for (auto key : {kAXTitleAttribute, kAXDescriptionAttribute, kAXPlaceholderValueAttribute}) {
     NSString *name = stringValue(attribute(element, key));
@@ -126,7 +135,7 @@ static void matchControls(AXUIElementRef element, int depth, AXSearch &query) {
   if ((query.fields ? fieldRole(role) : buttonRole(role)) && !secure(element)) {
     NSString *name = [controlLabel(element)
         stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    if ([name caseInsensitiveCompare:query.label] == NSOrderedSame)
+    if (cleanLabel(name).length && [cleanLabel(name) caseInsensitiveCompare:cleanLabel(query.label)] == NSOrderedSame)
       [query.matches addObject:(__bridge id)element];
   }
   if (fieldRole(role) || [role isEqual:@"AXSecureTextField"])
@@ -178,10 +187,10 @@ static bool confirmedInsertion(AXUIElementRef node, CFIndex start, NSString *tex
 // sent to a model. A failed verification never causes a second write.
 static napi_value control(napi_env env, napi_callback_info info) {
   @autoreleasepool {
-    size_t argc = 5;
-    napi_value argv[5];
+    size_t argc = 6;
+    napi_value argv[6];
     napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
-    if (argc != 5)
+    if (argc < 5)
       return failure(env, "Missing control parameters.");
     char buf[4096];
     NSMutableArray *args = [NSMutableArray array];
@@ -237,16 +246,62 @@ static napi_value control(napi_env env, napi_callback_info info) {
       return sameNode(window, attribute(app, kAXFocusedWindowAttribute)) &&
              [attribute(app, kAXFrontmostAttribute) isEqual:@YES] && !cancelled(query);
     };
-    if (label.length &&
-        [[controlLabel(node) stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]
-            caseInsensitiveCompare:label] != NSOrderedSame)
+    if (label.length && [cleanLabel(controlLabel(node)) caseInsensitiveCompare:cleanLabel(label)] != NSOrderedSame)
       return failure(env, "The control changed. No action was taken.");
     if (press) {
       if (!label.length || !current())
         return failure(env, "The target changed. No press was sent.");
+      // Hand the resolved center, never content, to the isolated cursor.
+      // Keep the exact AX object alive until the animation lands.
+      auto center = [&]() -> CGPoint {
+        id p = attribute(node,kAXPositionAttribute), s = attribute(node,kAXSizeAttribute);
+        CGPoint pos; CGSize size;
+        if (!p || !s || CFGetTypeID((__bridge CFTypeRef)p) != AXValueGetTypeID() ||
+            CFGetTypeID((__bridge CFTypeRef)s) != AXValueGetTypeID() ||
+            !AXValueGetValue((__bridge AXValueRef)p,kAXValueTypeCGPoint,&pos) ||
+            !AXValueGetValue((__bridge AXValueRef)s,kAXValueTypeCGSize,&size) ||
+            size.width <= 0 || size.height <= 0) return CGPointMake(NAN,NAN);
+        return CGPointMake(floor(pos.x + size.width/2),floor(pos.y + size.height/2));
+      };
+      if (argc == 6) {
+        CGPoint before = center();
+        if (isfinite(before.x) && isfinite(before.y)) {
+          napi_value coords[2], receiver, ok;
+          napi_create_double(env,before.x,&coords[0]);
+          napi_create_double(env,before.y,&coords[1]);
+          napi_get_undefined(env,&receiver);
+          bool landed = false;
+          if (napi_call_function(env,receiver,argv[5],2,coords,&ok) != napi_ok ||
+              napi_get_value_bool(env,ok,&landed) != napi_ok || !landed || !current() ||
+              !CGPointEqualToPoint(before,center()) || [attribute(node,kAXEnabledAttribute) isEqual:@NO] ||
+              [cleanLabel(controlLabel(node)) caseInsensitiveCompare:cleanLabel(label)] != NSOrderedSame)
+            return failure(env,"The button changed before the press. No input was sent.");
+        }
+      }
+      // Verify only observable control transitions. A successful AXPress by
+      // itself does not establish that a disclosure, checkbox or tab changed.
+      id expanded = attribute(node, kAXExpandedAttribute);
+      id selected = attribute(node, kAXSelectedAttribute);
+      NSString *role = attribute(node,kAXRoleAttribute);
+      const bool checkable = [role isEqual:@"AXCheckBox"] || [role isEqual:@"AXRadioButton"];
+      id value = checkable ? attribute(node, kAXValueAttribute) : nil;
+      if (!current()) return failure(env, "Focus changed before pressing the control.");
       if (AXUIElementPerformAction(node, kAXPressAction) != kAXErrorSuccess)
         return failure(env, "Could not confirm a press. Check the control before retrying.");
-      // AXPress confirms delivery, not the resulting state of the app.
+      for(int i=0; i<12 && current(); ++i) {
+        [NSThread sleepForTimeInterval:0.025];
+        auto toggled = [&](id prior, CFStringRef key) {
+          if (![prior isKindOfClass:NSNumber.class]) return false;
+          id after = attribute(node, key);
+          return [after isKindOfClass:NSNumber.class] && ![after isEqual:prior];
+        };
+        if (toggled(expanded,kAXExpandedAttribute) || toggled(selected,kAXSelectedAttribute) ||
+            toggled(value,kAXValueAttribute)) return boolean(env,true);
+        NSString *updated = cleanLabel(controlLabel(node));
+        if (!updated.length) break;
+        if ([updated caseInsensitiveCompare:cleanLabel(label)] != NSOrderedSame)
+          return boolean(env, true);
+      }
       return boolean(env, false);
     }
     NSString *role = attribute(node, kAXRoleAttribute);

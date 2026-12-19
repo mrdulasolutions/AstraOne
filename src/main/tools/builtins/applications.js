@@ -45,6 +45,38 @@ function tabScript(app) {
   end tell`;
 }
 
+// A tab is identified by the browser, never by a title, screen point, or
+// shortcut. Pin the active ID and require the exact remaining set afterwards.
+function closeTabScript(app) {
+  const target = resolve(app);
+  if (target?.browser !== 'chromium') throw Error('Choose Aside, Chrome, Edge or Brave for closeTab.');
+  return `if application id "${target.id}" is not running then return "empty"
+    tell application id "${target.id}"
+      if (count of windows) is 0 then return "empty"
+      set win to front window
+      set windowID to id of win
+      set priorIDs to id of every tab of win
+      if (count of priorIDs) < 2 then return "last"
+      set activeID to id of active tab of win
+      if activeID is not in priorIDs then return "changed"
+      set candidate to tab id activeID of win
+      if (id of front window is not windowID) or (id of active tab of win is not activeID) then return "changed"
+      close candidate
+      repeat 30 times
+        if id of front window is not windowID then return "unconfirmed"
+        set remainingIDs to id of every tab of front window
+        if (activeID is not in remainingIDs) and ((count of remainingIDs) is (count of priorIDs) - 1) then
+          repeat with tabID in remainingIDs
+            if (contents of tabID) is not in priorIDs then return "unconfirmed"
+          end repeat
+          return "verified"
+        end if
+        delay 0.05
+      end repeat
+      return "unconfirmed"
+    end tell`;
+}
+
 function createApplications(native, run = promisify(execFile)) {
   function isFront(app) {
     const target = resolve(app);
@@ -89,12 +121,15 @@ function createApplications(native, run = promisify(execFile)) {
       end repeat
       return "unconfirmed"
     end tell`;
-    return runCreation(script, 'Pages', 'a blank document', signal);
+    return runScript(script, 'Pages', 'a blank document', signal);
   }
   async function newTab(app, signal) {
-    return runCreation(tabScript(app), resolve(app).name, 'a new tab', signal);
+    return runScript(tabScript(app), resolve(app).name, 'a new tab', signal);
   }
-  async function runCreation(script, name, item, signal) {
+  async function closeTab(app, signal) {
+    return runScript(closeTabScript(app), resolve(app).name, 'the active tab', signal, true);
+  }
+  async function runScript(script, name, item, signal, closing = false) {
     signal.throwIfAborted();
     let output;
     try {
@@ -116,6 +151,14 @@ function createApplications(native, run = promisify(execFile)) {
       // Do not surface osascript stderr. It can contain private window data.
     }
     signal.throwIfAborted();
+    if (closing) {
+      if (output === 'empty') throw Error('No open browser window in ' + name + '.');
+      if (output === 'last') throw Error('This is the only tab. I left the window open.');
+      if (output === 'changed') throw Error('The active tab changed. Nothing was closed.');
+      if (output !== 'verified')
+        throw Error('Could not verify the tab closed in ' + name + '. Check before retrying.');
+      return { verified: true, message: 'Closed the active tab in ' + name + '.' };
+    }
     if (output === 'missing')
       throw Error('Could not identify one Blank template in Pages. No document was created.');
     if (output !== 'verified')
@@ -131,7 +174,8 @@ function createApplications(native, run = promisify(execFile)) {
     return { verified: true, message: 'Opened ' + item + ' in ' + name + '.' };
   }
   const finder = (args, signal) => require('./finder').finder(args, signal, run);
-  const control = (args, signal) => require('./controls').control(args, resolve(args.app)?.id, signal);
-  return { activate, newTab, newDocument, isFront, finder, control };
+  const control = (args, signal, beforePress) =>
+    require('./controls').control(args, resolve(args.app)?.id, signal, beforePress);
+  return { activate, newTab, closeTab, newDocument, isFront, finder, control };
 }
-module.exports = { createApplications, tabScript };
+module.exports = { createApplications, tabScript, closeTabScript };

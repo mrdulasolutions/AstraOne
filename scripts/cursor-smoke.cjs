@@ -50,8 +50,8 @@ app
       );
       await run('events.length=0');
       view.setAlwaysOnTop(true, 'floating');
-      view.showInactive();
-      await wait(300);
+      view.show();
+      await wait(650);
 
       const { x, y } = view.getContentBounds();
       const original = screen.getCursorScreenPoint();

@@ -7,7 +7,7 @@ import { startLive } from '../src/main/providers/live.js';
 import { compatible, localModels } from '../src/main/providers/catalog.js';
 import { cli, parsePlan } from '../src/main/providers/cli.js';
 
-function harness({ share = true, control = true, useTool = async () => ({ ok: true }) } = {}) {
+function harness({ share = true, control = true, currentApp, useTool = async () => ({ ok: true }) } = {}) {
   const events = [],
     packets = [];
   let ws;
@@ -31,6 +31,7 @@ function harness({ share = true, control = true, useTool = async () => ({ ok: tr
     model: 'test',
     share,
     control,
+    currentApp,
     useTool,
     emit: (e) => events.push(e),
     Socket,
@@ -44,7 +45,7 @@ function harness({ share = true, control = true, useTool = async () => ({ ok: tr
 }
 test('Live setup, PCM frames, video, output, text steering and teardown', () => {
   const { live, events, packets, receive } = harness();
-  assert.equal(packets[0].setup.tools[0].functionDeclarations.length, 2);
+  assert.equal(packets[0].setup.tools[0].functionDeclarations.length, 3);
   live.input('audio', new Uint8Array([1, 2]).buffer);
   live.input('video', new Uint8Array([3, 4]).buffer);
   assert.deepEqual(packets[1].realtimeInput.audio, { data: 'AQI=', mimeType: 'audio/pcm;rate=16000' });
@@ -204,4 +205,67 @@ test('Test Live accepts only setup and never sends media, text or tool responses
     assert.deepEqual(Object.keys(packets[0]), ['setup']);
     assert.ok(packets[0].setup.tools);
   }
+});
+
+test('Live uses one approved named press, waits for the stream and refuses a stale second click', async () => {
+  const actions = [];
+  const { live, packets, receive } = harness({
+    currentApp: () => 'at.studio.AsideBrowser',
+    useTool: async (id, args) => {
+      actions.push([id, args]);
+      return { verified: true };
+    },
+  });
+  const click = { name: 'astra_press_button', id: '1', args: { label: 'Show more', app: 'Google' } };
+  const stale = { name: 'astra_desktop', id: '2', args: { action: 'click', x: 100, y: 100 } };
+  receive({ toolCall: { functionCalls: [click, stale] } });
+  await tick();
+  assert.deepEqual(actions, [['astra.desktop', { action: 'pressControl', label: 'Show more', app: 'Aside' }]]);
+  assert.equal(packets.length, 1);
+  // A second packet can arrive while the first command is awaiting a frame.
+  receive({ toolCall: { functionCalls: [{ ...stale, id: '3' }] } });
+  await new Promise((resolve) => setTimeout(resolve, 160));
+  live.input('video', [1, 2, 3]);
+  await tick();
+  assert.ok(packets[1].realtimeInput.video);
+  const responses = packets[2].toolResponse.functionResponses;
+  assert.match(responses[0].response.view, /later display frame/);
+  assert.match(responses[1].response.error, /Not performed/);
+  assert.match(packets[3].toolResponse.functionResponses[0].response.error, /Not performed/);
+  assert.equal(actions.length, 1);
+  live.stop();
+});
+test('Guide mode cannot invoke named button commands, even as a direct function', async () => {
+  const { live, packets, receive } = harness({ control: false, useTool: assert.fail });
+  assert.ok(!packets[0].setup.tools[0].functionDeclarations.some((d) => d.name === 'astra_press_button'));
+  receive({
+    toolCall: { functionCalls: [{ name: 'astra_press_button', id: 'a', args: { label: 'Example' } }] },
+  });
+  await tick();
+  assert.match(packets[1].toolResponse.functionResponses[0].response.error, /unavailable/);
+  live.stop();
+});
+
+test('Live protects the next tab after an uncertain close until a new turn', async () => {
+  const actions = [];
+  const { live, packets, receive } = harness({
+    currentApp: () => 'at.studio.AsideBrowser',
+    useTool: async (_, args) => {
+      actions.push(args);
+      throw Error('Unconfirmed');
+    },
+  });
+  const close = { action: 'closeTab' };
+  const invoke = async (id, args) => {
+    receive({ toolCall: { functionCalls: [{ name: 'astra_desktop', id, args }] } });
+    await tick();
+    return packets.at(-1).toolResponse.functionResponses[0].response.error;
+  };
+  assert.match(await invoke('1', close), /Unconfirmed/);
+  assert.match(await invoke('2', { action: 'key', key: 'w', modifiers: ['cmd'] }), /already attempted/);
+  assert.deepEqual(actions, [{ action: 'closeTab', app: 'Aside' }]);
+  receive({ serverContent: { turnComplete: true } });
+  assert.match(await invoke('3', close), /Unconfirmed/);
+  assert.equal(actions.length, 2);
+  live.stop();
 });

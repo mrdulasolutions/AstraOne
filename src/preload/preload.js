@@ -58,6 +58,7 @@ contextBridge.exposeInMainWorld('glass', {
     ipcRenderer.invoke('glass:transcribeAudio', { audioBuffer, mimeType }),
   speakText: ({ text, voiceId }) => ipcRenderer.invoke('glass:speakText', { text, voiceId }),
   // —— Agent / router surface ——
+  canPlan: (prompt) => ipcRenderer.invoke('glass:canPlan', prompt),
   runAgent: ({ prompt, providerId, model, screenId, control, history }) =>
     ipcRenderer.invoke('glass:runAgent', { prompt, providerId, model, screenId, control, history }),
   approveToolCall: ({ callId, decision }) => ipcRenderer.invoke('glass:approveToolCall', { callId, decision }),

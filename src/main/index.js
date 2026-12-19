@@ -67,7 +67,12 @@ const supportsPicker = process.platform === 'darwin' && parseInt(process.getSyst
 const macAccess = require('./access');
 const nativeAccess = process.platform === 'darwin' ? macAccess.loadNative() : null;
 const desktopCommands = require('../shared/commands');
-const plan = nativeAccess ? desktopCommands.plan : null;
+let previousApp;
+function currentApp() {
+  const front = nativeAccess?.frontBundle?.();
+  return mainWindow?.isFocused() && previousApp ? previousApp : front;
+}
+const plan = nativeAccess ? (prompt) => desktopCommands.plan(prompt, currentApp()) : null;
 let installedApps = [];
 const access =
   process.platform === 'darwin'
@@ -917,6 +922,7 @@ async function useDesktop(id, args, signal, origin) {
     toolAuditLog.record({
       id,
       args,
+      action: id === 'astra.desktop' ? args.action : undefined,
       source: origin,
       status,
       verified,
@@ -1061,6 +1067,7 @@ function setupIpc() {
       const activate = focusOnOpen;
       focusOnOpen = false;
       if (activate) {
+        previousApp = nativeAccess?.frontBundle?.();
         mainWindow.show();
         mainWindow.focus();
       } else mainWindow.showInactive();
@@ -1261,6 +1268,7 @@ function setupIpc() {
         share: !!share,
         control: !!control,
         layout: target.layout,
+        currentApp,
         useTool: (id, args, signal) => {
           if (displayRequest || live?.viewOnly)
             throw Error('Desktop actions need direct display access. Check Screen Recording in Permissions.');
@@ -1509,6 +1517,10 @@ function setupIpc() {
 
   // ——— Agent / router IPC ———
 
+  ipcMain.handle(
+    'glass:canPlan',
+    (event, prompt) => event.sender === mainWindow?.webContents && !!plan?.(prompt),
+  );
   ipcMain.handle('glass:runAgent', async (_e, payload = {}) => {
     if (!agentRouter || !sessionAvailable()) return { ok: false, error: 'Overlay is hidden' };
     const prefs = loadPrefs();

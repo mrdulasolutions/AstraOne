@@ -108,7 +108,7 @@ const desktopCommands = (() => {
       (line !== inFinder && inFinder.match(/^(?:find|search for) (.+)$/i));
     if (search) return { action: 'findFiles', text: literal(search[1]) };
     const fill = line.match(/^fill (?:in )?(?:the )?(.+?) (?:field|box) in (.+?) with (.+)$/i);
-    const press = line.match(/^(?:press|click|tap) (?:the )?(.+?) (?:button|link|control) in (.+)$/i);
+    const press = line.match(/^(?:press|click|tap)(?: on)? (?:the )?(.+?) (?:button|link|control) in (.+)$/i);
     const type = line.match(/^(?:type|insert) (.+) (?:in|into) (.+)$/i);
     const match = fill || press || type;
     if (!match) return null;
@@ -133,7 +133,38 @@ const desktopCommands = (() => {
       '^(?:create|make|open|start) (?:a )?(?:new )?blank (?:apple )?pages (?:document|doc)$',
     ].join('|'),
   );
-  function plan(prompt) {
+  function foreground(id) {
+    return [...aliases.values(), ...installed.values()].find((app) => app && app.id === id);
+  }
+  function browserAction(line, frontId) {
+    const current = foreground(frontId);
+    const close =
+      line.match(/^close (?:(?:the|my|a) )?(?:(?:current|active|this) )?tab(?: (?:in|on) (.+))?$/i) ||
+      line.match(/^(?:in )?(.+?),? close (?:(?:the|my|a) )?(?:(?:current|active|this) )?tab$/i) ||
+      line.match(/^close (?:the |my )?(.+?) tab$/i);
+    if (close) {
+      const app = close[1] ? resolve(close[1]) : current;
+      if (app?.browser === 'chromium') return { action: 'closeTab', app: app.name };
+    }
+    const click = line.match(
+      /^(?:click|press|tap)(?: on)? (?:the )?(.+?)(?: (?:button|link|control))?(?: (?:in|on) (.+))?$/i,
+    );
+    if (!click) return;
+    const label = literal(click[1]);
+    if (!label || label.length > 90 || /\b(?:and|then|twice|before|after|unless|instead)\b/i.test(label))
+      return;
+    const google = /^google(?: search)?$/i.test(click[2] || '');
+    const app = click[2] && !google ? resolve(click[2]) : current;
+    if (!app || (google && !app.browser)) return;
+    if (
+      !click[2] &&
+      !/ (?:button|link|control)$/i.test(line) &&
+      !/^(?:show more|show less|see more|read more|load more|continue|next|cancel)$/i.test(label)
+    )
+      return;
+    return { action: 'pressControl', label, app: app.name };
+  }
+  function plan(prompt, frontId) {
     if (typeof prompt !== 'string' || prompt.length > 600 || /[\r\n]/.test(prompt)) return null;
     const command = prompt
       .trim()
@@ -147,6 +178,8 @@ const desktopCommands = (() => {
     // Do not turn a selection alone, a question or a longer workflow into
     // document creation. Both the app and creation intent must be explicit.
     if (blankPages.test(command)) return { action: 'newDocument', app: 'Pages' };
+    const intent = browserAction(command, frontId);
+    if (intent && intent.action === 'closeTab') return intent;
     const local = direct(
       prompt
         .trim()
@@ -155,6 +188,7 @@ const desktopCommands = (() => {
         .replace(/[?!.]$/, ''),
     );
     if (local) return local;
+    if (intent) return intent;
     const tab =
       command.match(
         /^(?:open|create|make) (?:(?:a|one) )?(?:new |blank )?tab (?:in|on|for|using|with) (.+)$/,
@@ -166,6 +200,6 @@ const desktopCommands = (() => {
     if (!target || (tab && !target.browser)) return null;
     return { action: tab ? 'newTab' : 'activateApp', app: target.name };
   }
-  return { resolve, plan, setInstalledApps };
+  return { resolve, plan, foreground, setInstalledApps };
 })();
 if (typeof module !== 'undefined') module.exports = desktopCommands;

@@ -33,10 +33,16 @@ Try these one at a time by voice or from the menu bar. Recognized commands can r
 | “Press the Save button in TextEdit.” | Target a named control the app exposes through Accessibility. |
 | “Create a blank document in Pages.” | Create one unsaved Blank document and verify its template and document ID. |
 | “Open a new tab in Safari.” | Ask the browser to create a tab and confirm the change. |
+| “Close the current tab in Aside.” | Close the active tab by ID and check that every other tab remains. Astra leaves the last tab open. |
+| “Click the Show more button on Google.” | Look for one enabled control named Show more in the active browser. Astra declines duplicate matches and checks that the target stays in place during the cursor animation. |
 
 For typing, place the insertion point where the text should go. An existing selection can be replaced. Named controls depend on accessible labels. If there are several matches or a field is protected, check the target yourself. When possible, Astra reads back only the inserted range to verify typing. Some editors accept input without confirming it. Check the result before repeating the command.
 
-The tab action supports Aside, Chrome, Safari, Edge and Brave on macOS. Other requests use your [selected provider](https://github.com/mrdulasolutions/AstraOne/wiki/Connectors). Pointer input requires a shared display. The Astra cursor sends events to the target window without moving the system pointer. Follow-cursor behavior applies only while idle. Some apps ignore events while inactive, and typing can still switch focus. If a target window moves during an action, Astra stops the click. Check the result before repeating it.
+Astra can open tabs in Aside, Chrome, Safari, Edge and Brave on macOS. The verified close command supports Aside, Chrome, Edge and Brave.
+
+Gemini Live can press a named control directly. Astra checks for a change in the control and waits for a later frame before continuing. A later frame alone cannot confirm that the action worked.
+
+Other requests use your [selected provider](https://github.com/mrdulasolutions/AstraOne/wiki/Connectors). Pointer input requires a shared display. The Astra cursor sends events to the target window without moving the system pointer. Follow-cursor behavior applies only while idle. Some apps ignore events while inactive, and typing can still switch focus. If a target window moves during an action, Astra stops the click. Check the result before repeating it.
 
 An approval can bring up the menu temporarily. Successful background requests stay in History. Enable **Speak replies** for audible feedback. Errors and unverified direct commands can reopen the menu.
 

@@ -172,6 +172,9 @@ function createAuditLog(opts = {}) {
       status: String(entry.status || 'ok'),
     };
     if (entry.id==='astra.desktop' && typeof entry.verified==='boolean') baseline.verified=entry.verified;
+    if (entry.id === 'astra.desktop' && entry.action &&
+        require('./builtins/desktop').definitions.find(t => t.id === entry.id).jsonSchema.properties.action.enum.includes(entry.action))
+      baseline.action = entry.action;
     if (entry.error) baseline.error = String(entry.error).slice(0, 500);
     if (redactionMode === 'redact' && args != null) {
       baseline.args = redactArgs(args);

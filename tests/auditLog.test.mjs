@@ -127,3 +127,15 @@ test('createAuditLog: truncates long error strings', () => {
   const parsed = JSON.parse(fs.readFileSync(p, 'utf8').trim());
   assert.strictEqual(parsed.error.length, 500);
 });
+
+test('desktop audit stores known verbs without copying labels or arbitrary action names', () => {
+  const p = tmpPath();
+  const log = createAuditLog({ logPath: p });
+  for (const action of ['pressControl', 'closeTab', 'private input']) {
+    log.record({ id: 'astra.desktop', action, args: { action, label: 'private label' } });
+  }
+  const raw = fs.readFileSync(p, 'utf8');
+  assert.doesNotMatch(raw, /private/);
+  const entries = raw.trim().split('\n').map(line => JSON.parse(line));
+  assert.deepEqual(entries.map(e => e.action), ['pressControl', 'closeTab', undefined]);
+});

@@ -22,6 +22,7 @@ const actions = [
   'inspect',
   'activateApp',
   'newTab',
+  'closeTab',
   'newDocument',
 ];
 const modifiers = ['cmd', 'shift', 'alt', 'control'];
@@ -67,7 +68,7 @@ const definitions = [
   ),
   spec(
     'desktop',
-    'One user-approved action. Mouse and scroll require x,y. Scroll amount is positive up, negative down. On macOS prefer newTab with app (Aside, Chrome, Safari, Edge or Brave) over clicks or shortcuts. Use newDocument with app Pages to create one blank document, including selecting Blank and clicking Create. Use activateApp to bring an app forward. Use openFolder or revealItem with path in Finder, findFiles with text for a filename search. Set app for targeted type, key, inspect, pressControl or fillField. Press a uniquely labeled control with pressControl and label. fillField replaces the uniquely labeled field with text, or inserts at the active caret if label is omitted. Do not submit or type credentials. Without app the user must focus the target. Inspect reads visible macOS Accessibility controls. When clicking, use the exact target.x and target.y for the requested child or segment, never the raw position or the center of the parent group.',
+    'One user-approved action. Mouse and scroll require x,y. Scroll amount is positive up, negative down. On macOS prefer newTab with app (Aside, Chrome, Safari, Edge or Brave) over clicks or shortcuts. For the active tab in Aside, Chrome, Edge or Brave use closeTab with the browser app. Never close a different or last tab. Use newDocument with app Pages to create one blank document, including selecting Blank and clicking Create. Use activateApp to bring an app forward. Use openFolder or revealItem with path in Finder, findFiles with text for a filename search. Set app for targeted type, key, inspect, pressControl or fillField. Press a uniquely labeled control with pressControl and label. fillField replaces the uniquely labeled field with text, or inserts at the active caret if label is omitted. Do not submit or type credentials. Without app the user must focus the target. Inspect reads visible macOS Accessibility controls. When clicking, use the exact target.x and target.y for the requested child or segment, never the raw position or the center of the parent group.',
     {
       action: { type: 'string', enum: actions },
       ...coords,
@@ -117,7 +118,13 @@ function validate(id, args) {
     )
       throw Error('Provide one exact accessible control label.');
   }
-  const named = a === 'activateApp' || a === 'newTab' || a === 'newDocument';
+  const named = a === 'activateApp' || a === 'newTab' || a === 'newDocument' || a === 'closeTab';
+  if (
+    a === 'closeTab' &&
+    (resolveApp(args.app)?.browser !== 'chromium' ||
+      Object.keys(args).some((k) => !['app', 'action'].includes(k)))
+  )
+    throw Error('closeTab takes only the browser app and closes its active tab.');
   if (
     a === 'newDocument' &&
     (resolveApp(args.app)?.name !== 'Pages' || Object.keys(args).some((k) => !['action', 'app'].includes(k)))
@@ -170,6 +177,16 @@ function opensTab(args) {
   );
 }
 
+function closesTab(args) {
+  return (
+    args.action === 'closeTab' ||
+    (args.action === 'key' &&
+      args.key === 'w' &&
+      args.modifiers?.length === 1 &&
+      args.modifiers[0] === 'cmd' &&
+      resolveApp(args.app)?.browser === 'chromium')
+  );
+}
 function preview(args) {
   validate('astra.desktop', args);
   if (args.action === 'openFolder') return 'Open folder ' + args.path + ' in Finder.';
@@ -183,6 +200,8 @@ function preview(args) {
   const name = resolveApp(args.app)?.name;
   if (args.action === 'newDocument')
     return 'Create one unsaved document from Blank in Pages. macOS may ask for Automation access.';
+  if (closesTab(args))
+    return 'Close the active tab in ' + name + ' and verify the other tabs remain. The last tab stays open.';
   if (opensTab(args)) return 'Open and verify a new tab in ' + name + '. macOS may ask for Automation access.';
   if (args.action === 'activateApp') return 'Bring ' + name + ' to the foreground.';
   const destination = name ? ' in ' + name + '.' : ' · Focus the destination within 3 seconds after approval.';
@@ -247,20 +266,32 @@ async function execute(args, env, signal, bypass = false) {
   }
   const app = resolveApp(finderActions.includes(args.action) ? 'Finder' : args.app);
   // Never pass keystrokes, typed content or inspection results to the overlay.
-  const visual = env.actionPointer?.begin(
-    {
-      action: opensTab(args) ? 'newTab' : args.action,
-      point,
-      app: app?.name,
-      bundle: app?.id,
-      direction: args.action === 'scroll' ? (args.amount > 0 ? 'up' : 'down') : undefined,
-    },
-    signal,
-  );
+  const begin = (point) =>
+    env.actionPointer?.begin(
+      {
+        action: opensTab(args) ? 'newTab' : closesTab(args) ? 'closeTab' : args.action,
+        point,
+        app: app?.name,
+        bundle: app?.id,
+        direction: args.action === 'scroll' ? (args.amount > 0 ? 'up' : 'down') : undefined,
+      },
+      signal,
+    );
+  const namedPress = args.action === 'pressControl';
+  let visual = namedPress ? null : begin(point);
+  const beforePress =
+    namedPress && env.actionPointer
+      ? async (center) => {
+          signal.throwIfAborted();
+          visual = begin(center);
+          if (visual) await visual.landed;
+          signal.throwIfAborted();
+        }
+      : undefined;
   try {
     if (visual) await visual.landed;
     signal.throwIfAborted();
-    const result = await dispatch(args, env, signal, bypass, point, target);
+    const result = await dispatch(args, env, signal, bypass, point, target, beforePress);
     signal.throwIfAborted();
     visual?.finish(result?.verified === true ? 'verified' : args.action === 'inspect' ? 'read' : 'sent');
     return result;
@@ -270,9 +301,10 @@ async function execute(args, env, signal, bypass = false) {
   }
 }
 
-async function dispatch(args, env, signal, bypass, point, target) {
+async function dispatch(args, env, signal, bypass, point, target, beforePress) {
   if (finderActions.includes(args.action)) return env.applications.finder(args, signal);
   if (args.action === 'newDocument') return env.applications.newDocument(signal);
+  if (closesTab(args)) return env.applications.closeTab(args.app, signal);
   if (opensTab(args)) return env.applications.newTab(args.app, signal);
   if (args.action === 'activateApp') return env.applications.activate(args.app, signal);
   const lostFocus = () => args.app && !env.applications.isFront(args.app);
@@ -297,7 +329,7 @@ async function dispatch(args, env, signal, bypass, point, target) {
       (args.action === 'type' && env.applications?.control)
     ) {
       if (!env.applications?.control) throw Error('Accessibility controls require macOS.');
-      return env.applications.control(args, signal);
+      return env.applications.control(args, signal, beforePress);
     }
   }
   const driver = point && env.pointerEvent ? null : env.driver();

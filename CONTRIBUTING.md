@@ -1,6 +1,6 @@
 # Contributing to AstraOne
 
-Bug reports, documentation fixes and pull requests are welcome. For a new capability that changes permissions, data sharing or the tool protocol, open an issue describing the user workflow first. Report vulnerabilities [privately](SECURITY.md).
+Bug reports, documentation fixes and pull requests are welcome. Please follow the [community code of conduct](CODE_OF_CONDUCT.md). For a new capability that changes permissions, data sharing or the tool protocol, open an issue describing the user workflow first. Report vulnerabilities [privately](SECURITY.md).
 
 ## Set up a checkout
 

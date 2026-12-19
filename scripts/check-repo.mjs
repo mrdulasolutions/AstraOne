@@ -25,7 +25,7 @@ for (const file of ['LICENSE', 'NOTICE', 'NOTICE.md']) {
 const wiki = 'https://github.com/mrdulasolutions/AstraOne/wiki/';
 const main = 'https://github.com/mrdulasolutions/AstraOne/blob/main/';
 const raw = 'https://raw.githubusercontent.com/mrdulasolutions/AstraOne/main/';
-const docs = ['', 'brand', 'docs/wiki', '.github'].flatMap((folder) =>
+const docs = ['', 'brand', 'docs/wiki', '.github', '.github/ISSUE_TEMPLATE'].flatMap((folder) =>
   readdirSync(join(root, folder)).filter((f) => f.endsWith('.md')).map((f) => join(folder, f)),
 );
 for (const file of docs) {

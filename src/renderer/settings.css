@@ -253,6 +253,29 @@ header button,
   border: 1px solid transparent;
   padding: 5px 4px;
 }
+.geminiLive .talkTip,
+.geminiLive #providerChip svg,
+.geminiLive .toolbar,
+.liveViewOnly #quickModes,
+.liveViewOnly #quickHelp {
+  display: none;
+}
+.geminiLive #providerChip:disabled {
+  opacity: 1;
+}
+.geminiLive #liveBar {
+  margin: 9px 0;
+  padding: 8px 10px;
+  background: #ecf8f1;
+  border-radius: 10px;
+}
+.geminiLive #liveBar:not([data-phase='ready']) {
+  color: var(--muted);
+  background: #f5f6fa;
+}
+.geminiLive #liveBar button {
+  color: #962f29;
+}
 #screen[aria-pressed='true'],
 #wakeButton[aria-pressed='true'],
 .is-active,

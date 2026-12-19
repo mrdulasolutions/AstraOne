@@ -14,6 +14,7 @@ function caption({ action, app, direction }, phase) {
     type: ['Typing', 'Text sent'],
     key: ['Pressing keys', 'Keys sent'],
     inspect: ['Inspecting', 'Inspected'],
+    newDocument: ['Creating document', 'Document created'],
     newTab: ['Opening tab', 'Tab opened'],
     activateApp: ['Switching apps', 'In front'],
     fillField: ['Filling field', 'Text sent'],

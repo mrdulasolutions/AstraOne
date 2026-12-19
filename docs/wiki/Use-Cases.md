@@ -30,7 +30,7 @@ Chrome should display **Brief created** with both values. Say “Press the Start
 
 ## Find a file while writing
 
-Leave the insertion point in an open Pages document. Try “Find files named budget.” Spotlight returns up to eight matching paths from your home folder. When you know the filename, say “Show budget.pdf in Downloads” using a file you actually have. Finder selects the item without opening it.
+Say “Create a blank document in Pages.” macOS may ask for Automation permission. Astra requests the Blank template and checks for one new document. If you already have a draft, place the insertion point where you want to continue. Try “Find files named budget.” Spotlight returns up to eight matching paths from your home folder. When you know the filename, say “Show budget.pdf in Downloads” using a file you actually have. Finder selects the item without opening it.
 
 Return with “Switch to Pages.” Then say “Type Review the revised budget before Friday in Pages.” Check the inserted text. A selected passage can be replaced. To work in a different editor, focus its document and use that app’s name.
 
@@ -48,11 +48,11 @@ Open two versions of a public document, one on each monitor. Make both revision 
 
 > “Which version has the later revision date? Read both dates and circle the newer one.”
 
-Check the annotation against the dates on screen. Switch back to one display when you finish.
+Astra uses the arrangement in macOS Displays, including different scaling, heights and offsets. If you need to target a small control on an ultrawide monitor, try sharing that monitor alone. Check the annotation against the dates on screen. Switch back to one display when you finish.
 
 ## Talk through a changing screen
 
-Start **Gemini Live** with **Voice + display** and review the sharing notice. Google receives live microphone audio and display frames. Open a sample chart and ask “What changed when I switched from monthly to weekly?” Change the chart, then interrupt with “Focus on the last two weeks.” End Live when finished.
+You can check the connection first using **Settings → Voice → Test Live**. This sends setup information only. Choose **Gemini Live** in the provider menu, review the notice and select **Voice + display** or **Voice + all displays**. Wait for the green microphone and display status. **Voice only** has no desktop tools. Google receives live microphone audio and display frames. Open a sample chart and ask “What changed when I switched from monthly to weekly?” Change the chart, then interrupt with “Focus on the last two weeks.” End Live when finished.
 
 ## Listen to a draft
 

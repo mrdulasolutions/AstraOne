@@ -32,11 +32,12 @@ contextBridge.exposeInMainWorld('glass', {
   setBypass: (on) => ipcRenderer.invoke('glass:bypass', on),
   onBypass: (fn) => listen('glass:bypass', fn),
   onApprovalClosed: (fn) => listen('glass:approvalClosed', fn),
+  checkLive: () => ipcRenderer.invoke('glass:checkLive'),
   setLiveModel: (model) => ipcRenderer.invoke('glass:liveModel', model),
-  startLive: (share, control, replaceId) =>
-    ipcRenderer.invoke('glass:startLive', { share, control, replaceId }),
-  endLive: () => ipcRenderer.send('glass:endLive'),
-  liveInput: (kind, data) => ipcRenderer.send('glass:liveInput', kind, data),
+  startLive: (share, control, replaceId, sessionId) =>
+    ipcRenderer.invoke('glass:startLive', { share, control, replaceId, sessionId }),
+  endLive: (sessionId) => ipcRenderer.send('glass:endLive', sessionId),
+  liveInput: (kind, data, sessionId) => ipcRenderer.send('glass:liveInput', kind, data, sessionId),
   onLive: (fn) => listen('glass:live', fn),
   toggleVisibility: () => ipcRenderer.invoke('glass:toggleVisibility'),
   moveWindow: (dir) => ipcRenderer.invoke('glass:moveWindow', dir),

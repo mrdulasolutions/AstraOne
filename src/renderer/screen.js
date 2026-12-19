@@ -12,7 +12,7 @@ function armDeadline(s, active, stop, ms = 15000) {
   }, ms);
 }
 async function openTrack(s, active, stop, bridge) {
-  const id = s.id ?? null;
+  const id = s.id ?? s.sessionId;
   let stream;
   for (const retry of [false, true]) {
     const setup = await bridge.prepareDisplay(id, retry);

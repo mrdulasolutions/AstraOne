@@ -3,7 +3,7 @@
 const { setTimeout: pause } = require('node:timers/promises');
 const { Worker } = require('node:worker_threads');
 
-const { containingDisplay } = require('../../displayLayout');
+const { position, inspectionTargets } = require('../../displayLayout');
 const { resolve: resolveApp } = require('../../../shared/commands');
 const marks = ['circle', 'highlight', 'point'];
 const finderActions = ['openFolder', 'revealItem', 'findFiles'];
@@ -22,6 +22,7 @@ const actions = [
   'inspect',
   'activateApp',
   'newTab',
+  'newDocument',
 ];
 const modifiers = ['cmd', 'shift', 'alt', 'control'];
 const keys = [
@@ -39,14 +40,15 @@ const keys = [
   'end',
 ];
 const coordinate = { type: 'integer', minimum: 0, maximum: 1000 };
-const coords = { x: coordinate, y: coordinate };
+const axis = { ...coordinate, type: 'number' };
+const coords = { x: axis, y: axis };
 const spec = (id, description, properties, required) => ({
   id: 'astra.' + id,
   source: 'builtin',
   effect: id === 'annotate' ? 'read' : 'exec',
   description:
     description +
-    ' Coordinates are 0–1000 relative to the entire shared frame, top left is 0,0. Avoid gaps between monitors.',
+    ' Coordinates are 0–1000 (decimals allowed) relative to the entire shared frame, top left is 0,0. Avoid gaps between monitors.',
   jsonSchema: { type: 'object', properties, required, additionalProperties: false },
 });
 
@@ -65,7 +67,7 @@ const definitions = [
   ),
   spec(
     'desktop',
-    'One user-approved action. Mouse and scroll require x,y. Scroll amount is positive up, negative down. On macOS prefer newTab with app (Aside, Chrome, Safari, Edge or Brave) over clicks or shortcuts. Use activateApp to bring an app forward. Use openFolder or revealItem with path in Finder, findFiles with text for a filename search. Set app for targeted type, key, inspect, pressControl or fillField. Press a uniquely labeled control with pressControl and label. fillField replaces the uniquely labeled field with text, or inserts at the active caret if label is omitted. Do not submit or type credentials. Without app the user must focus the target. Inspect reads visible macOS Accessibility controls.',
+    'One user-approved action. Mouse and scroll require x,y. Scroll amount is positive up, negative down. On macOS prefer newTab with app (Aside, Chrome, Safari, Edge or Brave) over clicks or shortcuts. Use newDocument with app Pages to create one blank document, including selecting Blank and clicking Create. Use activateApp to bring an app forward. Use openFolder or revealItem with path in Finder, findFiles with text for a filename search. Set app for targeted type, key, inspect, pressControl or fillField. Press a uniquely labeled control with pressControl and label. fillField replaces the uniquely labeled field with text, or inserts at the active caret if label is omitted. Do not submit or type credentials. Without app the user must focus the target. Inspect reads visible macOS Accessibility controls. When clicking, use the exact target.x and target.y for the requested child or segment, never the raw position or the center of the parent group.',
     {
       action: { type: 'string', enum: actions },
       ...coords,
@@ -93,18 +95,6 @@ const definitions = [
   ),
 ];
 
-function position(args, bounds) {
-  for (const value of [args.x, args.y]) {
-    if (!Number.isInteger(value) || value < 0 || value > 1000) throw new Error('Expected x,y in 0–1000');
-  }
-  const point = {
-    x: bounds.x + Math.round((args.x * (bounds.width - 1)) / 1000),
-    y: bounds.y + Math.round((args.y * (bounds.height - 1)) / 1000),
-  };
-  containingDisplay(bounds, point);
-  return point;
-}
-
 function validate(id, args) {
   const mark = id === 'astra.annotate';
   const a = args?.action;
@@ -127,7 +117,12 @@ function validate(id, args) {
     )
       throw Error('Provide one exact accessible control label.');
   }
-  const named = a === 'activateApp' || a === 'newTab';
+  const named = a === 'activateApp' || a === 'newTab' || a === 'newDocument';
+  if (
+    a === 'newDocument' &&
+    (resolveApp(args.app)?.name !== 'Pages' || Object.keys(args).some((k) => !['action', 'app'].includes(k)))
+  )
+    throw Error('A new blank document requires only app Pages.');
   if (named || args.app !== undefined) {
     if (!named && !targeted.includes(a)) throw Error('This action cannot target an app by name.');
     const target = resolveApp(args.app);
@@ -186,6 +181,8 @@ function preview(args) {
       '” and return up to eight matching paths.'
     );
   const name = resolveApp(args.app)?.name;
+  if (args.action === 'newDocument')
+    return 'Create one unsaved document from Blank in Pages. macOS may ask for Automation access.';
   if (opensTab(args)) return 'Open and verify a new tab in ' + name + '. macOS may ask for Automation access.';
   if (args.action === 'activateApp') return 'Bring ' + name + ' to the foreground.';
   const destination = name ? ' in ' + name + '.' : ' · Focus the destination within 3 seconds after approval.';
@@ -241,6 +238,13 @@ async function execute(args, env, signal, bypass = false) {
     throw Error('Named application control requires macOS.');
   const spatial = ['move', 'click', 'doubleClick', 'rightClick', 'scroll'].includes(args.action);
   const point = spatial ? position(args, env.bounds()) : null;
+  let target;
+  if (point && env.pointerEvent) {
+    if (!env.access()) throw Error('Allow Accessibility in System Settings → Privacy & Security, then retry.');
+    if (env.covered(point)) throw Error('Move AstraOne away from the target and retry.');
+    target = env.pointerEvent(point.x, point.y);
+    if (!target) throw Error('Could not identify the target window. No input was sent.');
+  }
   const app = resolveApp(finderActions.includes(args.action) ? 'Finder' : args.app);
   // Never pass keystrokes, typed content or inspection results to the overlay.
   const visual = env.actionPointer?.begin(
@@ -256,7 +260,7 @@ async function execute(args, env, signal, bypass = false) {
   try {
     if (visual) await visual.landed;
     signal.throwIfAborted();
-    const result = await dispatch(args, env, signal, bypass, point);
+    const result = await dispatch(args, env, signal, bypass, point, target);
     signal.throwIfAborted();
     visual?.finish(result?.verified === true ? 'verified' : args.action === 'inspect' ? 'read' : 'sent');
     return result;
@@ -266,8 +270,9 @@ async function execute(args, env, signal, bypass = false) {
   }
 }
 
-async function dispatch(args, env, signal, bypass, point) {
+async function dispatch(args, env, signal, bypass, point, target) {
   if (finderActions.includes(args.action)) return env.applications.finder(args, signal);
+  if (args.action === 'newDocument') return env.applications.newDocument(signal);
   if (opensTab(args)) return env.applications.newTab(args.app, signal);
   if (args.action === 'activateApp') return env.applications.activate(args.app, signal);
   const lostFocus = () => args.app && !env.applications.isFront(args.app);
@@ -282,7 +287,10 @@ async function dispatch(args, env, signal, bypass, point) {
     signal.throwIfAborted();
     if (lostFocus()) throw Error('The target app lost focus. No input was sent.');
     if (env.focused()) throw new Error('No destination selected. Switch apps after approving.');
-    if (args.action === 'inspect') return inspect(signal, resolveApp(args.app)?.id);
+    if (args.action === 'inspect') {
+      const result = await inspect(signal, resolveApp(args.app)?.id);
+      return env.bounds ? inspectionTargets(result, env.bounds()) : result;
+    }
     if (
       args.action === 'fillField' ||
       args.action === 'pressControl' ||
@@ -292,7 +300,7 @@ async function dispatch(args, env, signal, bypass, point) {
       return env.applications.control(args, signal);
     }
   }
-  const driver = env.driver();
+  const driver = point && env.pointerEvent ? null : env.driver();
   signal.throwIfAborted();
   if (args.action === 'type') {
     const target = driver.getActiveWindow();
@@ -313,6 +321,10 @@ async function dispatch(args, env, signal, bypass, point) {
     const p = position(args, env.bounds());
     if (p.x !== point.x || p.y !== point.y) throw Error('The display changed. No input was sent.');
     if (env.covered(p)) throw new Error('Move AstraOne away from the target and retry.');
+    if (env.pointerEvent) {
+      env.pointerEvent(p.x, p.y, target, args.action, args.amount || 0);
+      return { dispatched: args.action, verified: false };
+    }
     const native = env.toNative(p);
     driver.moveMouse(native.x, native.y);
     if (env.cursor) {

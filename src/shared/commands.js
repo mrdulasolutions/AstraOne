@@ -83,7 +83,10 @@ const desktopCommands = (() => {
     return value.trim().replace(/^(?:"(.+)"|“(.+)”)$/, (_, straight, curved) => straight || curved);
   }
   function direct(line) {
+    line = line.replace(/^open up /i, 'open ');
     const inFinder = line.replace(/ in (?:the )?finder$/i, '');
+    const go = inFinder.match(/^go to (.+)$/i);
+    if (go && folder(go[1])) return { action: 'openFolder', path: folder(go[1]) };
     const reveal = inFinder.match(/^(?:reveal|show|select|open) (.+)$/i);
     if (reveal) {
       const item = literal(reveal[1]);
@@ -115,8 +118,35 @@ const desktopCommands = (() => {
     if (fill) return { action: 'fillField', label: literal(match[1]), text: literal(match[3]), app: app.name };
     return { action: 'fillField', text: literal(match[1]), app: app.name };
   }
+  const pages = '(?:apple )?pages(?: creator studio)?';
+  const create = '(?:create|make|open|start) (?:a )?(?:new )?(?:blank|empty) (?:document|doc|page)';
+  const pick =
+    '(?:click(?:ing)?|select(?:ing)?|choose|choosing|pick)(?: on)? (?:the )?["“]?blank["”]?(?: template)?';
+  const confirm =
+    ',? (?:and (?:then )?|then )?(?:click(?:ing)?|press(?:ing)?|hit|tap)(?: on)? (?:the )?["“]?create["”]?(?: button)?';
+  const blankPages = new RegExp(
+    [
+      `^${create} (?:in|with) ${pages}$`,
+      `^(?:in |open )?${pages},? (?:and )?(?:${create}|${pick}${confirm})$`,
+      `^${pick} in ${pages}${confirm}$`,
+      `^${pick}${confirm} in ${pages}$`,
+      '^(?:create|make|open|start) (?:a )?(?:new )?blank (?:apple )?pages (?:document|doc)$',
+    ].join('|'),
+  );
   function plan(prompt) {
     if (typeof prompt !== 'string' || prompt.length > 600 || /[\r\n]/.test(prompt)) return null;
+    const command = prompt
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, ' ')
+      .replace(/^(?:hey )?astra[,!.]? /, '')
+      .replace(/^(?:(?:can|could|would) you )?(?:please )?/, '')
+      .replace(/(?:,? for me)?(?:,? please)?[?!.]*$/, '')
+      .replace(/^open up /, 'open ')
+      .replace(/^open another tab /, 'open a new tab ');
+    // Do not turn a selection alone, a question or a longer workflow into
+    // document creation. Both the app and creation intent must be explicit.
+    if (blankPages.test(command)) return { action: 'newDocument', app: 'Pages' };
     const local = direct(
       prompt
         .trim()
@@ -125,13 +155,6 @@ const desktopCommands = (() => {
         .replace(/[?!.]$/, ''),
     );
     if (local) return local;
-    const command = prompt
-      .trim()
-      .toLowerCase()
-      .replace(/\s+/g, ' ')
-      .replace(/^(?:hey )?astra[,!.]? /, '')
-      .replace(/^(?:(?:can|could|would) you )?(?:please )?/, '')
-      .replace(/(?:,? for me)?(?:,? please)?[?!.]*$/, '');
     const tab =
       command.match(
         /^(?:open|create|make) (?:(?:a|one) )?(?:new |blank )?tab (?:in|on|for|using|with) (.+)$/,

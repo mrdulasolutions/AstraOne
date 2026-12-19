@@ -2,6 +2,11 @@
 
 function createLive({ status, caption, changed }, bridge = window.glass) {
   let current;
+  function phase(s, value) {
+    if (s !== current) return;
+    s.phase = value;
+    changed(true, s.share, value, !!s.viewOnly);
+  }
   function silence(s) {
     for (const node of s.playing) node.stop();
     s.playing.clear();
@@ -11,22 +16,23 @@ function createLive({ status, caption, changed }, bridge = window.glass) {
     const s = current;
     if (!s) return;
     current = null;
-    bridge.endLive();
+    bridge.endLive(s.sessionId);
     clearTimeout(s.startup);
+    clearTimeout(s.audioDeadline);
     clearInterval(s.timer);
     silence(s);
     s.audio?.close();
     for (const track of s.tracks) track.stop();
     changed(false);
-    status(reason || 'Live ended');
+    status(reason || 'Live ended', !!reason);
   }
   async function start(share, control, replaceId) {
     if (current) return;
-    const s = (current = { tracks: [], playing: new Set(), end: 0, share });
-    changed(true, share);
-    status('Connecting to Gemini Live…');
+    const s = (current = { sessionId: crypto.randomUUID(), tracks: [], playing: new Set(), end: 0, share });
+    phase(s, 'connecting');
+    status('');
     try {
-      const r = await bridge.startLive(share, control, replaceId);
+      const r = await bridge.startLive(share, control, replaceId, s.sessionId);
       if (s === current && !r.ok) stop(r.error);
     } catch (e) {
       if (s === current) stop(e.message);
@@ -47,43 +53,62 @@ function createLive({ status, caption, changed }, bridge = window.glass) {
       if (s !== current) throw new Error('Stopped');
       return stream;
     }
+    phase(s, 'microphone');
+    s.audioDeadline = setTimeout(() => {
+      if (s === current) stop('Microphone startup timed out. Check Microphone in Permissions.');
+    }, 30000);
     const mic = await attach(
       navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }),
     );
     const audio = (s.audio = new AudioContext({ sampleRate: 16000 }));
     await audio.audioWorklet.addModule('pcm.js');
+    if (s !== current) return;
     await audio.resume();
     if (s !== current) return;
+    clearTimeout(s.audioDeadline);
     if (s.share) {
+      phase(s, 'display');
       armDeadline(s, () => s === current, stop);
       await streamDisplay(
         s,
         () => s === current,
-        (data) => bridge.liveInput('video', data),
+        (data) => {
+          bridge.liveInput('video', data, s.sessionId);
+          s.hasVideo = true;
+          ready();
+        },
         stop,
         1000,
         bridge,
       );
       if (s !== current) return;
     }
+    function ready() {
+      if (s !== current || s.phase === 'ready' || !s.hasAudio || (s.share && !s.hasVideo)) return;
+      clearTimeout(s.audioDeadline);
+      phase(s, 'ready');
+      status('');
+    }
     const recorder = new AudioWorkletNode(audio, 'astra-pcm');
+    s.audioDeadline = setTimeout(() => {
+      if (s === current && !s.hasAudio)
+        stop('Gemini Live received no microphone audio. Check your input device.');
+    }, 10000);
     recorder.port.onmessage = (e) => {
-      if (s === current) bridge.liveInput('audio', e.data);
+      if (s !== current) return;
+      bridge.liveInput('audio', e.data, s.sessionId);
+      if (!s.hasAudio) {
+        s.hasAudio = true;
+        ready();
+      }
     };
     audio.createMediaStreamSource(mic).connect(recorder).connect(audio.destination);
-    status(
-      s.viewOnly
-        ? 'Gemini Live · Shared view only. Enable Screen Recording for desktop actions.'
-        : s.share
-          ? 'Gemini Live · Mic + selected display'
-          : 'Gemini Live · Mic only',
-    );
   }
   bridge.onLive((msg) => {
     const s = current;
-    if (!s) return;
-    if (msg.type === 'end') stop(msg.error);
-    if (msg.type === 'ready')
+    if (!s || msg.sessionId !== s.sessionId) return;
+    if (msg.type === 'end') return stop(msg.error);
+    if (msg.type === 'ready' && s.phase === 'connecting')
       media(s).catch((e) => {
         if (s === current) stop('Media unavailable · ' + e.message);
       });
@@ -110,6 +135,20 @@ function createLive({ status, caption, changed }, bridge = window.glass) {
   return {
     start,
     stop,
+    get ready() {
+      return current?.phase === 'ready';
+    },
+    get sharing() {
+      return !!current?.hasVideo;
+    },
+    get hasAudio() {
+      return !!current?.hasAudio;
+    },
+    send(text) {
+      if (current?.phase !== 'ready') return false;
+      bridge.liveInput('text', text, current.sessionId);
+      return true;
+    },
     get active() {
       return !!current;
     },

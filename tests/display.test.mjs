@@ -238,3 +238,110 @@ test('Direct capture times out before a missing media track and releases a late 
   await attempt;
   assert.equal(stopped, true);
 });
+
+import { inspectionTargets, layoutHint, normalized } from '../src/main/displayLayout.js';
+test('Retina and ultrawide share logical points, including fractional targets on either side of a seam', () => {
+  const retina = { id: 1, scaleFactor: 2, bounds: { x: 0, y: 0, width: 1728, height: 1117 } };
+  for (const [x, y] of [
+    [1728, 0],
+    [-3440, -170],
+    [-520, -1440],
+  ]) {
+    const ultra = { id: 2, scaleFactor: 1, bounds: { x, y, width: 3440, height: 1440 } };
+    const layout = displayLayout([1, 2], [retina, ultra]);
+    assert.match(layoutHint(layout), /full-frame/);
+    for (const { bounds: b } of [retina, ultra]) {
+      for (let dx = 0; dx < b.width; dx++) {
+        const point = { x: b.x + dx, y: b.y + (dx % b.height) };
+        assert.deepEqual(position(normalized(point, layout), layout), point);
+      }
+    }
+    const controls = [119, 120].map((offset) => ({ position: [x + offset, y + 190], size: [1, 20] }));
+    inspectionTargets({ controls }, layout);
+    assert.deepEqual(position(controls[0].target, layout), { x: x + 119, y: y + 200 });
+    assert.deepEqual(position(controls[1].target, layout), { x: x + 120, y: y + 200 });
+  }
+  const gap = { position: [100, 1200], size: [80, 30] };
+  const layout = displayLayout(
+    [1, 2],
+    [retina, { id: 2, bounds: { x: 1728, y: 0, width: 3440, height: 1440 } }],
+  );
+  inspectionTargets({ controls: [gap] }, layout);
+  assert.equal(gap.target, undefined);
+  assert.throws(() => position(normalized({ x: 140, y: 1215 }, layout), layout), /between monitors/);
+});
+
+test('The screen compositor draws a Retina track and a wider 1× track in logical proportions', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const { readFileSync } = await import('node:fs');
+  const draws = [];
+  const layout = displayLayout(
+    [1, 2],
+    [
+      { id: 1, bounds: { x: 0, y: 0, width: 1728, height: 1117 } },
+      { id: 2, bounds: { x: 1728, y: 0, width: 3440, height: 1440 } },
+    ],
+  );
+  const canvas = {
+    getContext: () => ({
+      fillRect() {},
+      drawImage: (video, ...rect) => draws.push([video.videoWidth, ...rect]),
+    }),
+    toBlob: (done) => done({ size: 4, arrayBuffer: async () => new ArrayBuffer(4) }),
+  };
+  const tracks = [
+    [3456, 2234],
+    [3440, 1440],
+  ].map(([width, height]) => ({
+    width,
+    height,
+    readyState: 'live',
+    applyConstraints: async () => {},
+    stop() {},
+  }));
+  const streamDisplay = runInNewContext(
+    readFileSync(new URL('../src/renderer/screen.js', import.meta.url), 'utf8') + ';streamDisplay',
+    {
+      navigator: {
+        mediaDevices: {
+          getDisplayMedia: async () => {
+            const track = tracks.shift();
+            return { getVideoTracks: () => [track] };
+          },
+        },
+      },
+      document: {
+        createElement: (type) =>
+          type === 'canvas'
+            ? canvas
+            : {
+                readyState: 3,
+                async play() {
+                  const track = this.srcObject.getVideoTracks()[0];
+                  this.videoWidth = track.width;
+                  this.videoHeight = track.height;
+                },
+              },
+      },
+      setInterval() {},
+      setTimeout() {},
+      clearTimeout() {},
+    },
+  );
+  const session = { sessionId: 'multi', tracks: [] };
+  const bridge = {
+    prepareDisplay: async (id) => {
+      assert.equal(id, session.sessionId);
+      return { layout, picker: false };
+    },
+    displayReady: async () => true,
+  };
+  const sent = Promise.withResolvers();
+  await streamDisplay(session, () => true, sent.resolve, sent.reject, 1000, bridge);
+  await sent.promise;
+  const seam = Math.round((1728 * canvas.width) / 5168);
+  assert.deepEqual(draws, [
+    [3456, 0, 0, seam, Math.round((1117 * canvas.height) / 1440)],
+    [3440, seam, 0, canvas.width - seam, canvas.height],
+  ]);
+});

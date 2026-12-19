@@ -117,3 +117,32 @@ test('An approval denial cannot start a cursor animation', async () => {
   await assert.rejects(router.run({ prompt: 'open a tab in Aside' }), /declined/);
   assert.deepEqual(log, []);
 });
+
+test('The independent Mac cursor pins a target before travel and never moves the system mouse', async () => {
+  for (const action of ['move', 'click', 'doubleClick', 'rightClick', 'scroll']) {
+    const { env, land, log } = setup();
+    env.driver = assert.fail;
+    env.pointerEvent = (...args) => {
+      log.push(args);
+      return 'target';
+    };
+    const pending = execute(
+      { ...click, action, ...(action === 'scroll' ? { amount: -4 } : {}) },
+      env,
+      new AbortController().signal,
+    );
+    assert.deepEqual(log[0], [-600, 100]);
+    land();
+    await pending;
+    assert.deepEqual(log[2], [-600, 100, 'target', action, action === 'scroll' ? -4 : 0]);
+  }
+  const { env, land } = setup();
+  env.driver = assert.fail;
+  env.pointerEvent = (x, y, target) => {
+    if (target) throw Error('target changed');
+    return 'old';
+  };
+  const pending = execute(click, env, new AbortController().signal);
+  land();
+  await assert.rejects(pending, /target changed/);
+});

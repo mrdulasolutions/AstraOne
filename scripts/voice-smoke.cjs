@@ -18,6 +18,7 @@ require(
 // Never automate a real app, including when exercising the local voice route.
 const tabs = [];
 const folders = [];
+let documents = 0;
 require(
   path.join(process.env.ASTRA_ASAR || path.join(__dirname, '..'), 'src/main/tools/builtins/applications.js'),
 ).createApplications = () => ({
@@ -25,6 +26,10 @@ require(
   finder: async (args) => {
     folders.push(args);
     return { verified: true, message: 'Folder verified.' };
+  },
+  newDocument: async () => {
+    documents++;
+    return { verified: true, message: 'Blank document verified.' };
   },
   newTab: async (app) => {
     tabs.push(app);
@@ -125,7 +130,7 @@ app
     await wait(21000);
     assert.equal(await run('voicePhase'), 'conversation');
     await say('Summarize this message');
-    await until('voiceResult');
+    await until('!job && compact() && $("replyBody").textContent==="Received."');
     assert.match(requests[0], /^summarize this message/i);
     await say('Astra, go to sleep');
     await until('voicePhase==="standby"');
@@ -136,7 +141,7 @@ app
     await run('menuAction("ask");["wakeButton","collapse"].forEach(id=>document.getElementById(id).click())');
     await until('voicePhase==="standby"');
     await say('Hey Astra, what time is it');
-    await until('voiceResult');
+    await until('!job && compact() && $("replyBody").textContent==="Received."');
     assert.match(requests[1], /^what time is it/i);
     await until('voicePhase==="standby" && compact()');
     await run('document.querySelector("#btnPanic").click()');
@@ -162,7 +167,7 @@ app
     await until('voicePhase==="once"');
     await wait(400);
     await say('Summarize this message', true);
-    await until('voicePhase==="off" && voiceResult');
+    await until('voicePhase==="off" && !job && compact() && $("replyBody").textContent==="Received."');
     assert.equal(requests.length, 3);
     assert.match(requests[2], /^summarize this message/i);
     await run('document.querySelector("#collapse").click(); menuAction("talk")');
@@ -173,8 +178,9 @@ app
     assert.equal(requests.length, 3);
     assert.deepEqual(tabs, []);
     await run('document.querySelector("#btnApprove").click()');
-    await until('$("replyBody").textContent==="Tab verified."');
+    await until('$("replyBody").textContent==="Tab verified." && compact()');
     assert.deepEqual(tabs, ['Aside']);
+    assert.match(await run('$("prompt").value'), /summarize/i);
     await run('document.querySelector("#collapse").click(); menuAction("talk")');
     await until('voicePhase==="once"');
     await wait(400);
@@ -182,8 +188,18 @@ app
     await until('!!pendingApproval');
     assert.deepEqual(folders, []);
     await run('document.querySelector("#btnApprove").click()');
-    await until('$("replyBody").textContent==="Folder verified."');
+    await until('$("replyBody").textContent==="Folder verified." && compact()');
     assert.deepEqual(folders, [{ action: 'openFolder', path: '~/Downloads' }]);
+    assert.equal(requests.length, 3);
+    await run('menuAction("talk")');
+    await until('voicePhase==="once"');
+    await wait(400);
+    await say('Click the blank template in Pages and then click Create', true);
+    await until('!!pendingApproval');
+    assert.equal(documents, 0);
+    await run('document.querySelector("#btnApprove").click()');
+    await until('$("replyBody").textContent==="Blank document verified." && compact()');
+    assert.equal(documents, 1);
     assert.equal(requests.length, 3);
     await run('synthetic.close()');
     console.log('Local speech smoke passed');

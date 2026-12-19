@@ -39,6 +39,7 @@
     "install:local": "bash scripts/install-local.sh",
     "test:startup": "electron scripts/startup-smoke.cjs",
     "icons": "electron build/icons.cjs",
+    "test:cursor": "electron scripts/cursor-smoke.cjs",
     "test:pointer": "electron scripts/pointer-smoke.cjs",
     "check:repo": "node scripts/check-repo.mjs",
     "check": "npm run check:repo && npm run check:licenses && npm test",

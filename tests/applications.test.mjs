@@ -218,3 +218,40 @@ test('A model cannot claim a blind pointer action succeeded, even in bypass', as
   await assert.rejects(router.run({ providerId: 'fake', model: 'm', prompt: 'Click it' }), /screen sharing/);
   assert.equal(attempts, 1);
 });
+
+test('Blank → Create in Pages is one verified action, never a guessed second click', async () => {
+  const blank = { action: 'newDocument', app: 'Pages' };
+  for (const text of [
+    'clicking on blank template in pages and then clicking create',
+    'Hey Astra, in Pages, select the Blank template, then click Create.',
+    'Create a blank document in Pages',
+    'Open a new blank Pages document',
+    'Click Blank and then click the Create button in Pages',
+  ])
+    assert.deepEqual(commands.plan(text), blank, text);
+  for (const text of [
+    "Don't create a blank document in Pages",
+    'Select Blank in Pages',
+    'Create a blank document in Pages and send it',
+    'Create a blank document in Word',
+    'How do I create a blank document in Pages?',
+  ])
+    assert.equal(commands.plan(text), null, text);
+  assert.throws(() => preview({ ...blank, app: 'Word' }));
+  assert.throws(() => preview({ ...blank, text: 'private' }));
+  const prompt = 'Click the blank template in Pages and then click Create';
+  const { router, calls } = fixture();
+  await assert.rejects(router.run({ prompt, control: false }), /Guide/);
+  await assert.rejects(router.run({ prompt, screen: { viewOnly: true } }), /view-only/);
+  assert.equal(calls.length, 0);
+  assert.match((await router.run({ prompt })).text, /Opened a blank document/);
+  assert.equal(calls.length, 1);
+  const script = calls[0][1][1];
+  assert.equal(script.match(/make new document/g).length, 1);
+  assert.match(script, /name is "Blank"/);
+  assert.match(script, /id of document template of front document/);
+  assert.doesNotMatch(script, /save|body text|do shell script/i);
+  const fail = fixture({ run: async () => ({ stdout: 'unconfirmed' }) });
+  await assert.rejects(fail.router.run({ prompt }), /Could not verify/);
+  assert.equal(fail.calls.length, 1);
+});

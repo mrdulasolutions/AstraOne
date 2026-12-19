@@ -31,15 +31,27 @@ browser.createApplications = (native) =>
     if (browserCalls.length === 2) throw Object.assign(Error('denied'), { stderr: '(-1743)' });
     return { stdout: 'verified\n' };
   });
+const liveSessions = [];
 const panes = [];
 require('electron').shell.openExternal = async (url) => panes.push(url.split('?')[1]);
 require(
   path.join(process.env.ASTRA_ASAR || path.join(__dirname, '..'), 'src/main/providers/live.js'),
-).startLive = ({ emit }) => ({
-  stop() {
-    emit({ type: 'end' });
-  },
-});
+).startLive = ({ emit, share, control }) => {
+  const session = {
+    emit,
+    share,
+    control,
+    inputs: [],
+    input(kind, data) {
+      this.inputs.push({ kind, text: kind === 'text' ? data : undefined });
+    },
+    stop() {
+      emit({ type: 'end' });
+    },
+  };
+  liveSessions.push(session);
+  return session;
+};
 const localFetch = global.fetch;
 const a2a = require(path.join(process.env.ASTRA_ASAR || path.join(__dirname, '..'), 'src/main/a2a'));
 const newBridge = a2a.createBridge;
@@ -228,10 +240,12 @@ app
       await shot('tab-result');
       await run('changeOptions({pointer:false})');
       assert.ok(actionWindow.isDestroyed());
+      await click('collapse');
+      await until('compact()');
       await run('void send("Hey Astra, open a new tab in a side.")');
       await until('!$("approvalCard").classList.contains("is-hidden")');
       await click('btnApprove');
-      await until('!$("automationSettings").hidden');
+      await until('!compact() && !$("automationSettings").hidden');
       await click('automationSettings');
       await wait(80);
       assert.equal(panes.pop(), 'Privacy_Automation');
@@ -254,6 +268,8 @@ app
     await shot('provider-quick');
     assert.ok(await run('$("quickProviders").scrollHeight<=$("quickProviders").clientHeight+1'));
 
+    await press('Down');
+    assert.equal(await run('document.activeElement.id'), 'quickLive');
     await press('Down');
     assert.equal(await run('document.activeElement.dataset.provider'), 'ollama');
     await press('End');
@@ -464,15 +480,63 @@ app
     await ask('No screen');
     await until('!job && document.querySelector("#replyBody").textContent==="AstraOne is ready."');
     assert.equal(requests.at(-1).messages.at(-1).content, 'No screen');
+    await run(
+      'api.setProviderApiKey({providerId:"gemini",key:"offline-placeholder"}).then(()=>refreshState())',
+    );
+    const regularName = await run('$("providerName").textContent');
+    await run(`(() => {
+      window.mockMic = new AudioContext();
+      const osc = mockMic.createOscillator();
+      osc.start();
+      navigator.mediaDevices.getUserMedia = async () => {
+        const dest = mockMic.createMediaStreamDestination();
+        osc.connect(dest);
+        return dest.stream;
+      };
+    })()`);
     await click('screen');
     await until('feed.ready');
     await run('document.querySelector("[data-mode=bypass]").click()');
     await until('bypassEnabled');
-    assert.ok(await run('api.startLive(true,true,feed.id).then(r=>r.ok)'));
-    await until('!feed.active');
+    await click('providerChip');
+    await click('quickLive');
+    await until('$("disclosure").open');
+    assert.match(await run('$("agree").textContent'), /^Voice \+ /);
+    await click('agree');
+    await until('live.active && !feed.active && $("providerName").textContent==="Gemini Live"');
     assert.equal(await run('api.getState().then(s=>s.bypassEnabled)'), true);
-    await run('api.endLive()');
-    await until('!bypassEnabled');
+    assert.ok(liveSessions[0].share && liveSessions[0].control);
+    assert.ok(
+      await run('$("streamIssue").hidden && $("btnAsk").disabled && !$("reply").textContent.includes("ended")'),
+    );
+    await run('$("prompt").value="Hello";send()');
+    assert.equal(await run('$("prompt").value'), 'Hello');
+    liveSessions[0].emit({ type: 'ready' });
+    await until('live.ready && live.hasAudio && live.sharing && !$("btnAsk").disabled', 16500);
+    await shot('live-state');
+    await click('btnAsk');
+    await run('api.getState()');
+    const inputs = liveSessions[0].inputs;
+    assert.ok(
+      inputs.some((i) => i.kind === 'audio') &&
+        inputs.some((i) => i.kind === 'video') &&
+        inputs.some((i) => i.text === 'Hello'),
+    );
+    await click('endLive');
+    await until('!live.active && !bypassEnabled');
+    assert.equal(await run('$("providerName").textContent'), regularName);
+    await click('btnLive');
+    await until('$("disclosure").open');
+    await run('document.querySelector("#disclosure button[value=voice]").click()');
+    await until('live.active');
+    await run('api.getState()');
+    assert.equal(liveSessions[1].share, false);
+    liveSessions[0].emit({ type: 'end' });
+    liveSessions[1].emit({ type: 'ready' });
+    await until('live.ready && live.hasAudio && !live.sharing');
+    assert.ok(liveSessions[1].inputs.every((i) => i.kind === 'audio'));
+    await click('endLive');
+    await run('mockMic.close()');
     await click('screen');
     await until('feed.ready');
     await click('btnPanic');
@@ -494,9 +558,9 @@ app
     window.testFrames = [];
     window.testTracks = [...stream.getTracks(),...audio.stream.getTracks()];
     const bridge = {
-      startLive:async () => ({ok:true}), prepareDisplay:async()=>({picker:false}),displayReady:async()=>true,
+      startLive:async (share,control,id,sessionId) => {window.testSession = sessionId;return {ok:true};}, prepareDisplay:async()=>({picker:false}),displayReady:async()=>true,
       endLive:() => { clearInterval(timer); ctx.close(); },
-      onLive:cb => { window.liveMessage = cb; },
+      onLive:cb => { window.liveMessage = data => cb({...data,sessionId:window.testSession}); },
       liveInput:(type,data) => window.testFrames.push([type,data.byteLength]),
     };
     window.testLive = createLive({ status:t => {window.mediaStatus=t;}, caption:()=>{}, changed:()=>{} },bridge);
@@ -515,6 +579,8 @@ app
     const { ClientFactory, JsonRpcTransportFactory } = require('@a2a-js/sdk/client');
     const { SendMessageRequest, TaskState } = require('@a2a-js/sdk');
     const before = requests.length;
+    await run('menuAction("ask")');
+    await until('!compact()');
     await run('document.querySelector("[data-mode=bypass]").click()');
     await until('bypassEnabled');
     const { url } = await run('api.a2a({action:"enable"})');

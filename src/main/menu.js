@@ -96,7 +96,17 @@ function createMenu({ command, panic, quit }) {
     const { docked, working, sharing, mic, listening, bypass, live, approval } = status;
     const label = [
       bypass ? 'Bypass' : '',
-      working ? 'Working' : listening ? 'Listening' : mic ? 'Mic' : '',
+      live
+        ? status.liveReady
+          ? 'Gemini Live · Mic'
+          : 'Connecting…'
+        : working
+          ? 'Working'
+          : listening
+            ? 'Listening'
+            : mic
+              ? 'Mic'
+              : '',
       sharing ? (options.scope === 'all' ? 'All displays' : 'Sharing') : '',
     ]
       .filter(Boolean)
@@ -107,7 +117,19 @@ function createMenu({ command, panic, quit }) {
     const available = !working && !approval && !live;
     shortcuts = Menu.buildFromTemplate([
       item(approval ? 'Review action…' : 'Ask AstraOne…', 'ask'),
-      item('Talk to AstraOne', 'talk', !approval && !live),
+      ...(live
+        ? [
+            {
+              label: status.liveReady
+                ? sharing
+                  ? 'Gemini Live · Voice + screen'
+                  : 'Gemini Live · Voice only'
+                : 'Connecting to Gemini Live…',
+              enabled: false,
+            },
+            item('End Gemini Live', 'endLive'),
+          ]
+        : [item('Talk to AstraOne', 'talk', !approval), item('Start Gemini Live…', 'startLive', available)]),
       { type: 'separator' },
       item(
         sharing ? 'Stop sharing' : options.scope === 'all' ? 'Share all displays' : 'Share selected display',

@@ -67,9 +67,34 @@ function createApplications(native, run = promisify(execFile)) {
     if (!isFront(app)) throw Error(target.name + ' did not come to the foreground. No input was sent.');
     return { verified: true, message: target.name + ' is in front.' };
   }
+  async function newDocument(signal) {
+    // Only the catalog's two Apple bundle IDs are permitted. No model-supplied
+    // text, document contents, file paths or template names enter this script.
+    const { id } = resolve('Pages');
+    if (!['com.apple.iWork.Pages', 'com.apple.Pages'].includes(id)) throw Error('Unknown Pages application.');
+    const script = `tell application id "${id}"
+      set choices to every template whose name is "Blank"
+      if (count of choices) is not 1 then return "missing"
+      set blankTemplate to item 1 of choices
+      set templateID to id of blankTemplate
+      set previousIDs to id of every document
+      set createdDocument to make new document with properties {document template:blankTemplate}
+      set createdID to id of createdDocument
+      activate
+      repeat 20 times
+        if (createdID is not in previousIDs) and ((count of documents) is (count of previousIDs) + 1) then
+          if (id of front document is createdID) and (id of document template of front document is templateID) then return "verified"
+        end if
+        delay 0.05
+      end repeat
+      return "unconfirmed"
+    end tell`;
+    return runCreation(script, 'Pages', 'a blank document', signal);
+  }
   async function newTab(app, signal) {
-    const script = tabScript(app);
-    const { name } = resolve(app);
+    return runCreation(tabScript(app), resolve(app).name, 'a new tab', signal);
+  }
+  async function runCreation(script, name, item, signal) {
     signal.throwIfAborted();
     let output;
     try {
@@ -91,12 +116,22 @@ function createApplications(native, run = promisify(execFile)) {
       // Do not surface osascript stderr. It can contain private window data.
     }
     signal.throwIfAborted();
+    if (output === 'missing')
+      throw Error('Could not identify one Blank template in Pages. No document was created.');
     if (output !== 'verified')
-      throw Error('Could not verify a new tab in ' + name + '. Check the browser before retrying.');
-    return { verified: true, message: 'Opened a new tab in ' + name + '.' };
+      throw Error(
+        'Could not verify ' +
+          item +
+          ' in ' +
+          name +
+          '. Check the ' +
+          (name === 'Pages' ? 'app' : 'browser') +
+          ' before retrying.',
+      );
+    return { verified: true, message: 'Opened ' + item + ' in ' + name + '.' };
   }
   const finder = (args, signal) => require('./finder').finder(args, signal, run);
   const control = (args, signal) => require('./controls').control(args, resolve(args.app)?.id, signal);
-  return { activate, newTab, isFront, finder, control };
+  return { activate, newTab, newDocument, isFront, finder, control };
 }
 module.exports = { createApplications, tabScript };

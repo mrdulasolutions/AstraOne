@@ -104,6 +104,20 @@ function renderProviders(providers, current) {
         return item;
       }),
   );
+  const liveOption = document.createElement('button');
+  liveOption.setAttribute('role', 'menuitem');
+  liveOption.tabIndex = -1;
+  liveOption.id = 'quickLive';
+  liveOption.append(
+    providerImage('gemini'),
+    choiceText('choiceName', 'Gemini Live'),
+    choiceText('choiceInfo', 'Voice + screen…'),
+  );
+  liveOption.onclick = () => {
+    closeMenus();
+    $('btnLive').click();
+  };
+  $('quickProviders').firstElementChild.after(liveOption);
 }
 function closeMenus() {
   document.querySelectorAll('.choicePopup:popover-open').forEach((menu) => menu.hidePopover());

@@ -12,7 +12,7 @@ Bypass can include typing, sending data, modifying files or deleting data via a 
 
 ## Follow the cursor
 
-For a mouse request, check the proposed location before approving. AstraOne glides to the target. The real mouse moves at dispatch. Check the action label for the result. **Click sent** reports an input event. A check on **Tab opened** means the browser confirmed the change. If the result is uncertain, check the destination before retrying.
+For a mouse request, check the proposed location before approving. Astra’s cursor glides to the target independently of yours. Check the action label for the result. **Click sent** reports an input event. A check on **Tab opened** means the browser confirmed the change. If the result is uncertain, check the destination before retrying.
 
 Native actions can target named apps. For a keyboard or inspection request without an app name, follow the focus prompt. Typing stops if the active window changes. The cursor never displays the text it types.
 
@@ -31,10 +31,13 @@ Try these one at a time by voice or from the menu bar. Recognized commands can r
 | “Type Project kickoff in Word.” | With a document open, insert text at the current selection in Microsoft Word. |
 | “Fill the City field in Chrome with Asheville.” | Replace the contents of a uniquely labeled, editable City field in the active browser window. |
 | “Press the Save button in TextEdit.” | Target a named control the app exposes through Accessibility. |
+| “Create a blank document in Pages.” | Create one unsaved Blank document and verify its template and document ID. |
 | “Open a new tab in Safari.” | Ask the browser to create a tab and confirm the change. |
 
 For typing, place the insertion point where the text should go. An existing selection can be replaced. Named controls depend on accessible labels. If there are several matches or a field is protected, check the target yourself. When possible, Astra reads back only the inserted range to verify typing. Some editors accept input without confirming it. Check the result before repeating the command.
 
-The tab action supports Aside, Chrome, Safari, Edge and Brave on macOS. Other requests use your [selected provider](https://github.com/mrdulasolutions/AstraOne/wiki/Connectors). Pointer input requires a shared display.
+The tab action supports Aside, Chrome, Safari, Edge and Brave on macOS. Other requests use your [selected provider](https://github.com/mrdulasolutions/AstraOne/wiki/Connectors). Pointer input requires a shared display. The Astra cursor sends events to the target window without moving the system pointer. Follow-cursor behavior applies only while idle. Some apps ignore events while inactive, and typing can still switch focus. If a target window moves during an action, Astra stops the click. Check the result before repeating it.
+
+An approval can bring up the menu temporarily. Successful background requests stay in History. Enable **Speak replies** for audible feedback. Errors and unverified direct commands can reopen the menu.
 
 Send a new instruction to interrupt a running chat task. Stop cannot reverse work an app has already accepted. [Read about session data](https://github.com/mrdulasolutions/AstraOne/blob/main/PRIVACY.md).

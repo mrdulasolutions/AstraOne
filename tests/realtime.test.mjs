@@ -154,3 +154,54 @@ test('Claude uses its logged-in CLI with tool execution disabled and images on s
   assert.equal((await p.chat({ messages, tools: [] })).text, 'OK');
   assert.throws(() => parsePlan('{"astra_tool":"unknown"}', []), /Unknown/);
 });
+
+import { probeLive } from '../src/main/providers/live.js';
+test('Test Live accepts only setup and never sends media, text or tool responses', async () => {
+  for (const error of [
+    null,
+    { code: 429, message: 'private' },
+    { code: 403, message: 'private' },
+    { code: 404, message: 'private' },
+  ]) {
+    const packets = [];
+    let closed = false;
+    class Socket extends EventEmitter {
+      constructor() {
+        super();
+        this.readyState = 1;
+        queueMicrotask(() => this.emit('open'));
+      }
+      send(text) {
+        packets.push(JSON.parse(text));
+        queueMicrotask(() =>
+          this.emit(
+            'message',
+            JSON.stringify(
+              error
+                ? { error }
+                : {
+                    setupComplete: {},
+                    toolCall: {
+                      functionCalls: [{ name: 'astra_desktop', args: { action: 'newDocument', app: 'Pages' } }],
+                    },
+                  },
+            ),
+          ),
+        );
+      }
+      terminate() {
+        closed = true;
+      }
+    }
+    const result = await probeLive({ apiKey: 'secret', model: 'test', Socket });
+    assert.equal(result.ok, !error);
+    if (error) {
+      assert.doesNotMatch(result.error, /secret|private/);
+      assert.match(result.error, { 429: /quota/, 403: /API key/, 404: /model/ }[error.code]);
+    }
+    assert.ok(closed);
+    assert.equal(packets.length, 1);
+    assert.deepEqual(Object.keys(packets[0]), ['setup']);
+    assert.ok(packets[0].setup.tools);
+  }
+});

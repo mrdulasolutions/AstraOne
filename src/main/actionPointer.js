@@ -1,8 +1,7 @@
 'use strict';
 const { join } = require('node:path');
 
-// The animation uses display-local logical points. The native pointer travels
-// only once, at dispatch. Never sweep real hover/drag events across other apps.
+// The cursor is visual only. Travel never sends hover or drag input to other apps.
 function trajectory(point, from, bounds, speed) {
   const x = point.x - bounds.x,
     y = point.y - bounds.y;
@@ -19,7 +18,8 @@ function trajectory(point, from, bounds, speed) {
 
 function createActionPointer({ getOptions, idleChanged, windowAnchor }) {
   const { BrowserWindow, screen } = require('electron');
-  let active,
+  let lastPoint,
+    active,
     win,
     ready,
     disposeTimer,
@@ -87,14 +87,15 @@ function createActionPointer({ getOptions, idleChanged, windowAnchor }) {
         )
     )
       return point;
-    const mouse = screen.getCursorScreenPoint();
-    const b = screen.getDisplayNearestPoint(mouse).workArea;
+    const b = lastPoint
+      ? screen.getDisplayNearestPoint(lastPoint).workArea
+      : screen.getPrimaryDisplay().workArea;
     return { x: Math.round(b.x + b.width / 2), y: b.y + 26 };
   }
   function begin(info, signal) {
     const options = getOptions();
     if (!options.pointer || signal.aborted) return;
-    const from = active?.point || screen.getCursorScreenPoint();
+    const from = active?.point || lastPoint;
     retire();
     clearTimeout(disposeTimer);
     const { promise, resolve } = Promise.withResolvers();
@@ -113,7 +114,13 @@ function createActionPointer({ getOptions, idleChanged, windowAnchor }) {
       if (active !== current || view.isDestroyed()) return;
       view.setBounds(bounds);
       view.showInactive();
-      const path = trajectory(point, from, view.getBounds(), options.speed);
+      lastPoint = point;
+      const path = trajectory(
+        point,
+        from || { x: bounds.x + bounds.width / 2, y: bounds.y },
+        view.getBounds(),
+        options.speed,
+      );
       view.webContents.send('action', {
         ...path,
         id: current.id,
@@ -132,7 +139,7 @@ function createActionPointer({ getOptions, idleChanged, windowAnchor }) {
       try {
         // A tab can open in another Space or on a different monitor.
         const point = info.point || (phase === 'failed' ? current.point : anchor(info));
-        current.point = point;
+        lastPoint = current.point = point;
         const { bounds } = screen.getDisplayNearestPoint(point);
         if (!info.point) win.setBounds(bounds);
         const { x, y } = win.getBounds();

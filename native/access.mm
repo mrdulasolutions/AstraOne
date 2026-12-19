@@ -34,6 +34,7 @@ static id attribute(AXUIElementRef element, CFStringRef name) {
   return CFBridgingRelease(value);
 }
 #include "controls.inc"
+#include "pointer.inc"
 static void walk(AXUIElementRef element, int depth, int &budget, double deadline, NSMutableArray *nodes) {
   if (depth>20 || --budget<0 || NSProcessInfo.processInfo.systemUptime>deadline) return;
   AXUIElementSetMessagingTimeout(element, 0.15);
@@ -156,6 +157,7 @@ static napi_value init(napi_env env,napi_value exports) {
     {"requestScreen",0,requestScreen,0,0,0,napi_default,0},
     {"canPost",0,canPost,0,0,0,napi_default,0},
     {"requestPost",0,requestPost,0,0,0,napi_default,0},
+    {"pointerEvent",0,pointerEvent,0,0,0,napi_default,0},
     {"windowAnchor",0,windowAnchor,0,0,0,napi_default,0},
     {"frontBundle",0,frontBundle,0,0,0,napi_default,0},
     {"installedApps",0,installedApps,0,0,0,napi_default,0},

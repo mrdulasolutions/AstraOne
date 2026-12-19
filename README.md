@@ -19,7 +19,7 @@
   <a href="SPONSOR.md">Sponsor</a>
 </p>
 
-**Say “Hey Astra” from any Mac app.** Open a browser tab, find a file, fill a form or dictate into a document. AstraOne lives in your menu bar and controls the mouse and keyboard across displays. Watch the Astra cursor work, interrupt with a correction or press **⌘ Esc** to stop.
+**Say “Hey Astra” from any Mac app.** Open a browser tab, find a file, fill a form or dictate into a document. AstraOne lives in your menu bar and controls the mouse and keyboard across displays. Astra has its own cursor for clicks and scrolling. Interrupt with a correction or press **⌘ Esc** to stop.
 
 ## Give Astra a task
 
@@ -90,11 +90,18 @@ Choose a [model that supports vision and tools](docs/wiki/Connectors.md), allow 
 
 | What you want to do | What to ask |
 | --- | --- |
+| Start a draft | “Create a blank document in Pages.” |
 | Work in a browser | “Click the search box and type ‘quarterly report’.” |
 | Work across two monitors with **All displays** | “Which of these two documents has the later revision date? Circle it.” |
 | Work in a document | “Switch to Word.” Then, with the document focused, “Type Meeting notes in Word.” |
 
+Astra leaves your pointer where you put it. An app can still come to the front or take keyboard focus. On mixed Retina and external displays, Astra maps controls across the layout in macOS Displays. Zoom in or share a single display for small targets.
+
 For hands-free requests, enable the microphone and set up local **Hey Astra** recognition in Voice. Sharing and wake listening can start automatically once enabled and ready. Turn on **Stay awake** for follow-ups without a timer. Say **“Astra, go to sleep”** to return to wake-word listening. Nearby speech can trigger requests while awake.
+
+Successful background commands leave the menu closed. Open History to see recent requests. Enable **Speak replies** to hear the answer. Astra still opens for approvals and errors.
+
+For continuous conversation, choose **Gemini Live** from the provider menu and confirm **Voice + display** or **Voice + all displays**. Check the green microphone and display status before speaking. **Settings → Voice → Test Live** checks the connection without sending audio, video or chat.
 
 [First-run guide](docs/wiki/Getting-Started.md) · [Build a signed local copy](BUILDING.md) · [Resolve permission problems](docs/wiki/FAQ.md)
 

@@ -107,7 +107,7 @@
       </div>
       <div id="liveBar" hidden>
         <svg aria-hidden="true"><use href="assets/icons.svg#audio-lines" /></svg>
-        <strong id="liveLabel"></strong>
+        <strong role="status" id="liveLabel"></strong>
         <div class="spacer"></div>
         <button id="endLive">
           <svg aria-hidden="true"><use href="assets/icons.svg#circle-stop" /></svg> End live
@@ -495,8 +495,12 @@
             <div class="settingsOnly">
               <p>Starting multilingual or cloud dictation turns off hands-free listening.</p>
               <h2>Gemini Live</h2>
-              <p>Save a Gemini API key in Models. You can switch back to any provider for typed requests.</p>
+              <p>Live uses your Gemini key for voice and typed requests. End Live to return to your usual model.</p>
               <label>Live model<input id="liveModel" spellcheck="false" /></label>
+              <div class="row">
+                <button id="testLive" title="Connect without sending audio, video or chat">Test Live</button>
+                <span role="status" id="liveCheck"></span>
+              </div>
               <h2>Dictation &amp; spoken answers</h2>
               <p>
                 ElevenLabs receives recordings for cloud dictation and answer text when selected for replies.

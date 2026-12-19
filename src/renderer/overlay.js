@@ -75,7 +75,6 @@ function showAnswer(text) {
 }
 
 function clearAnswer() {
-  voiceResult = false;
   stopTts();
   const panel = $('replyPanel');
   if (!panel) return;
@@ -93,7 +92,9 @@ function shortToolName(id) {
   return parts[parts.length - 1] || id;
 }
 
+let backgroundDraft = null;
 function showApprovalCard(descriptor) {
+  backgroundDraft = compact() ? $('prompt').value : null;
   compactView(false);
   closeSettings();
   $('replyPanel').classList.add('is-hidden');
@@ -125,6 +126,11 @@ function hideApprovalCard() {
   updateMenu();
   if ($('replyBody').textContent) $('replyPanel').classList.remove('is-hidden');
   $('approvalCard')?.classList.add('is-hidden');
+  // A pre-existing draft should survive a background approval without
+  // holding the menu open. Leave it open if the user started editing.
+  if (backgroundDraft === $('prompt').value && $('settingsPanel').classList.contains('is-hidden'))
+    compactView(true);
+  backgroundDraft = null;
   scheduleResizeToPill();
 }
 
@@ -178,6 +184,8 @@ let epoch = 0,
   speechEpoch = 0;
 const api = window.glass;
 const feed = createScreenFeed((on, reason) => {
+  // The old capture ends intentionally when Gemini takes ownership.
+  if (!on && live.active) reason = '';
   $('streamIssue').hidden = on || !reason;
   $('streamIssue').textContent = on ? '' : reason;
   $('screenBar').hidden = !on || (feed.ready && !feed.viewOnly);
@@ -380,16 +388,50 @@ function renderMode(grant) {
 let captionSide = '',
   liveTranscript = '';
 const live = createLive({
-  status: setReply,
-  changed(on, share) {
-    liveTranscript = '';
+  status(text, error) {
+    if (error) compactView(false);
+    setReply(text);
+  },
+  changed(on, share, phase, viewOnly) {
+    captionSide = liveTranscript = '';
+    const ready = phase === 'ready';
+    const chip = $('providerChip');
+    const spec = catalog[activeProvider];
+    const provider = on ? 'gemini' : activeProvider;
+    $('quickLogo').src = providerLogo(provider);
+    $('quickLogo').dataset.logo = provider;
+    $('providerName').textContent = on ? 'Gemini Live' : spec.name;
+    chip.title = on
+      ? 'Gemini Live · ' + $('liveModel').value
+      : spec.name + ' · ' + spec.model + (spec.backup ? ' · Backup: ' + catalog[spec.backup].name : '');
+    chip.setAttribute('aria-label', on ? 'Gemini Live' : 'Change provider, ' + spec.name);
+    $('btnLive').setAttribute('aria-pressed', String(on));
+    $('btnAsk').disabled = on && !ready;
+    document.body.classList.toggle('geminiLive', on);
+    document.body.classList.toggle('liveViewOnly', on && (!share || viewOnly));
     $('liveBar').hidden = !on;
-    $('liveLabel').textContent = share ? 'Gemini · Microphone + screen' : 'Gemini · Microphone';
+    $('liveBar').dataset.phase = phase || '';
+    $('liveLabel').textContent = !on
+      ? ''
+      : !ready
+        ? {
+            connecting: 'Connecting to Gemini Live…',
+            microphone: 'Starting microphone…',
+            display: 'Starting display stream…',
+          }[phase]
+        : !share
+          ? 'Microphone only'
+          : viewOnly
+            ? 'Microphone + window · View only'
+            : preferences.scope === 'all'
+              ? 'Microphone + all displays'
+              : 'Microphone + display';
     $('btnLive').querySelector('span').textContent = on ? 'End live' : 'Gemini Live';
     for (const id of ['btnMic', 'screen', 'providerChip', 'btnSettings', 'mode', 'btnReplySpeak'])
       $(id).disabled = on;
     $('prompt').placeholder = on ? 'Interrupt or steer the conversation…' : 'What would you like to do?';
     document.body.classList.toggle('busy', on);
+    updateMenu();
   },
   caption({ type, text }) {
     if (type === 'turn' || type === 'interrupt') {
@@ -412,6 +454,7 @@ const live = createLive({
     $('replyPanel').classList.remove('is-hidden');
     $('replyBody').textContent += text;
     $('replyBody').scrollTop = $('replyBody').scrollHeight;
+    scheduleResizeToPill();
   },
 });
 
@@ -428,7 +471,7 @@ async function send(spoken) {
     return;
   }
   if (live.active) {
-    api.liveInput('text', prompt);
+    if (!live.send(prompt)) return setReply('Gemini Live is still connecting. Send once it’s listening.');
     $('prompt').value = '';
     syncPromptSize();
     return;
@@ -485,8 +528,9 @@ async function send(spoken) {
     if (ticket !== epoch) return;
     if (!r.ok) throw new Error(r.error || 'Request failed');
     setReply(r.usedBackup ? 'Answered by backup · ' + catalog[r.usedBackup].name : '');
-    voiceResult = voice;
-    compactView(false);
+    // Keep results in history and honor the current menu state, even if the
+    // user dismissed the menu during a slow turn. Only issues need attention.
+    if (r.needsAttention || !r.text?.trim()) compactView(false);
     $('question').textContent = task;
     historyTurns = [
       ...context,
@@ -585,7 +629,22 @@ function connect() {
     $('settingsPanel').classList.contains('is-hidden') ? openSettings('general') : closeSettings();
   for (const b of document.querySelectorAll('[data-page]')) b.onclick = () => selectPage(b.dataset.page);
   $('providerSelect').onchange = (e) => configureProvider(e.target.value);
-  $('liveModel').onchange = (e) => api.setLiveModel(e.target.value);
+  $('liveModel').onchange = async (e) => {
+    $('liveCheck').textContent = '';
+    e.target.value = await api.setLiveModel(e.target.value);
+  };
+  $('testLive').onclick = async () => {
+    $('testLive').disabled = $('liveModel').disabled = true;
+    $('liveCheck').textContent = 'Checking Gemini Live…';
+    try {
+      const result = await api.checkLive();
+      $('liveCheck').textContent = result.ok ? 'Connected · No audio or video sent.' : result.error;
+    } catch {
+      $('liveCheck').textContent = 'Could not check Gemini Live.';
+    } finally {
+      $('testLive').disabled = $('liveModel').disabled = false;
+    }
+  };
   $('saveKeyOnly').onclick = async () => {
     const providerId = $('providerSelect').value;
     const model = $('modelId').value.trim();
@@ -680,6 +739,7 @@ function connect() {
   };
   $('btnLive').onclick = async () => {
     if (live.active) return live.stop();
+    if ($('disclosure').open) return;
     if (micRecorder || job || pendingApproval) return setReply('Stop the current task first.');
     const choice = await discloseLive();
     if (!['yes', 'picker', 'voice'].includes(choice) || job || pendingApproval) return;
@@ -1914,7 +1974,6 @@ function wire() {
 
 let voicePhase = 'off',
   voiceEnabled = false,
-  voiceResult = false,
   dictation = 'unified';
 const compact = () => document.body.classList.contains('compact');
 function compactView(on) {
@@ -1939,21 +1998,27 @@ function updateMenu(openSize = null) {
   const running = document.body.classList.contains('busy');
   const awake = voicePhase !== 'off';
   const bypass = bypassEnabled;
-  const sharing = feed.active || (live.active && $('liveLabel').textContent.includes('screen'));
+  const sharing = live.active ? live.sharing : feed.active;
   const spec = catalog[activeProvider];
   const needsSetup = spec && !spec.local && !spec.cli && !spec.hasKey;
-  $('menuState').textContent = running
-    ? 'Working'
-    : hearing
-      ? 'Listening'
-      : bypass
-        ? 'Bypass'
-        : needsSetup
-          ? 'Set up'
-          : 'Ready';
-  $('menuState').classList.toggle('needsSetup', !!needsSetup);
+  $('menuState').textContent = live.active
+    ? live.ready
+      ? 'Live'
+      : 'Connecting'
+    : running
+      ? 'Working'
+      : hearing
+        ? 'Listening'
+        : bypass
+          ? 'Bypass'
+          : needsSetup
+            ? 'Set up'
+            : 'Ready';
+  $('menuState').classList.toggle('needsSetup', !live.active && !!needsSetup);
   $('contextText').textContent = live.active
-    ? $('liveLabel').textContent
+    ? live.ready
+      ? 'Streaming to Google'
+      : 'Gemini Live setup'
     : sharing
       ? feed.ready
         ? feed.viewOnly
@@ -1970,9 +2035,10 @@ function updateMenu(openSize = null) {
     settings: !$('settingsPanel').classList.contains('is-hidden'),
     working: running,
     sharing,
-    screenReady: feed.ready && !feed.viewOnly,
+    screenReady: live.active ? live.sharing : feed.ready && !feed.viewOnly,
     wakeReady: voiceEnabled && voicePhase === 'standby',
-    mic: !!(awake || live.active || micRecorder),
+    mic: !!(awake || live.hasAudio || micRecorder),
+    liveReady: live.ready,
     listening: hearing,
     bypass,
     live: !!live.active,
@@ -2034,16 +2100,6 @@ const speech = createSpeech({
   fail(reason) {
     compactView(false);
     setReply(reason);
-  },
-  idle() {
-    if (
-      voiceResult &&
-      !job &&
-      !pendingApproval &&
-      !$('prompt').value &&
-      $('settingsPanel').classList.contains('is-hidden')
-    )
-      compactView(true);
   },
 });
 let talkNow;

@@ -24,7 +24,7 @@ flowchart TD
 2. `src/shared/commands.js` recognizes complete, standalone commands. The main process recomputes the plan from the prompt. A recognized command reaches the tool loop without a provider call or screen frame.
 3. `src/main/agents/router.js` owns one active run, a 90-second budget and up to eight model turns. Chat requests consume a fresh frame through `src/main/screen.js`. Tool output and screen content are untrusted.
 4. `src/main/tools/registry.js` translates tools for the provider. `permissions.js` resolves policies and cross-server escalation. `src/main/agents/session.js` scopes the in-memory bypass grant without a timer. The inbound server never inherits it.
-5. `src/main/tools/builtins/desktop.js` validates arguments, waits for the action cursor and checks cancellation before input. A raw dispatch returns `verified: false`. `applications.js` uses catalog bundle IDs and fixed scripts for browser tab creation. Never interpolate user text into these scripts.
+5. `src/main/tools/builtins/desktop.js` validates arguments, waits for the action cursor and checks cancellation before input. A raw dispatch returns `verified: false`. `applications.js` uses catalog bundle IDs and fixed scripts for browser tabs and the Blank template in Pages. Never interpolate user text into these scripts.
 6. `src/main/tools/auditLog.js` records outcome metadata and argument hashes. Avoid putting input content, credentials or raw provider responses in errors.
 
 ## Components
@@ -37,13 +37,15 @@ flowchart TD
 | Displays | `src/main/display.js` selects sources. `displayLayout.js` maps logical coordinates, including negative origins and gaps. `src/renderer/screen.js` owns tracks and sampled frames. |
 | Providers | `src/main/providers/catalog.js` contains defaults. `connection.js` handles connection checks. `cli.js` starts CLI planners with separate working directories. The OpenAI, Anthropic and OpenRouter adapters normalize tool calls. |
 | Speech | `src/main/speech/` contains model manifests, validation, a utility process and intent parsing. `src/renderer/pcm.js` and `speech.js` manage audio and local transcription. |
-| Live | `src/main/providers/live.js` handles Gemini audio, frames, interruptions and function calls separately from the chat loop. Live and inbound MCP share the main process desktop dispatch path. |
+| Live | Each connection owns a session ID. The renderer waits for microphone data and the first requested video frame before showing ready. `src/main/providers/live.js` handles Gemini audio, frames, interruptions and function calls separately from the chat loop. Live and inbound MCP share the main process desktop dispatch path. |
 | Integrations | `src/main/tools/mcpClient.js` handles outbound connections. `src/main/server/astraMcpServer.js` provides the opt-in authenticated loopback endpoint. |
 | Mac controls | `src/shared/commands.js` routes local instructions. The Finder adapter uses Spotlight and Apple events. A worker calls `native/controls.inc` for AX controls and focused text insertion. |
 | A2A | `src/main/a2a/` contains the JSON-RPC client, loopback server and task lifecycle. The incoming approval path is separate from the desktop router. |
 | Updates | `src/main/updates.js` compares stable GitHub tags, chooses a matching asset and feeds Electron’s macOS updater. |
 
 ## Change a tool
+
+For coordinate actions, `native/pointer.inc` hit-tests the target using Accessibility and checks the window ID, owner and bounds again after the animation. It posts window-relative input to that process. This relies on the undocumented macOS `CGEventSetWindowLocation` symbol and the window number field for scroll events. Retest on each macOS update. If the symbol is absent, coordinate actions fail without moving the system mouse. Named controls still use Accessibility.
 
 Keep its schema, runtime validation and approval preview consistent. Declare its effect as `read`, `write` or `exec`. Check its exposure to chat, Live and inbound MCP independently. Verify a denied request, an expired grant and Stop while work is pending. Test view-only and Guide only explicitly for desktop changes.
 
@@ -58,6 +60,7 @@ For a provider, keep credentials in the main process, propagate abort signals, a
 | `node scripts/chrome-smoke.cjs --demo` | Runs the three commands displayed in the local voice demo against an isolated Chrome profile. Checks both fields and the result screen. |
 | `npm run test:finder` | Opens a temporary Finder window and verifies selection of a scratch file on macOS. Requires Automation access to Finder. |
 | `npm run test:aside` | Optional real Aside CLI tool discovery through an independent A2A SDK server and MCP. Requires Aside on PATH. No browser actions. |
+| `npm run test:cursor` | Optional macOS test. Uses Accessibility to send clicks and wheel events only to a temporary test window on each monitor. Leave the physical mouse still for the position assertion. |
 | `npm run test:pointer` | Isolated cursor renderer, display edges, labels and cancellation |
 | `npm run test:desktop` | Temporary profile, simulated providers and permissions, onboarding, approval and screen flows |
 | `npm run test:startup` | Menu lifecycle, sharing and wake startup with simulated grants and local speech files |

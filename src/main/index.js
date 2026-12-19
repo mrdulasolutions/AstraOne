@@ -38,7 +38,7 @@ let mainWindow = null;
 let installingUpdate = false;
 const { catalog, compatible, localModels } = require('./providers/catalog');
 const { cli } = require('./providers/cli');
-const { startLive } = require('./providers/live');
+const { startLive, probeLive } = require('./providers/live');
 const desktop = require('./tools/builtins/desktop');
 const { mark, clearGuide } = require('./guide');
 const { createSession } = require('./agents/session');
@@ -100,6 +100,9 @@ function resetDisplayRequest() {
 let generation = 0;
 let external = new AbortController();
 const liveModel = 'gemini-3.1-flash-live-preview';
+function checkLive() {
+  return probeLive({ apiKey: getApiKey('gemini'), model: loadPrefs().liveModel || liveModel });
+}
 function backupFor(prefs, primary) {
   const id = prefs.backups?.[primary];
   if (
@@ -492,7 +495,7 @@ function showMainWindow(action = 'ask') {
   // The renderer owns docked state. Showing a still-compact window here races
   // its next activity report and produces a show → hide → show cycle on macOS.
   clearTimeout(blurTimer);
-  if (['ask', 'settings', 'permissions', 'setup'].includes(action)) {
+  if (['ask', 'settings', 'permissions', 'setup', 'startLive'].includes(action)) {
     focusOnOpen = !mainWindow.isVisible();
     if (!focusOnOpen) mainWindow.focus();
   }
@@ -948,7 +951,15 @@ function initAgentStack() {
     access: () => !access || access.canControl(),
     driver: () => require('@nut-tree-fork/libnut/dist/import_libnut').libnut,
     bounds: sharedBounds,
-    cursor: process.platform === 'darwin' ? () => screen.getCursorScreenPoint() : null,
+    // Never fall back to moving the user's Mac cursor if native targeting fails.
+    pointerEvent:
+      process.platform === 'darwin'
+        ? (...args) => {
+            if (!nativeAccess?.pointerEvent)
+              throw Error('Independent pointer unavailable. Rebuild the native module.');
+            return nativeAccess.pointerEvent(...args);
+          }
+        : null,
     toNative: (p) => (process.platform === 'win32' ? screen.dipToScreenPoint(p) : p),
     focused: () => mainWindow.isFocused(),
     covered: (p) => {
@@ -1110,7 +1121,7 @@ function setupIpc() {
       event.senderFrame !== mainWindow.webContents.mainFrame
     )
       return null;
-    return id === null ? live : feed?.id === id ? feed : null;
+    return live && live.sessionId === id ? live : feed?.id === id ? feed : null;
   };
   ipcMain.handle('screen:prepare', (event, id, retry) => {
     const owner = displayOwner(event, id);
@@ -1206,12 +1217,24 @@ function setupIpc() {
         .trim()
         .slice(0, 120) || liveModel;
     savePrefs(prefs);
+    return prefs.liveModel;
   });
-  ipcMain.handle('glass:startLive', (event, { share, control, replaceId }) => {
+  ipcMain.handle('glass:checkLive', (event) => {
+    if (
+      event.sender !== mainWindow?.webContents ||
+      event.senderFrame !== mainWindow.webContents.mainFrame ||
+      live
+    )
+      return { ok: false, error: 'End Live before testing the connection.' };
+    return checkLive();
+  });
+  ipcMain.handle('glass:startLive', (event, { share, control, replaceId, sessionId }) => {
     if (
       event.sender !== mainWindow?.webContents ||
       event.senderFrame !== mainWindow.webContents.mainFrame ||
       live ||
+      typeof sessionId !== 'string' ||
+      !sessionId ||
       (feed && feed.id !== replaceId) ||
       pendingApprovals.size ||
       agentRouter.isRunning() ||
@@ -1226,15 +1249,18 @@ function setupIpc() {
         !feed?.viewOnly &&
         inputSession.active()
       );
+      const apiKey = getApiKey('gemini');
+      if (!apiKey) return { ok: false, error: 'Add a Gemini key in Models before starting Live.' };
       if (feed) endFeed(transfer);
       else if (!transfer) inputSession.set(false);
       const target = share ? captureTarget() : { display: null };
       displayRequest = !!share;
       live = startLive({
-        apiKey: getApiKey('gemini'),
+        apiKey,
         model: loadPrefs().liveModel || liveModel,
         share: !!share,
         control: !!control,
+        layout: target.layout,
         useTool: (id, args, signal) => {
           if (displayRequest || live?.viewOnly)
             throw Error('Desktop actions need direct display access. Check Screen Recording in Permissions.');
@@ -1250,10 +1276,10 @@ function setupIpc() {
             clearGuide();
             actionPointer.clear();
           }
-          emitToRenderer('glass:live', msg);
+          emitToRenderer('glass:live', { ...msg, sessionId });
         },
       });
-      Object.assign(live, target);
+      Object.assign(live, target, { sessionId });
       return { ok: true };
     } catch (err) {
       resetDisplayRequest();
@@ -1261,12 +1287,14 @@ function setupIpc() {
       return { ok: false, error: err.message };
     }
   });
-  ipcMain.on('glass:liveInput', (event, kind, data) => {
-    if (event.sender !== mainWindow.webContents) return;
+  ipcMain.on('glass:liveInput', (event, kind, data, sessionId) => {
+    if (event.sender !== mainWindow.webContents || live?.sessionId !== sessionId) return;
     if (kind === 'text' ? typeof data !== 'string' : !(data instanceof ArrayBuffer)) return;
     live?.input(kind, data);
   });
-  ipcMain.on('glass:endLive', () => live?.stop());
+  ipcMain.on('glass:endLive', (event, sessionId) => {
+    if (event.sender === mainWindow?.webContents && live?.sessionId === sessionId) live?.stop();
+  });
   ipcMain.handle('glass:getState', () => {
     const prefs = loadPrefs();
     return {
@@ -1832,7 +1860,13 @@ function setupIpc() {
 
 if (app.isPackaged && !app.requestSingleInstanceLock()) app.quit();
 else
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
+    if (process.argv.includes('--check-gemini-live')) {
+      const result = await checkLive();
+      console.info('Gemini Live:', result.ok ? 'Setup accepted. No media sent.' : result.error);
+      app.exit(result.ok ? 0 : 1);
+      return;
+    }
     app.on('second-instance', () => {
       if (mainWindow) showMainWindow();
     });

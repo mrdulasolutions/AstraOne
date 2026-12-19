@@ -225,7 +225,6 @@ function renderHistory() {
   );
 }
 function menuAction(action) {
-  if (action === 'ask') voiceResult = false;
   if (action === 'blur' || action === 'dismiss') {
     if (authorizing) return;
     if (pendingApproval || $('disclosure').open || micRecorder) return;
@@ -242,6 +241,12 @@ function menuAction(action) {
   else if (action === 'pointer') void changeOptions({ pointer: !preferences.pointer });
   else if (action === 'wake') $('wakeButton').click();
   else if (action === 'screen') $('screen').click();
+  else if (action === 'startLive') {
+    if (live.active || $('disclosure').open || pendingApproval || job || wizard()) return;
+    compactView(false);
+    closeSettings();
+    $('btnLive').click();
+  } else if (action === 'endLive') live.stop();
   else if (action === 'talk') talkNow();
 }
 function discloseLive() {
@@ -250,7 +255,7 @@ function discloseLive() {
   $('disclosureText').textContent =
     'Google receives continuous microphone audio, even during pauses. Sharing also sends a frame every second. Live replaces your current screen and voice session.';
   $('disclosureDetail').textContent = catalog.gemini?.hasKey
-    ? 'Voice only keeps your screen off. End Live stops both streams.'
+    ? 'Voice only turns off the screen and desktop actions. End Live stops both streams.'
     : 'Connect a Gemini key in Models to continue. Nothing is sent until you start Live.';
   if (bypassEnabled && catalog.gemini?.hasKey)
     $('disclosureDetail').textContent =
@@ -258,7 +263,7 @@ function discloseLive() {
   $('privateChoice').hidden = !preferences.picker || preferences.scope === 'picker';
   $('agree').textContent =
     preferences.scope === 'picker'
-      ? 'Choose a window'
+      ? 'Voice + window'
       : preferences.scope === 'all'
         ? 'Voice + all displays'
         : 'Voice + display';

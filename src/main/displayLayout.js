@@ -26,4 +26,63 @@ function containingDisplay(bounds, point) {
   const { x, y, width, height } = display;
   return { x, y, width, height };
 }
-module.exports = { displayLayout, sameDisplays, containingDisplay };
+// Both directions use the same global logical bounds. Integer 0–1000 values
+// skip five logical points on a 1728 + 3440 desktop. Preserve fractional
+// centers for adjacent controls. Scale factors apply to the video, never AX.
+function position(args, bounds) {
+  for (const value of [args.x, args.y]) {
+    if (!Number.isFinite(value) || value < 0 || value > 1000) throw new Error('Expected x,y in 0–1000');
+  }
+  const point = {
+    x: bounds.x + Math.round((args.x * (bounds.width - 1)) / 1000),
+    y: bounds.y + Math.round((args.y * (bounds.height - 1)) / 1000),
+  };
+  containingDisplay(bounds, point);
+  return point;
+}
+function normalized(point, bounds) {
+  const axis = (n, origin, size) => Math.round(((n - origin) * 1000000) / Math.max(1, size - 1)) / 1000;
+  return { x: axis(point.x, bounds.x, bounds.width), y: axis(point.y, bounds.y, bounds.height) };
+}
+function layoutHint(bounds) {
+  if (!bounds?.displays) return '';
+  const regions = bounds.displays.map((d) => {
+    const first = normalized(d, bounds);
+    const last = normalized({ x: d.x + d.width - 1, y: d.y + d.height - 1 }, bounds);
+    return '(' + first.x + ',' + first.y + ') to (' + last.x + ',' + last.y + ')';
+  });
+  return (
+    'Shared displays in full-frame x,y coordinates (0–1000, decimals allowed): ' +
+    regions.join(' and ') +
+    '. Use the full frame including gaps. Never rescale an individual monitor.'
+  );
+}
+function inspectionTargets(result, bounds) {
+  for (const control of result.controls || []) {
+    const [x, y] = control.position;
+    const [width, height] = control.size;
+    if (!(width > 0 && height > 0)) continue;
+    const target = normalized({ x: Math.floor(x + width / 2), y: Math.floor(y + height / 2) }, bounds);
+    // Do not guess an alternative for a center off-screen or between monitors.
+    try {
+      const p = position(target, bounds);
+      if (p.x >= x && p.x < x + width && p.y >= y && p.y < y + height) control.target = target;
+    } catch {
+      continue;
+    }
+  }
+  return {
+    ...result,
+    targetUnits:
+      'target.x and target.y are 0–1000 across the shared frame. Never use raw position as click coordinates.',
+  };
+}
+module.exports = {
+  displayLayout,
+  sameDisplays,
+  containingDisplay,
+  inspectionTargets,
+  layoutHint,
+  normalized,
+  position,
+};

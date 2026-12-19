@@ -144,7 +144,7 @@ function createSpeech({ changed, command, dictation, fail, idle }, bridge = wind
         break;
       case 'idle':
         standby();
-        idle();
+        idle?.();
         break;
     }
   });

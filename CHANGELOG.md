@@ -10,7 +10,7 @@ AstraOne is the open-source, model-independent AI control layer for macOS. This 
 
 - Open AstraOne from the macOS menu bar. Set up an agent, permissions and voice, then manage them in Settings.
 - Share one or multiple displays, draw temporary guides and follow the action cursor. The cursor distinguishes dispatched input from a verified result.
-- Keep actions on the selected display. Switching the shared monitor reconnects Gemini Live with the new view.
+- Keep actions on the selected display. Switching the shared monitor reconnects Gemini Live with the new view. Empty macOS display notifications no longer stop All displays.
 - Open installed apps, navigate Finder, search with Spotlight, press named controls and fill fields or type into focused editors by voice.
 - Check for stable GitHub releases in About. Opt in to scheduled checks or automatic signed updates on quit.
 - Target supported apps by name and verify new tabs in Aside, Chrome, Safari, Edge and Brave.

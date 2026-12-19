@@ -1901,9 +1901,7 @@ else
     function displaysChanged(event, display, metrics) {
       const relevant =
         (options.scope === 'all' || display.id === options.displayId) &&
-        (!metrics ||
-          (options.scope === 'all' && !metrics.length) ||
-          metrics.some((k) => ['bounds', 'rotation', 'scaleFactor'].includes(k)));
+        (!metrics || metrics.some((k) => ['bounds', 'rotation', 'scaleFactor'].includes(k)));
       if (relevant) {
         endFeed();
         cancelRun();
@@ -1920,7 +1918,8 @@ else
       });
     }
     screen.on('display-removed', displaysChanged);
-    screen.on('display-added', (event, display) => displaysChanged(event, display, []));
+    // Addition/removal changes the topology. Empty metrics notifications do not.
+    screen.on('display-added', displaysChanged);
     screen.on('display-metrics-changed', displaysChanged);
     installedApps = nativeAccess?.installedApps?.() || [];
     desktopCommands.setInstalledApps(installedApps);

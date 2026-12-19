@@ -169,6 +169,11 @@ app
       'feed.ready && preferences.scope==="all" && tracks.length===4 && composite[0]>220 && composite[5]>100 && composite[6]>100',
     );
     assert.ok(await run('tracks[1].readyState==="ended" && tracks.slice(2).every(t=>t.readyState==="live")'));
+    // macOS can report a metrics event without a change in display geometry.
+    // This must not tear down All displays as if a monitor was just added.
+    require('electron').screen.emit('display-metrics-changed', {}, primary, []);
+    await wait(250);
+    assert.ok(await run('feed.ready && tracks.slice(2).every(t=>t.readyState==="live")'));
     async function choose(id, liveMode, selector = 'menuDisplay') {
       const n = await run('tracks.length');
       const old = sessions.at(-1);

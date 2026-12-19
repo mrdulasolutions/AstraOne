@@ -160,7 +160,10 @@ async function chat({ apiKey, model, messages, tools, maxTokens = 2048, signal }
   if (Array.isArray(tools) && tools.length) req.tools = tools;
 
   // SDK options support `signal` for AbortController.
-  const data = await client.messages.create(req, { signal });
+  const data = await client.messages.create(req, { signal }).catch(err=>{
+    if(err.status)throw require('./connection').providerError('Anthropic',err.status,err.message);
+    throw err;
+  });
   return parseAnthropicResponse(data);
 }
 

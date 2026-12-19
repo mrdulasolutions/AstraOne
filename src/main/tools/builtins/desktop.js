@@ -1,0 +1,299 @@
+'use strict';
+
+const { setTimeout: pause } = require('node:timers/promises');
+const { Worker } = require('node:worker_threads');
+
+const { containingDisplay } = require('../../displayLayout');
+const { resolve: resolveApp } = require('../../../shared/commands');
+const marks = ['circle', 'highlight', 'point'];
+const actions = [
+  'move',
+  'click',
+  'doubleClick',
+  'rightClick',
+  'scroll',
+  'type',
+  'key',
+  'inspect',
+  'activateApp',
+  'newTab',
+];
+const modifiers = ['cmd', 'shift', 'alt', 'control'];
+const keys = [
+  ...'abcdefghijklmnopqrstuvwxyz0123456789',
+  'enter',
+  'tab',
+  'escape',
+  'left',
+  'right',
+  'up',
+  'down',
+  'space',
+  'backspace',
+  'home',
+  'end',
+];
+const coordinate = { type: 'integer', minimum: 0, maximum: 1000 };
+const coords = { x: coordinate, y: coordinate };
+const spec = (id, description, properties, required) => ({
+  id: 'astra.' + id,
+  source: 'builtin',
+  effect: id === 'annotate' ? 'read' : 'exec',
+  description:
+    description +
+    ' Coordinates are 0–1000 relative to the entire shared frame, top left is 0,0. Avoid gaps between monitors.',
+  jsonSchema: { type: 'object', properties, required, additionalProperties: false },
+});
+
+const definitions = [
+  spec(
+    'annotate',
+    'Show a temporary click-through guide at center x,y. Optional width and height also use 0–1000.',
+    {
+      action: { type: 'string', enum: marks },
+      ...coords,
+      width: coordinate,
+      height: coordinate,
+      label: { type: 'string', maxLength: 70 },
+    },
+    ['action', 'x', 'y'],
+  ),
+  spec(
+    'desktop',
+    'One user-approved action. Mouse and scroll require x,y. Scroll amount is positive up, negative down. On macOS prefer newTab with app (Aside, Chrome, Safari, Edge or Brave) over clicks or shortcuts. Use activateApp to bring an app forward. Set app for targeted type, key or inspect. Without app the user must focus the target. Inspect reads visible macOS Accessibility controls.',
+    {
+      action: { type: 'string', enum: actions },
+      ...coords,
+      app: {
+        type: 'string',
+        maxLength: 64,
+        description: 'Exact application name for activateApp, newTab, key, type or inspect.',
+      },
+      amount: { type: 'integer', minimum: -20, maximum: 20 },
+      text: { type: 'string', maxLength: 300 },
+      key: { type: 'string', enum: keys },
+      modifiers: { type: 'array', items: { type: 'string', enum: modifiers }, maxItems: 3 },
+    },
+    ['action'],
+  ),
+];
+
+function position(args, bounds) {
+  for (const value of [args.x, args.y]) {
+    if (!Number.isInteger(value) || value < 0 || value > 1000) throw new Error('Expected x,y in 0–1000');
+  }
+  const point = {
+    x: bounds.x + Math.round((args.x * (bounds.width - 1)) / 1000),
+    y: bounds.y + Math.round((args.y * (bounds.height - 1)) / 1000),
+  };
+  containingDisplay(bounds, point);
+  return point;
+}
+
+function validate(id, args) {
+  const mark = id === 'astra.annotate';
+  const a = args?.action;
+  if (!(mark ? marks : actions).includes(a)) throw new Error('Unknown action');
+  const named = a === 'activateApp' || a === 'newTab';
+  if (named || args.app !== undefined) {
+    if (!named && !['type', 'key', 'inspect'].includes(a))
+      throw Error('This action cannot target an app by name.');
+    const target = resolveApp(args.app);
+    if (!target) throw Error('Choose a supported app by name.');
+    if (a === 'newTab' && !target.browser) throw Error('Choose a supported browser for the new tab.');
+  }
+  if (!named && !['type', 'key', 'inspect'].includes(a)) position(args, { x: 0, y: 0, width: 1, height: 1 });
+  if (a === 'key' && !keys.includes(args.key)) throw new Error('Unsupported key');
+  if (
+    a === 'key' &&
+    args.modifiers !== undefined &&
+    (!Array.isArray(args.modifiers) ||
+      args.modifiers.length > 3 ||
+      args.modifiers.some((m) => !modifiers.includes(m)))
+  )
+    throw new Error('Unsupported modifiers');
+  if (
+    a === 'type' &&
+    (typeof args.text !== 'string' ||
+      !args.text.length ||
+      args.text.length > 300 ||
+      /[\x00-\x1f\x7f]/.test(args.text))
+  ) {
+    throw new Error('Type requires 1–300 printable characters on one line');
+  }
+  if (a === 'scroll' && (!Number.isInteger(args.amount) || !args.amount || Math.abs(args.amount) > 20))
+    throw new Error('Invalid scroll amount');
+  if (mark) {
+    if (args.label != null && (typeof args.label !== 'string' || args.label.length > 70))
+      throw new Error('Invalid label');
+    for (const n of [args.width, args.height]) {
+      if (n != null && (!Number.isInteger(n) || n < 1 || n > 1000)) throw new Error('Invalid size');
+    }
+  }
+}
+
+function opensTab(args) {
+  return (
+    args.action === 'newTab' ||
+    (args.action === 'key' &&
+      resolveApp(args.app)?.browser &&
+      args.key === 't' &&
+      args.modifiers?.length === 1 &&
+      args.modifiers[0] === 'cmd')
+  );
+}
+
+function preview(args) {
+  validate('astra.desktop', args);
+  const name = resolveApp(args.app)?.name;
+  if (opensTab(args)) return 'Open and verify a new tab in ' + name + '. macOS may ask for Automation access.';
+  if (args.action === 'activateApp') return 'Bring ' + name + ' to the foreground.';
+  const destination = name ? ' in ' + name + '.' : ' · Focus the destination within 3 seconds after approval.';
+  if (args.action === 'type') return 'Type “' + args.text + '”' + destination;
+  if (args.action === 'key') return 'Press ' + [...(args.modifiers || []), args.key].join(' + ') + destination;
+  if (args.action === 'inspect') return 'Read interface labels and positions' + destination;
+  return (
+    args.action +
+    (args.amount ? ' ' + args.amount : '') +
+    ' at ' +
+    args.x / 10 +
+    '%, ' +
+    args.y / 10 +
+    '% of the shared frame'
+  );
+}
+
+async function inspect(signal, bundleId) {
+  if (process.platform !== 'darwin') throw new Error('Accessibility inspection requires macOS.');
+  const stop = AbortSignal.any([signal, AbortSignal.timeout(6000)]);
+  stop.throwIfAborted();
+  const worker = new Worker(
+    "const {parentPort,workerData}=require('node:worker_threads'); parentPort.postMessage(require(workerData.path).inspect(workerData.bundleId));",
+    {
+      eval: true,
+      workerData: {
+        path: require.resolve('../../access.node').replace('/app.asar/', '/app.asar.unpacked/'),
+        bundleId: bundleId || '',
+      },
+    },
+  );
+  try {
+    const raw = await new Promise((resolve, reject) => {
+      worker.once('message', resolve);
+      worker.once('error', reject);
+      worker.once('exit', () => reject(Error('Inspection stopped.')));
+      stop.addEventListener('abort', () => reject(stop.reason), { once: true });
+    });
+    return JSON.parse(raw);
+  } finally {
+    void worker.terminate();
+  }
+}
+
+async function execute(args, env, signal, bypass = false) {
+  validate('astra.desktop', args);
+  if (bypass && env.grantSignal) signal = AbortSignal.any([signal, env.grantSignal()]);
+  signal.throwIfAborted();
+  if (args.app && !env.applications) throw Error('Named application control requires macOS.');
+  const spatial = ['move', 'click', 'doubleClick', 'rightClick', 'scroll'].includes(args.action);
+  const point = spatial ? position(args, env.bounds()) : null;
+  const app = resolveApp(args.app);
+  // Never pass keystrokes, typed content or inspection results to the overlay.
+  const visual = env.actionPointer?.begin(
+    {
+      action: opensTab(args) ? 'newTab' : args.action,
+      point,
+      app: app?.name,
+      bundle: app?.id,
+      direction: args.action === 'scroll' ? (args.amount > 0 ? 'up' : 'down') : undefined,
+    },
+    signal,
+  );
+  try {
+    if (visual) await visual.landed;
+    signal.throwIfAborted();
+    const result = await dispatch(args, env, signal, bypass, point);
+    signal.throwIfAborted();
+    visual?.finish(result?.verified === true ? 'verified' : args.action === 'inspect' ? 'read' : 'sent');
+    return result;
+  } catch (err) {
+    if (!signal.aborted) visual?.finish('failed');
+    throw err;
+  }
+}
+
+async function dispatch(args, env, signal, bypass, point) {
+  if (opensTab(args)) return env.applications.newTab(args.app, signal);
+  if (args.action === 'activateApp') return env.applications.activate(args.app, signal);
+  const lostFocus = () => args.app && !env.applications.isFront(args.app);
+  if (!env.access())
+    throw new Error('Allow Accessibility in System Settings → Privacy & Security, then retry.');
+  if (['type', 'key', 'inspect'].includes(args.action)) {
+    if (args.app) await env.applications.activate(args.app, signal);
+    else if (!bypass || env.focused()) {
+      env.notify('Focus the destination app now · 3 seconds');
+      await pause(3000, null, { signal });
+    }
+    signal.throwIfAborted();
+    if (lostFocus()) throw Error('The target app lost focus. No input was sent.');
+    if (env.focused()) throw new Error('No destination selected. Switch apps after approving.');
+    if (args.action === 'inspect') return inspect(signal, resolveApp(args.app)?.id);
+  }
+  const driver = env.driver();
+  signal.throwIfAborted();
+  if (args.action === 'type') {
+    const target = driver.getActiveWindow();
+    if (!target) throw new Error('Focus a window first.');
+    driver.setKeyboardDelay(5);
+    for (const ch of args.text) {
+      signal.throwIfAborted();
+      if (lostFocus() || env.focused() || driver.getActiveWindow() !== target)
+        throw new Error('Typing stopped because focus changed.');
+      driver.typeString(ch);
+      await pause(5, null, { signal });
+    }
+  } else if (args.action === 'key') {
+    if (lostFocus()) throw Error('The target app lost focus. No key was sent.');
+    if (args.modifiers?.length) driver.keyTap(args.key, args.modifiers);
+    else driver.keyTap(args.key);
+  } else {
+    const p = position(args, env.bounds());
+    if (p.x !== point.x || p.y !== point.y) throw Error('The display changed. No input was sent.');
+    if (env.covered(p)) throw new Error('Move AstraOne away from the target and retry.');
+    const native = env.toNative(p);
+    driver.moveMouse(native.x, native.y);
+    if (env.cursor) {
+      const actual = env.cursor();
+      if (Math.hypot(actual.x - p.x, actual.y - p.y) > 3)
+        throw Error('Pointer did not reach the selected display target. No click or scroll was sent.');
+    }
+    if (args.action === 'scroll') driver.scrollMouse(0, args.amount);
+    if (args.action.endsWith('Click') || args.action === 'click') {
+      driver.mouseClick(args.action === 'rightClick' ? 'right' : 'left', args.action === 'doubleClick');
+    }
+  }
+  return { dispatched: args.action, verified: false };
+}
+
+function register(registry, env) {
+  registry.register({
+    ...definitions[0],
+    handler: (args, { signal }) => {
+      validate('astra.annotate', args);
+      signal.throwIfAborted();
+      return env.mark(args);
+    },
+  });
+  registry.register({
+    ...definitions[1],
+    alwaysConfirm: true,
+    renderPreview: preview,
+    handler: (args, { signal, bypass, hasScreen }) => {
+      if (!hasScreen && ['move', 'click', 'rightClick', 'doubleClick', 'scroll'].includes(args?.action))
+        throw Error('Start screen sharing before sending pointer input. No action was taken.');
+      return execute(args, env, signal, bypass);
+    },
+  });
+}
+
+module.exports = { definitions, position, validate, preview, register, execute };

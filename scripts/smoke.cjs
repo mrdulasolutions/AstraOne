@@ -1,0 +1,442 @@
+// Isolated Electron integration test. No credentials, live input, desktop captures or OS input.
+const { app, BrowserWindow, dialog } = require('electron');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'astra-smoke-'));
+app.setPath('userData', temp);
+fs.writeFileSync(
+  path.join(temp, 'prefs.json'),
+  JSON.stringify({ setupDismissed: true, autoStart: false, pointer: false }),
+);
+let screenAllowed = false;
+require(
+  process.env.ASTRA_ASAR ? path.join(process.env.ASTRA_ASAR, 'src/main/access.js') : '../src/main/access',
+).loadNative = () => ({
+  screenAllowed: () => screenAllowed,
+  canPost: () => false,
+});
+const browserCalls = [];
+const browser = require(
+  path.join(process.env.ASTRA_ASAR || path.join(__dirname, '..'), 'src/main/tools/builtins/applications.js'),
+);
+const originalCreate = browser.createApplications;
+browser.createApplications = (native) =>
+  originalCreate(native, async (exe, args) => {
+    assert.equal(exe, '/usr/bin/osascript');
+    assert.match(args[1], /tell application id "at.studio.AsideBrowser"/);
+    browserCalls.push(exe);
+    if (browserCalls.length === 2) throw Object.assign(Error('denied'), { stderr: '(-1743)' });
+    return { stdout: 'verified\n' };
+  });
+const panes = [];
+require('electron').shell.openExternal = async (url) => panes.push(url.split('?')[1]);
+require(
+  path.join(process.env.ASTRA_ASAR || path.join(__dirname, '..'), 'src/main/providers/live.js'),
+).startLive = ({ emit }) => ({
+  stop() {
+    emit({ type: 'end' });
+  },
+});
+const errors = [];
+const requests = [];
+global.fetch = async (url, opts) => {
+  if (url.endsWith('/models')) return Response.json({ data: [{ id: 'test-vision' }] });
+  assert.equal(url, 'http://127.0.0.1:11434/v1/chat/completions');
+  const body = JSON.parse(opts.body);
+  requests.push(body);
+  const prompt = body.messages.at(-1).content;
+  if (prompt === 'Wait')
+    await new Promise((_, reject) =>
+      opts.signal.addEventListener('abort', () => reject(new Error('cancelled'))),
+    );
+  const message = { content: 'AstraOne is ready.' };
+  if (prompt === 'Input' || prompt === 'Guide') {
+    message.tool_calls = [
+      {
+        id: 'test',
+        type: 'function',
+        function: {
+          name: prompt === 'Input' ? 'astra_desktop' : 'astra_annotate',
+          arguments: JSON.stringify(
+            prompt === 'Input'
+              ? { action: 'click', x: 50, y: 50 }
+              : { action: 'circle', x: 500, y: 500, label: 'Test' },
+          ),
+        },
+      },
+    ];
+  }
+  return Response.json({ choices: [{ message }] });
+};
+app.on('web-contents-created', (_, wc) =>
+  wc.on('console-message', (event, ...args) => {
+    if (event.level === 'error' || args[0] >= 3) errors.push(event.message || args[1]);
+  }),
+);
+// The smoke test cannot send native input, even if the approval path regresses.
+dialog.showMessageBox = async () => ({ response: 1 });
+const native = require('@nut-tree-fork/libnut/dist/import_libnut');
+assert.equal(typeof native.libnut.mouseClick, 'function');
+native.libnut = new Proxy(
+  {},
+  {
+    get() {
+      throw new Error('Unexpected OS input');
+    },
+  },
+);
+// Route Electron's real getDisplayMedia through a private test webContents.
+// Only the source enumeration is replaced. No Mac display access is requested.
+let card, sources;
+app.whenReady().then(() => {
+  const { systemPreferences, desktopCapturer } = require('electron');
+  systemPreferences.getMediaAccessStatus = () => 'denied';
+  systemPreferences.isTrustedAccessibilityClient = () => false;
+  desktopCapturer.getSources = async () => {
+    sources++;
+    return [
+      Object.assign(card.webContents.mainFrame, {
+        display_id: String(require('electron').screen.getPrimaryDisplay().id),
+      }),
+    ];
+  };
+});
+require(
+  process.env.ASTRA_ASAR ? path.join(process.env.ASTRA_ASAR, 'src/main/index.js') : '../src/main/index.js',
+);
+app
+  .whenReady()
+  .then(async () => {
+    const w = BrowserWindow.getAllWindows()[0];
+    const run = (code) => w.webContents.executeJavaScript(code, true);
+    const click = (id) => run('document.getElementById(' + JSON.stringify(id) + ').click()');
+    const ask = async (text) => {
+      await run('document.getElementById("prompt").value=' + JSON.stringify(text));
+      await click('btnAsk');
+    };
+    const until = async (condition, timeoutMs = 3500) => {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        if (await run(condition)) return;
+        await wait(50);
+      }
+      throw new Error(
+        'Timeout ' +
+          condition +
+          ' · ' +
+          (await run('document.body.innerText')) +
+          JSON.stringify(errors) +
+          (await run('window.mediaStatus')),
+      );
+    };
+    async function shot(name) {
+      await wait(350);
+      const size = await run('[innerWidth,innerHeight,document.body.scrollHeight,document.body.scrollWidth]');
+      console.log(name, size);
+      assert.ok(size[2] <= size[1] + 1 && size[3] <= size[0] + 1);
+      if (process.env.ASTRA_PREVIEW) {
+        const image = await w.webContents.capturePage();
+        fs.writeFileSync(path.join(process.env.ASTRA_PREVIEW, name + '.png'), image.toPNG());
+      }
+    }
+    await until('document.getElementById("providerSelect")?.options.length === 9');
+    await until('wizard()');
+    assert.equal(
+      await run(`(async()=>{
+      const logos = new Set();
+      for (const id of Object.keys(catalog)) {
+        configureProvider(id);
+        await $('artLogo').decode();
+        logos.add($('artLogo').src);
+      }
+      configureProvider(activeProvider);
+      return logos.size;
+    })()`),
+      9,
+    );
+    assert.ok(
+      await run(
+        'Promise.all(Array.from(document.querySelectorAll(".astraMark,.aboutMark img"),img=>img.decode())).then(()=>true)',
+      ),
+    );
+    await shot('setup-agent');
+    const press = async (keyCode) => {
+      for (const type of ['keyDown', 'keyUp']) w.webContents.sendInputEvent({ type, keyCode });
+      await wait(100);
+    };
+    await run('document.getElementById("providerSelect").showPicker()');
+    await shot('provider-menu');
+    assert.ok(
+      await run('document.querySelector("#providerSelect option img").getBoundingClientRect().width>0'),
+    );
+    await press('Escape');
+    await until('wizard() && !document.querySelector("select:open")');
+    await click('skipStep');
+    await until('!document.querySelector("#macPermissions").hidden');
+    await shot('setup-access');
+    await run('document.querySelectorAll("[data-pane]").forEach(b=>b.click())');
+    await wait(120);
+    assert.deepEqual(panes, ['Privacy_ScreenCapture', 'Privacy_Microphone', 'Privacy_Accessibility']);
+    await run('document.querySelector("[data-access=screen]").click()');
+    await click('nextStep');
+    await shot('setup-voice');
+    await click('nextStep');
+    await until('!wizard()');
+    await shot('astra');
+    if (process.platform === 'darwin') {
+      await run('changeOptions({pointer:true})');
+      await ask('Open a new tab in Aside');
+      await until('!$("approvalCard").classList.contains("is-hidden")');
+      assert.equal(browserCalls.length, 0);
+      await click('btnApprove');
+      await until('$("replyBody").textContent==="Opened a new tab in Aside."');
+      assert.equal(browserCalls.length, 1);
+      const actionWindow = BrowserWindow.getAllWindows().find((win) =>
+        win.webContents.getURL().endsWith('/actionPointer.html'),
+      );
+      assert.ok(actionWindow?.isVisible() && !actionWindow.isFocusable());
+      await wait(70);
+      assert.equal(
+        await actionWindow.webContents.executeJavaScript('document.querySelector("#name").textContent'),
+        'Tab opened · Aside',
+      );
+      await run('changeOptions({pointer:false})');
+      assert.ok(actionWindow.isDestroyed());
+      await run('void send("Hey Astra, open a new tab in a side.")');
+      await until('!$("approvalCard").classList.contains("is-hidden")');
+      await click('btnApprove');
+      await until('!$("automationSettings").hidden');
+      await click('automationSettings');
+      await wait(80);
+      assert.equal(panes.pop(), 'Privacy_Automation');
+      assert.equal(requests.length, 0);
+      await run('clearAnswer(); $("prompt").value="";setReply("")');
+    }
+    await click('btnLive');
+    await until('document.querySelector("#disclosure").open');
+    await shot('before');
+    await run('document.querySelector("#disclosure").close("cancel")');
+    assert.equal(requests.length, 0);
+    await run('document.querySelector("[data-mode=bypass]").click()');
+    await until('!document.querySelector("#bypassBar").hidden');
+    await shot('bypass');
+    await click('btnPanic');
+    await until('document.querySelector("#bypassBar").hidden');
+    await run('menuAction("ask")');
+    await click('providerChip');
+    await until('document.querySelector("#agentMenu:popover-open")!==null');
+    await shot('provider-quick');
+    assert.ok(await run('$("quickProviders").scrollHeight<=$("quickProviders").clientHeight+1'));
+
+    await press('Down');
+    assert.equal(await run('document.activeElement.dataset.provider'), 'ollama');
+    await press('End');
+    assert.equal(await run('document.activeElement.id'), 'manageModels');
+    await press('Escape');
+    await until('!document.querySelector(":popover-open") && !compact()');
+    await click('providerChip');
+    await run('document.querySelector("#quickProviders [data-provider=ollama]").click()');
+    await until('activeProvider==="ollama" && document.querySelector("#providerName").textContent==="Ollama"');
+    await click('providerChip');
+    await run('document.querySelector("#quickProviders [data-provider=openrouter]").click()');
+    await until('!document.getElementById("models").hidden');
+    assert.equal(await run('activeProvider'), 'ollama');
+    await shot('models');
+    await run(
+      `document.querySelector("#providerSelect").value="xai";document.querySelector("#providerSelect").dispatchEvent(new Event("change"));document.querySelector("#providerKey").value="synthetic"`,
+    );
+    await click('discover');
+    await until('document.querySelector("#reply").textContent.includes("accepted the key")');
+    await click('showModels');
+    await until('document.querySelector("#suggestions:popover-open")?.children.length===1');
+    await shot('model-ids');
+    await press('Escape');
+    assert.ok(
+      await run(
+        '!$("suggestions").matches(":popover-open") && $("modelId").value==="grok-4.7" && !$("models").hidden',
+      ),
+    );
+    await click('showModels');
+    await press('Down');
+    await press('Enter');
+    await until('document.querySelector("#modelId").value==="test-vision"');
+    assert.equal(requests.length, 0);
+    await run(
+      'document.querySelector("#providerSelect").value="ollama";document.querySelector("#providerSelect").dispatchEvent(new Event("change"))',
+    );
+    await click('discover');
+    await until('document.querySelector("#modelId").value==="test-vision"');
+    await click('saveProvider');
+    await until(
+      'document.querySelector("#providerName").textContent==="Ollama" && $("settingsPanel").classList.contains("is-hidden")',
+    );
+    await ask('Wait');
+    await until('document.querySelector("#reply").textContent.includes("Thinking")');
+    await ask('New task');
+    await until('document.querySelector("#replyBody").textContent==="AstraOne is ready."');
+    assert.equal(requests[1].messages.at(-1).content, 'New task');
+    await shot('answer');
+    await ask('Input');
+    await until('!document.querySelector("#approvalCard").classList.contains("is-hidden")');
+    await shot('approval');
+    await click('btnDeny');
+    await until('document.querySelector("#replyBody").textContent==="AstraOne is ready."');
+    assert.match(requests.at(-1).messages.at(-1).content, /denied/);
+    await run('document.querySelector("[data-mode=guide]").click()');
+    await wait(100);
+    await ask('Guide');
+    await until('document.querySelector("#replyBody").textContent==="AstraOne is ready."');
+    assert.ok(!requests.at(-1).tools.some((t) => t.function.name === 'astra_desktop'));
+    assert.equal(BrowserWindow.getAllWindows().length, 2);
+    await click('btnPanic');
+    await wait(200);
+    assert.equal(BrowserWindow.getAllWindows().length, 1);
+    await run('menuAction("ask")');
+    await click('mode');
+    await until('!document.querySelector("#macPermissions").hidden');
+    await shot('permissions');
+    for (const page of ['general', 'privacy', 'voice', 'mcp', 'agents', 'layout', 'about']) {
+      await run('document.querySelector("[data-page=' + page + ']").click()');
+      await shot(page);
+      if (page === 'privacy' || page === 'voice') {
+        await run(
+          'document.getElementById("' +
+            (page === 'privacy' ? 'settingsDisplay' : 'wakePhrase') +
+            '").showPicker()',
+        );
+        await shot(page + '-choices');
+        await press('Escape');
+        await until(
+          '!document.querySelector("select:open") && !document.getElementById("settingsPanel").classList.contains("is-hidden")',
+        );
+      }
+    }
+    // Synthetic video and microphone exercise the actual AudioWorklet, resampling and IPC payloads.
+    await click('btnSettingsDone');
+    sources = 0;
+    card = new BrowserWindow({
+      show: false,
+      width: 640,
+      height: 360,
+      webPreferences: { backgroundThrottling: false },
+    });
+    await card.loadURL('data:text/html,<body style="background:black"></body>');
+    await run(`(()=>{
+      const acquire=navigator.mediaDevices.getDisplayMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getDisplayMedia=async options=>window.displayStream=await acquire(options);
+    })()`);
+    await click('mode');
+    await until('!document.querySelector("#tools").hidden');
+    await click('autoAccess');
+    await until(
+      'document.querySelector("#autoAccess").checked && !document.querySelector("#accessNext").disabled',
+    );
+    assert.equal(sources, 0);
+    await click('testScreen');
+    // Allow the app's 15-second media startup deadline to surface its own error.
+    await until('feed.ready && !feed.viewOnly', 16500);
+    await click('accessCheck');
+    await until('document.querySelector("[data-access=screen] strong").textContent==="Sharing"');
+    await run('feed.stop()');
+    await click('accessCheck');
+    await until('document.querySelector("[data-access=screen] strong").textContent==="Set up"');
+    assert.equal(sources, 1);
+    sources = 0;
+    screenAllowed = true;
+    await until('feed.ready');
+    assert.match(await run('document.querySelector("#accessText").textContent'), /Microphone/);
+    await click('btnSettingsDone');
+    assert.equal(sources, 1);
+    await click('collapse');
+    await wait(350);
+    assert.equal(w.isVisible(), false);
+    assert.ok(await run('feed.ready'));
+    await run('menuAction("ask")');
+    await shot('sharing');
+    if (await run('!$("displayRow").hidden')) {
+      await run('$("menuDisplay").showPicker()');
+      await shot('display-choices');
+      await press('Escape');
+      await until('!compact() && !document.querySelector("select:open") && feed.ready');
+    }
+    const start = requests.length;
+    await ask('Check first view');
+    await until('!job && document.querySelector("#replyBody").textContent==="AstraOne is ready."');
+    const pixels = () =>
+      requests
+        .at(-1)
+        .messages.at(-1)
+        .content.find((p) => p.type === 'image_url').image_url.url;
+    assert.equal(requests.length, start + 1);
+    const first = pixels();
+    assert.match(first, /^data:image\/jpeg;base64,/);
+    await card.webContents.executeJavaScript('document.body.style.background="white"');
+    await wait(480);
+    await ask('Check second view');
+    await until('!job && document.querySelector("#replyBody").textContent==="AstraOne is ready."');
+    assert.notEqual(first, pixels());
+    assert.ok(!requests.at(-1).tools.some((t) => t.function.name.startsWith('astra_capture')));
+    await click('endScreen');
+    assert.ok(await run('!feed.active && displayStream.getTracks().every(t=>t.readyState==="ended")'));
+    await ask('No screen');
+    await until('!job && document.querySelector("#replyBody").textContent==="AstraOne is ready."');
+    assert.equal(requests.at(-1).messages.at(-1).content, 'No screen');
+    await click('screen');
+    await until('feed.ready');
+    await run('document.querySelector("[data-mode=bypass]").click()');
+    await until('expiry>Date.now()');
+    const expires = await run('expiry');
+    assert.ok(await run('api.startLive(true,true,feed.id).then(r=>r.ok)'));
+    await until('!feed.active');
+    assert.equal(await run('api.getState().then(s=>s.bypassUntil)'), expires);
+    await run('api.endLive()');
+    await until('!expiry');
+    await click('screen');
+    await until('feed.ready');
+    await click('btnPanic');
+    await until('!feed.active && displayStream.getTracks().every(t=>t.readyState==="ended")');
+    card.destroy();
+    await run('menuAction("ask")');
+    await run(`(async () => {
+    const ctx = new AudioContext();
+    const osc = ctx.createOscillator();
+    const audio = ctx.createMediaStreamDestination();
+    osc.connect(audio); osc.start();
+    const canvas = document.createElement('canvas');
+    canvas.width=640; canvas.height=360;
+    const pen = canvas.getContext('2d');
+    const timer = setInterval(() => pen.fillRect(0,0,42,42), 80);
+    const stream = canvas.captureStream(2);
+    navigator.mediaDevices.getUserMedia = async () => audio.stream;
+    navigator.mediaDevices.getDisplayMedia = async () => stream;
+    window.testFrames = [];
+    window.testTracks = [...stream.getTracks(),...audio.stream.getTracks()];
+    const bridge = {
+      startLive:async () => ({ok:true}), prepareDisplay:async()=>({picker:false}),displayReady:async()=>true,
+      endLive:() => { clearInterval(timer); ctx.close(); },
+      onLive:cb => { window.liveMessage = cb; },
+      liveInput:(type,data) => window.testFrames.push([type,data.byteLength]),
+    };
+    window.testLive = createLive({ status:t => {window.mediaStatus=t;}, caption:()=>{}, changed:()=>{} },bridge);
+    await window.testLive.start(true,true);
+    window.liveMessage({type:'ready'});
+  })()`);
+    await until(
+      'window.testFrames?.some(([t,n])=>t==="audio" && n===2048) && window.testFrames.some(([t,n])=>t==="video" && n>0)',
+    );
+    await run(
+      'window.liveMessage({type:"audio",data:"AQI="});window.liveMessage({type:"interrupt"});window.testLive.stop()',
+    );
+    assert.ok(await run('window.testTracks.every(t=>t.readyState==="ended")'));
+    assert.deepEqual(errors, []);
+    console.log('Electron smoke passed');
+  })
+  .then(() => app.exit(0))
+  .catch((e) => {
+    console.error(e, errors);
+    app.exit(1);
+  });
+app.on('quit', () => fs.rmSync(temp, { recursive: true, force: true }));

@@ -1,4 +1,5 @@
 'use strict';
+const {providerError}=require('./connection');
 
 /**
  * OpenAI native provider — same `chat({apiKey, model, messages, tools, …})`
@@ -64,9 +65,7 @@ async function chat({ apiKey, model, messages, tools, maxTokens = 2048, signal, 
       return parseOpenAIResponse(data);
     }
     const t = await res.text();
-    lastErr = new Error(`OpenAI ${res.status}: ${t.slice(0, 600)}`);
-    lastErr.status = res.status;
-    lastErr.bodyText = t;
+    lastErr = providerError('OpenAI',res.status,t);
     if (res.status !== 429 && res.status !== 503) break;
   }
   throw lastErr;

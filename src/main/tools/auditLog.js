@@ -171,6 +171,7 @@ function createAuditLog(opts = {}) {
       duration_ms: Math.max(0, Math.round(Number(entry.duration_ms) || 0)),
       status: String(entry.status || 'ok'),
     };
+    if (entry.id==='astra.desktop' && typeof entry.verified==='boolean') baseline.verified=entry.verified;
     if (entry.error) baseline.error = String(entry.error).slice(0, 500);
     if (redactionMode === 'redact' && args != null) {
       baseline.args = redactArgs(args);

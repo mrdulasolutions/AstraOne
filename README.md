@@ -1,168 +1,98 @@
-# Astra Dock
-
 <p align="center">
-  <img src="src/renderer/assets/astra-dock-bar.svg" alt="Astra Dock — the floating pill HUD" width="900" />
+  <img src="src/renderer/assets/brand/app.png" width="108" alt="">
 </p>
 
-> Your screen-aware AI assistant, one keystroke away.
+<h1 align="center">AstraOne</h1>
 
-**Astra Dock** is a translucent macOS HUD that floats above every app, captures what you're looking at, and answers questions about it through any model on OpenRouter, Anthropic, or OpenAI — no copy-pasting, no app-switching, no friction.
+<p align="center"><strong>Ask by voice. See where Astra points. Decide when it acts.</strong></p>
+<p align="center">
+  <a href="https://github.com/mrdulasolutions/AstraOne/actions/workflows/ci.yml"><img src="https://github.com/mrdulasolutions/AstraOne/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI on main"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache_2.0-4645dc" alt="Apache License 2.0"></a>
+  <img src="https://img.shields.io/badge/macOS-13%2B-242536" alt="macOS 13 and later">
+</p>
 
-A product of **Astra One** by [MR Dula Solutions](#about), a DBA of MR Dula Enterprise, LLC.
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="docs/wiki/Getting-Started.md">Setup</a> ·
+  <a href="docs/wiki/Connectors.md">Models</a> ·
+  <a href="PRIVACY.md">Privacy</a> ·
+  <a href="DEVELOPER.md">Architecture</a> ·
+  <a href="CONTRIBUTING.md">Contribute</a>
+</p>
 
----
+AstraOne is an open-source macOS menu bar assistant. Ask about a window, have Astra circle a control, or let it act in another app. Follow the Astra cursor and interrupt a task by speaking or typing a correction.
 
-## What it does
+<p align="center">
+  <img src="docs/astraone.png" width="43%" alt="AstraOne menu with voice, sharing and approval controls">
+  &nbsp;&nbsp;
+  <img src="docs/providers.png" width="43%" alt="Model menu with hosted, local and CLI options">
+</p>
 
-- **Float anywhere.** A wide pill HUD pinned to the top of your screen. Drag it, hide it, summon it with ⌘\\. Stays above other apps and fullscreen content.
-- **Agent mode.** Ask doesn't just chat — it runs a bounded tool-call loop against your chosen model. The agent can call built-in tools (screen / window capture) and any MCP tools you've registered, asking for your approval on writes via an in-pill approval card.
-- **MCP host.** Connect to remote MCP servers (GitHub, Notion, internal company APIs) with a URL + bearer token, or to local stdio MCP servers (Claude Code, filesystem, sqlite). Pick which discovered tools the agent is allowed to use.
-- **Three brain providers.** OpenRouter (any of their hundreds of models, with the live catalog filterable by Free / Vision / Audio), Anthropic native (Claude Sonnet / Haiku via the official SDK), and OpenAI native (gpt-4o-mini / gpt-4o / gpt-5 direct). Tool-calling works on all three.
-- **Talk to your screen.** Hit the **Mic** button to dictate a prompt — ElevenLabs Scribe transcribes it straight into the ask field. Toggle **Auto-speak responses** in settings and answers come back as natural ElevenLabs voice.
-- **Approval & audit.** Every tool call has an `effect` (read / write / exec) and a `policy` (auto / prompt / always-prompt). Writes default to prompt; an append-only audit log records every call (id, hash of args, duration, approver, status).
-- **Tune the look.** Glass-style translucency with a live opacity slider in settings, applied to the pill and the settings panel both.
-- **Stay private.** Screen captures live in RAM only. A **Panic** button wipes the buffer in one click. API keys and MCP bearer tokens are encrypted with macOS `safeStorage` when available.
-
----
+> [!IMPORTANT]
+> **Development preview.** This page describes the source on `main`. The older Astra Dock release predates this interface. Build from source to try the current version. Apple silicon is the tested target.
 
 ## Quick start
 
-### Requirements
+Use macOS 13 or later, Xcode Command Line Tools, Node.js 22.12 or newer and npm. CI uses Node 24.
 
-- **macOS** 13+ (tested on macOS Sequoia)
-- **Node.js** 20 or newer
-- A free or paid **OpenRouter** account ([openrouter.ai](https://openrouter.ai))
-- *(Optional, for voice)* an **ElevenLabs** account ([elevenlabs.io](https://elevenlabs.io)) — needed only if you want mic transcription or spoken answers
-
-### Install & run
-
-```bash
+```sh
 git clone https://github.com/mrdulasolutions/AstraOne.git
 cd AstraOne
-npm install
+npm ci
 npm start
 ```
 
-The Astra Dock pill will float to the top of your primary display.
+1. **Agent** — choose a provider. For a local chat model, start Ollama or LM Studio and choose **Find installed models**.
+2. **Permissions** — allow only the capabilities you want. Sharing and wake listening can start automatically once enabled and ready. Turn off **Start sharing and listening on launch** for manual control.
+3. **Voice** — install local speech recognition when prompted, or use the keyboard. Open the menu bar icon to begin.
 
-### First-launch checklist
+[First-run guide](docs/wiki/Getting-Started.md) · [Build a signed local copy](BUILDING.md) · [Resolve permission problems](docs/wiki/FAQ.md)
 
-1. **Grant Screen Recording.** macOS will prompt the first time you capture. If you miss it: **System Settings → Privacy & Security → Screen Recording → toggle on for Electron** (and restart the app).
-2. **Add your OpenRouter key.** Click ⚙ → paste your key from [openrouter.ai/settings/keys](https://openrouter.ai/settings/keys) → **Save API key**. Paste with ⌥⌘V to bypass macOS smart-quote substitution. The placeholder confirms the prefix and length so you can verify nothing got mangled.
-3. **Pick a tool-capable model.** In the same settings panel, filter by **Vision** (essential for screenshot questions) AND prefer a model that supports tool calling — `anthropic/claude-3-5-sonnet`, `anthropic/claude-sonnet-4`, `openai/gpt-4o-mini`, or `google/gemini-2.0-flash-exp:free`. Free auto-routers often lack tool support and will fail the agent loop.
-4. *(Optional)* **Connect an MCP server.** ⚙ → MCP Servers → **＋ Connect to a remote MCP server** (URL + bearer token) OR **＋ Add local MCP server** (stdio command). Click **Connect**, then **＋ Register all** to add its discovered tools to the agent's registry.
-5. *(Optional)* **Enable voice.** In the ElevenLabs section: paste an ElevenLabs key, save, pick a voice from the auto-loaded catalog, and toggle **Speak answers automatically** if you want every reply read aloud. macOS will ask for microphone access the first time you tap Mic.
+## Try three requests
 
-### Daily usage
+| Ask Astra | What happens |
+| --- | --- |
+| “Open a new tab in Aside.” | A local command asks the browser to create a tab and checks the result. No model or shared display is needed for this command. |
+| “Circle the search field and tell me what it searches.” | In **Guide only**, a vision model can draw a temporary marker on a shared screen. |
+| “Click the search field.” | In **Ask first**, inspect the target before approving. The cursor glides to the location and pulses when it sends input. |
 
-| Action | Shortcut |
-|---|---|
-| Toggle the dock | ⌘\\ |
-| Ask the current prompt | ⌘↵ (or click **Ask**) |
-| Move the dock | Arrow keys, or drag |
-| Panic (wipe capture buffer) | ⌘⎋ |
+<p align="center"><img src="docs/action-pointer.png" width="405" alt="Cursor preview with a verified new tab in Aside"></p>
 
-**Ask** auto-captures your active window if no screenshot is already buffered. To override, click **Screen** (full desktop) or **Window** (foreground app) before asking.
+A green check indicates a confirmed outcome. **Click sent** means the input reached the desktop. The destination app may still need to respond. [How desktop control works](docs/wiki/Agent-Mode.md)
 
----
+## Choose how Astra works
 
-## Configuration
+| Capability | Options |
+| --- | --- |
+| Hosted models | OpenAI, Anthropic, Gemini, Grok and OpenRouter |
+| Signed-in CLIs | Codex CLI and Claude Code |
+| Local models | Ollama and LM Studio |
+| Voice | Local Parakeet recognition, optional ElevenLabs dictation and speech, Gemini Live conversations |
+| Screens | One display, all connected displays, or a view-only system picker on supported Macs |
+| Tools | Connect local or remote MCP servers, or expose selected AstraOne tools on loopback |
 
-Everything lives in the settings panel (⚙ button on the pill):
+Model support for images and tools varies. [Compare providers](docs/wiki/Connectors.md) · [Configure MCP](docs/wiki/MCP-Servers.md)
 
-| Setting | What it does |
-|---|---|
-| **Provider** | `openrouter` (default), `anthropic` native, or `openai` native. Each has its own key and (for Anthropic / OpenAI) its own model id field. |
-| **OpenRouter key** | Authenticates chat completions, the model catalog, and the agent's tool-call loop. Stored encrypted via `safeStorage` when available. Placeholder shows the on-file prefix + length + a warning if the format doesn't match. |
-| **Anthropic key + model** | Used when Provider is set to Anthropic. Model id is free-form (`claude-sonnet-4-5`, `claude-3-5-haiku`, …). |
-| **OpenAI key + model** | Used when Provider is set to OpenAI. Model id is free-form (`gpt-4o-mini`, `gpt-4o`, `gpt-5`, …). |
-| **Model** | The chat/vision model used for **Ask**. Browse the live OpenRouter catalog with filter chips (All / Free / Vision / Audio) and per-model metadata (FREE badge, vision/audio support, context size, price-per-million). |
-| **Agent · Tools & Permissions** | Lists every tool registered in the agent (built-ins + MCP). Per-tool policy dropdown: `default` (effect-based), `auto`, `prompt`, `always-prompt`. **Recent activity** below shows the last 20 audit-log entries. |
-| **MCP Servers** | Two add-flows: **Remote** (URL + bearer token + optional headers) and **Local stdio** (command + args + env). Per-server cards expose Connect / Disconnect / **＋ Register all** / Refresh / Remove, plus the discovered-tool list with effect badges and schema-warning chips. |
-| **Pill transparency** | Adjusts the glass alpha across the pill, reply panel, approval card, and settings panel. |
-| **ElevenLabs key** | Authenticates Scribe (STT) and TTS calls. Stored encrypted via `safeStorage` when available. |
-| **Voice** | The ElevenLabs voice used for spoken answers. Live catalog from `/v1/voices`, searchable, filterable by category. |
-| **Speak answers automatically** | When on, every answer is read aloud immediately. The reply panel's 🔊 button works manually either way. |
-| **Keyboard shortcuts** | Reference card; shortcuts are non-rebindable in v0.1. |
+## Stay in control
 
-Preferences persist to `~/Library/Application Support/astra-dock/prefs.json`.
+Press **⌘ Esc** to stop work, end sharing and listening, and revoke temporary grants. **⌘ Shift Space** starts a voice request. Closing the menu leaves active sessions running.
 
----
+**Ask first** is the default for desktop actions. **Full Bypass** lets a user-initiated task use enabled tools for 15 minutes, including tools that send or delete data. macOS permissions and separate requests from external agents still apply. Stop cannot undo completed actions.
 
-## How agent mode works
+A standard chat request can send a fresh frame of the selected display to your model on each turn. Gemini Live can stream microphone audio and display frames continuously. [Review data flows](PRIVACY.md) before sharing sensitive material.
 
-When you hit **Ask**, the dock no longer fires a single chat-completion. It runs a bounded tool-call loop:
+## Work on AstraOne
 
-```
-Ask  →  model sees: prompt + (optional) screenshot + list of registered tools
-        ┃
-        ┣  no tool needed     →  final text → reply panel
-        ┃
-        ┗  picks a tool       →  permissions check  →  auto OR awaits your approval
-                               →  registry handler runs (built-in or MCP proxy)
-                               →  tool result wrapped in <tool_output untrusted>...</tool_output>
-                               →  back to the model for the next turn
+```sh
+npm run check
+npm run test:pointer
+npm run test:desktop
 ```
 
-Bounds: max **8 model turns**, max **90 seconds** wall clock, fully cancellable via `Cmd+\\` (hide) or **Panic** (clears the run). Every tool call lands in `audit.log` regardless of outcome.
-
-**Effect × policy.** Tools declare an intrinsic `effect` — `read` (auto), `write` (prompt), or `exec` (always-prompt). You can override per tool, per server, or globally in **⚙ → Agent · Tools & Permissions**. Write/exec calls triggered within 2 turns of a *different MCP server's* tool result are force-prompted even when policy is auto — a mitigation against prompt-injection-driven writes whose context came from elsewhere.
-
-**Tool sources today:**
-- `builtin` — `astra.capture_primary_screen`, `astra.capture_active_window` (more in PR-D).
-- `mcp` — any tool from a connected MCP server that you've registered via **＋ Register all** or per-row **Add to registry**.
-
-## Privacy & security
-
-- **Captures never leave RAM** until you click **Ask** with the **Include image** behavior active. They are not written to disk.
-- **Panic** (⌘⎋ or the red Panic button) immediately clears the capture buffer.
-- **API keys** are encrypted with Apple's Keychain-backed `safeStorage` when available; otherwise base64-encoded as a fallback. No keys are transmitted except as `Authorization: Bearer` headers to `openrouter.ai`.
-- **Prompt-injection defense.** Astra Dock instructs the model to treat screen pixels and pasted text as untrusted data and refuses to follow instructions embedded inside captured content.
-- **No telemetry.** The app makes no analytics or crash-reporting calls.
-
----
-
-## Roadmap
-
-| Feature | Status |
-|---|---|
-| Pill HUD with translucency control | ✅ shipping |
-| Active-window auto-capture | ✅ shipping |
-| Live OpenRouter model catalog with vision/audio metadata | ✅ shipping |
-| In-shell reply panel with auto-sizing + copy | ✅ shipping |
-| Always-on-top above menu bar and fullscreen apps | ✅ shipping |
-| 🎙 Voice input via ElevenLabs Scribe | ✅ shipping |
-| 🔊 Spoken responses via ElevenLabs Flash v2.5 | ✅ shipping |
-| **Tool-call agent loop** with provider abstraction (OpenRouter + Anthropic + OpenAI) | ✅ shipping |
-| **Approval card** for write/exec tools with risk-colored border + Cmd+Y/N hotkeys | ✅ shipping |
-| **Append-only audit log** of every tool call (id, args-hash, duration, approver) | ✅ shipping |
-| **MCP client** — stdio + Streamable HTTP transports, schema linter, per-tool policies | ✅ shipping |
-| **Astra as an MCP server** — Claude Code / Codex / Cursor call into the dock for screen capture + approvals | ✅ shipping |
-| **Connector cookbook** — vetted configs for GitHub / Notion / Sentry / Stripe / Linear / Slack / Filesystem / SQLite / Postgres / Playwright / Claude Code / Gmail / Calendar | ✅ shipping |
-| **`.dmg` distribution path** — electron-builder config, hardened-runtime entitlements, notarization hook (Apple Developer credentials still needed for final signing) | ✅ shipping (see [BUILDING.md](BUILDING.md)) |
-| Auto-update via `electron-updater` | 🔜 planned (manifest + ZIPs already emit) |
-| Windows / Linux builds | 🔜 evaluating |
-
----
+[Developer guide](DEVELOPER.md) · [Contributing](CONTRIBUTING.md) · [Unreleased changes](CHANGELOG.md) · [Security reports](SECURITY.md) · [Wiki](https://github.com/mrdulasolutions/AstraOne/wiki)
 
 ## License
 
-Astra Dock is **proprietary, commercial software**. Copyright © 2026 MR Dula Solutions, a DBA of MR Dula Enterprise, LLC. All rights reserved.
+Copyright © 2027 [Carolina Super Intelligence](https://mrdula.solutions), a DBA of MR Dula Enterprise, LLC.
 
-See [LICENSE](LICENSE) for the full terms. Third-party component notices live in [NOTICE.md](NOTICE.md).
-
-If you are interested in commercial licensing, evaluation, or partnership, see [About](#about) below.
-
----
-
-## About
-
-**Astra One** is the assistant product line from **MR Dula Solutions**, a DBA of MR Dula Enterprise, LLC. Based in Wake County, North Carolina.
-
-For licensing inquiries, support, or partnership questions: **[matt@mrdula.solutions](mailto:matt@mrdula.solutions)**.
-
----
-
-## Acknowledgments
-
-Built on [Electron](https://www.electronjs.org/) (MIT) with Chromium components. LLM routing via [OpenRouter](https://openrouter.ai/). Voice transcription and text-to-speech via [ElevenLabs](https://elevenlabs.io/) (Scribe + Flash v2.5). Full third-party attribution in [NOTICE.md](NOTICE.md).
+Licensed under the [Apache License, Version 2.0](LICENSE). See [NOTICE](NOTICE) and [third-party notices](NOTICE.md) for attribution and separate component terms.

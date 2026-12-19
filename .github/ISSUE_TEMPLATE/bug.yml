@@ -1,0 +1,36 @@
+name: Bug report
+description: Report a reproducible problem with AstraOne
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please use [private reporting](https://github.com/mrdulasolutions/AstraOne/blob/main/SECURITY.md) for security issues. Remove keys, private prompts, logs and personal data.
+  - type: input
+    id: version
+    attributes:
+      label: App version or commit
+      description: Include whether you ran from source or used an installed copy.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Mac and macOS version
+      placeholder: Apple silicon, macOS version, one or multiple displays
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to reproduce
+      description: Use dummy data. Include control mode, provider type and sharing scope if relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Expected and observed behavior
+      description: Include any redacted error text and whether Stop worked.
+    validations:
+      required: true

@@ -1,63 +1,19 @@
-#!/usr/bin/env node
-/**
- * Verify direct dependencies only (app + electron + tooling) — avoids false
- * positives from transitive media/toolchain packages under Electron.
- */
-import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
+// Offline check of direct dependencies only. The lockfile contains npm's
+// package license metadata. Review bundled assets and transitive notices separately.
+import { readFileSync } from 'node:fs';
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const bin = join(root, 'node_modules', 'license-checker', 'bin', 'license-checker');
+const read = (file) => JSON.parse(readFileSync(new URL('../' + file, import.meta.url), 'utf8'));
+const pkg = read('package.json');
+const { packages } = read('package-lock.json');
+const names = Object.keys({ ...pkg.dependencies, ...pkg.devDependencies, ...pkg.optionalDependencies });
+const blocked = /\b(?:[AL]?GPL|GNU (?:AFFERO|LESSER|GENERAL PUBLIC))\b/i;
 
-function normalizeLicense(lic) {
-  if (!lic) return 'UNKNOWN';
-  if (typeof lic === 'string') return lic.trim();
-  if (Array.isArray(lic)) return lic.map((x) => String(x).trim()).join(' OR ');
-  return String(lic).trim();
+for (const name of names) {
+  const entry = packages['node_modules/' + name];
+  const license = entry?.license;
+  if (!license || typeof license !== 'string' || blocked.test(license)) {
+    console.error('Review the direct dependency license for %s (%s)', name, license || 'missing');
+    process.exitCode = 1;
+  }
 }
-
-function isBlockedCopyleft(licRaw) {
-  const s = normalizeLicense(licRaw).toUpperCase();
-  if (/\bGPL\b/.test(s)) return true;
-  if (/\bAGPL\b/.test(s)) return true;
-  if (/\bLGPL\b/.test(s)) return true;
-  if (s.includes('GNU GENERAL PUBLIC')) return true;
-  if (s.includes('GNU AFFERO')) return true;
-  if (s.includes('GNU LESSER')) return true;
-  return false;
-}
-
-const r = spawnSync(process.execPath, [bin, '--direct', '--json', '--start', root], {
-  encoding: 'utf8',
-  cwd: root,
-});
-
-if (r.error) {
-  console.error(r.error);
-  process.exit(1);
-}
-if (r.status !== 0) {
-  console.error(r.stderr || r.stdout);
-  process.exit(r.status || 1);
-}
-
-let pkg;
-try {
-  pkg = JSON.parse(r.stdout || '{}');
-} catch {
-  console.error('license-checker did not return JSON');
-  process.exit(1);
-}
-
-const bad = [];
-for (const [name, info] of Object.entries(pkg)) {
-  if (isBlockedCopyleft(info.licenses)) bad.push({ name, licenses: info.licenses });
-}
-
-if (bad.length) {
-  console.error('Copyleft in direct dependencies:\n', JSON.stringify(bad, null, 2));
-  process.exit(1);
-}
-
-console.log('License check passed (direct dependencies only).');
+if (!process.exitCode) console.log('Checked licenses for %d direct dependencies.', names.length);

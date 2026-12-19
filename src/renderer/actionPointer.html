@@ -1,0 +1,209 @@
+<!doctype html>
+<meta charset="utf-8" />
+<meta
+  http-equiv="Content-Security-Policy"
+  content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'"
+/>
+<title>AstraOne action</title>
+<style>
+  body {
+    margin: 0;
+    overflow: hidden;
+    pointer-events: none;
+    user-select: none;
+  }
+  #target {
+    position: absolute;
+    width: 0;
+    height: 0;
+    opacity: 0;
+    --accent: #91bdff;
+    --halo: #467bff;
+  }
+  #target[data-phase] {
+    opacity: 1;
+  }
+  #target[data-phase='verified'] {
+    --accent: #73f0cf;
+    --halo: #15c7ad;
+  }
+  #target[data-phase='failed'] {
+    --accent: #ffb596;
+    --halo: #ff8059;
+  }
+  #pulse,
+  #pulse::after {
+    position: absolute;
+    box-sizing: border-box;
+    border-radius: 50%;
+    width: 30px;
+    height: 30px;
+  }
+  #pulse {
+    left: -15px;
+    top: -15px;
+    border: 2px solid white;
+    box-shadow:
+      0 0 0 2px var(--halo),
+      0 0 16px var(--halo);
+    background: #578dff2b;
+  }
+  #pulse::after {
+    content: '';
+    inset: -2px;
+    border: 2px solid var(--accent);
+    opacity: 0;
+  }
+  #target:not(.spatial) #pulse {
+    display: none;
+  }
+  [data-phase='sent'] #pulse {
+    animation: press 0.52s ease-out both;
+  }
+  [data-phase='sent'] #pulse::after {
+    animation: ripple 0.55s ease-out both;
+  }
+  [data-phase='sent'].doubleClick #pulse::after {
+    animation: ripple 0.28s ease-out 2 both;
+  }
+  @keyframes ripple {
+    from {
+      transform: scale(0.55);
+      opacity: 1;
+    }
+    to {
+      transform: scale(2.5);
+      opacity: 0;
+    }
+  }
+  @keyframes press {
+    0% {
+      transform: scale(0.45);
+    }
+    50% {
+      transform: scale(1.1);
+    }
+    100% {
+      transform: scale(1);
+      opacity: 0.35;
+    }
+  }
+  #mark {
+    position: absolute;
+    transform-origin: 0 0;
+    transform: scale(var(--sign-x), var(--sign-y));
+  }
+  img {
+    position: absolute;
+    left: -6px;
+    top: -4px;
+    width: 49px;
+    height: 49px;
+    transform-origin: 8px 6px;
+    filter: drop-shadow(0 1px 1px #08163e77) drop-shadow(0 3px 5px #13287350);
+  }
+  .spatial img {
+    left: 3px;
+    top: 4px;
+  }
+  [data-phase='sent'] img {
+    animation: tap 0.28s ease-out;
+  }
+  [data-phase='sent'].doubleClick img {
+    animation: tap 0.23s ease-out 2;
+  }
+  [data-phase='sent'].scroll img {
+    animation: scroll 0.28s ease-in-out 2;
+  }
+  @keyframes tap {
+    from {
+      transform: scale(0.78);
+    }
+    65% {
+      transform: scale(1.08);
+    }
+  }
+  @keyframes scroll {
+    50% {
+      transform: translateY(var(--dy));
+    }
+  }
+  #label {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 12px 7px 10px;
+    color: white;
+    border-radius: 17px;
+    background: linear-gradient(115deg, #232846fa, #12162afb);
+    box-shadow:
+      0 0 0 1px #ffffff66,
+      0 4px 13px #09153b3b,
+      inset 0 1px #ffffff1c;
+    white-space: nowrap;
+    font: 550 13px/17px system-ui;
+    letter-spacing: -0.12px;
+  }
+  #symbol {
+    width: 15px;
+    height: 15px;
+    display: grid;
+    place-items: center;
+    color: var(--accent);
+  }
+  #symbol::before {
+    content: '';
+    box-sizing: border-box;
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    border: 2px solid #ffffff30;
+    border-right-color: var(--accent);
+    border-top-color: var(--accent);
+    animation: turn 0.8s linear infinite;
+  }
+  @keyframes turn {
+    to {
+      transform: rotate(1turn);
+    }
+  }
+  #symbol svg {
+    display: none;
+    width: 16px;
+    height: 16px;
+    stroke: currentColor;
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    fill: none;
+  }
+  #target:not([data-phase='acting']) #symbol::before {
+    display: none;
+  }
+  [data-phase='verified'] #symbol .verified,
+  [data-phase='read'] #symbol .verified,
+  [data-phase='sent'] #symbol .sent,
+  [data-phase='failed'] #symbol .failed {
+    display: block;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation: none !important;
+    }
+  }
+</style>
+<div id="target">
+  <div id="pulse"></div>
+  <div id="mark"><img src="assets/brand/pointer.svg" alt="" /></div>
+  <div id="label">
+    <span id="symbol">
+      <svg class="verified" viewBox="0 0 18 18"><path d="M3 9l4 4 8-9" /></svg>
+      <svg class="failed" viewBox="0 0 18 18"><path d="M9 3v7m0 4v.2" /></svg>
+      <svg class="sent" viewBox="0 0 18 18"><path d="M3 9h12m-5-5 5 5-5 5" /></svg>
+    </span>
+    <span id="name"></span>
+  </div>
+</div>

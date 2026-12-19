@@ -1,52 +1,29 @@
-# Contributing
+# Contributing to AstraOne
 
-Astra Dock is **proprietary commercial software** owned by MR Dula Solutions, a DBA of MR Dula Enterprise, LLC. This repository accepts contributions from authorized personnel and approved external collaborators only.
+Bug reports, documentation fixes and pull requests are welcome. For a new capability that changes permissions, data sharing or the tool protocol, open an issue describing the user workflow first. Report vulnerabilities [privately](SECURITY.md).
 
-## Outside contributions
+## Set up a checkout
 
-Pull requests from outside the authorized contributor list will be closed without review. If you've spotted a bug or have a feature suggestion, please file an issue instead.
+Use a Mac with Xcode Command Line Tools and Node.js 24. Fork the repository and create a topic branch from `main`.
 
-By submitting a contribution to this repository, you agree that:
-
-1. Your contribution is your original work (or you have explicit permission to submit it).
-2. You assign all right, title, and interest in the contribution to MR Dula Enterprise, LLC, who may relicense it under proprietary terms.
-3. Your contribution does NOT contain code copied or translated from a copyleft-licensed project (GPL, LGPL, AGPL, or similar).
-
-For larger contributions, MR Dula Solutions may require a signed Contributor License Agreement (CLA) before merging.
-
-## Engineering guidelines
-
-### License hygiene
-
-- This project is intentionally **clean-room** with respect to upstream "glass overlay" / "Pickle Glass" / "Cheating Daddy" forks. Do not submit code copied or translated from those projects or from any GPL-licensed source.
-- New runtime or build dependencies must use **MIT, ISC, BSD, Apache-2.0**, or a license explicitly approved in code review. Flag any **GPL/LGPL/AGPL** family dependency for legal review before merging.
-- Run `npm run check:licenses` before opening a release-candidate PR.
-
-### Code quality
-
-- Match the existing style. No formatter is wired up yet; default to the conventions you see in `src/main/index.js`.
-- All renderer ↔ main communication goes through IPC handlers exposed in `src/preload/preload.js`. Do NOT introduce `nodeIntegration` or unsafe `eval`/`Function` paths in the renderer.
-- Never log or persist user prompts, screenshots, or API keys.
-- See [DEVELOPER.md](DEVELOPER.md) for architecture details and the IPC surface.
-
-### Run locally
-
-```bash
-npm install
+```sh
+npm ci
+npm run check
 npm start
 ```
 
-First launch on macOS: enable **Screen Recording** in **System Settings → Privacy & Security → Screen Recording** for the Electron host, then restart the app. Add an OpenRouter API key in the dock's settings panel (⚙).
+The [developer guide](DEVELOPER.md) maps the main process, renderer, native module and tests. You can run the unit suite without credentials, model downloads or macOS privacy grants.
 
-### Tests & CI
+## Submit a change
 
-```bash
-npm test                # Node test runner
-npm run check:licenses  # dependency audit
-```
+1. Describe the behavior before and after. Add a regression test for a bug or document how you exercised a UI change.
+2. Keep system calls in the main process and expose narrow preload methods. Validate tool arguments, check cancellation immediately before input and preserve approval boundaries.
+3. Use synthetic content in tests and screenshots. Exclude credentials, screen contents, recordings, signing material, local profiles and packaged apps.
+4. Run `npm run check`. For desktop changes, run `npm run test:desktop` and `npm run test:pointer`. Tell reviewers which Mac, OS, input modes and display layouts you tested.
+5. Update the relevant guide and the **Unreleased** section of [CHANGELOG.md](CHANGELOG.md) for user-visible changes. Keep version bumps and publishing separate.
 
-CI runs the same checks on every push and PR on `macos-latest`. Both must pass before merge.
+## Licensing and credit
 
-## Questions
+Submit only work you created or have permission to contribute. Unless explicitly stated otherwise, contributions intentionally submitted for inclusion are under the [Apache License, Version 2.0](LICENSE), including Section 5.
 
-For licensing, partnership, or commercial inquiries, see the contact information in [LICENSE](LICENSE).
+For dependencies, assets and models, document the origin, version and terms in [NOTICE.md](NOTICE.md). Preserve upstream notices. The direct dependency check flags GPL-family identifiers. Review transitive dependencies and bundled assets separately.

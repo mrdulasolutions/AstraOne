@@ -13,25 +13,29 @@ function syncPromptSize() {
   const fullScroll = ta.scrollHeight;
   const h = Math.min(Math.max(fullScroll, PROMPT_LINE_MIN), PROMPT_MAX_HEIGHT);
   ta.style.height = `${h}px`;
-  const expanded = h > PROMPT_LINE_MIN + 6;
-  ta.classList.toggle('pill-prompt--expanded', expanded);
   ta.style.overflowY = fullScroll > PROMPT_MAX_HEIGHT ? 'auto' : 'hidden';
   scheduleResizeToPill();
 }
 
 /** True size of the pill + reply panel (not capped by the current window — avoids a shrink feedback loop). */
 function measurePillContentSize() {
-  const shell = document.querySelector('.pill-shell') || document.querySelector('.glass-pill');
+  if (compact()) return null;
+  const settings = !$('settingsPanel').classList.contains('is-hidden');
+  if (settings)
+    return {
+      settings: true,
+      width: wizard() ? 706 : 790,
+      height: Math.min(screen.availHeight - 16, wizard() ? 740 : 634),
+    };
+  const shell = document.querySelector('.pill-shell');
   if (!shell) return null;
-  const bleed = 40;
-  const w = Math.ceil(shell.scrollWidth + bleed);
-  const h = Math.ceil(Math.max(shell.offsetHeight, shell.scrollHeight) + bleed);
+  const w = 432;
+  const h = Math.ceil(shell.getBoundingClientRect().height + 24);
   return { width: w, height: h };
 }
 
 /** Shrink OS window to hug the pill; uses scrollWidth so we never clip the full toolbar. */
 function scheduleResizeToPill() {
-  if (!$('pillView') || $('pillView').classList.contains('is-hidden')) return;
   clearTimeout(resizeDebounce);
   resizeDebounce = setTimeout(() => {
     requestAnimationFrame(() => {
@@ -46,9 +50,15 @@ function scheduleResizeToPill() {
 
 function setReply(text) {
   const el = $('reply');
-  const s = String(text || '').replace(/\s+/g, ' ').trim();
-  el.textContent = s.length > 60 ? `${s.slice(0, 57)}…` : s;
-  el.title = s.length > 60 ? s : '';
+  const s = String(text || '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  el.textContent = s;
+  $('automationSettings').hidden = !s.endsWith('Privacy & Security → Automation.');
+  if (!$('settingsPanel').classList.contains('is-hidden')) {
+    $('settingsMessage').hidden = !s;
+    $('settingsMessage').textContent = s;
+  }
   scheduleResizeToPill();
 }
 
@@ -65,6 +75,7 @@ function showAnswer(text) {
 }
 
 function clearAnswer() {
+  voiceResult = false;
   stopTts();
   const panel = $('replyPanel');
   if (!panel) return;
@@ -83,26 +94,36 @@ function shortToolName(id) {
 }
 
 function showApprovalCard(descriptor) {
+  compactView(false);
+  closeSettings();
+  $('replyPanel').classList.add('is-hidden');
   pendingApproval = descriptor;
+  updateMenu();
   const card = $('approvalCard');
   if (!card) return;
   card.dataset.effect = descriptor.effect || '';
-  $('approvalToolId').textContent = descriptor.toolId + (descriptor.serverId ? ` · ${descriptor.serverId}` : ` · ${descriptor.source || ''}`);
-  $('approvalPreview').textContent = descriptor.previewText || descriptor.description || 'No preview available.';
+  $('approvalToolId').textContent =
+    descriptor.toolId + (descriptor.serverId ? ` · ${descriptor.serverId}` : ` · ${descriptor.source || ''}`);
+  $('approvalPreview').textContent =
+    (expiry > Date.now() && ['mcp', 'astra-server'].includes(descriptor.source)
+      ? 'An external agent is requesting access outside your session. '
+      : '') + (descriptor.previewText || descriptor.description || 'No preview available.');
   try {
     $('approvalArgs').textContent = JSON.stringify(descriptor.args || {}, null, 2);
   } catch {
     $('approvalArgs').textContent = String(descriptor.args || '');
   }
   const serverBtn = $('btnApproveServer');
-  if (serverBtn) serverBtn.style.display = descriptor.serverId ? '' : 'none';
+  if (serverBtn) serverBtn.style.display = descriptor.source === 'mcp' && descriptor.serverId ? '' : 'none';
   card.classList.remove('is-hidden');
-  $('btnApprove')?.focus();
+  $('btnDeny')?.focus();
   scheduleResizeToPill();
 }
 
 function hideApprovalCard() {
   pendingApproval = null;
+  updateMenu();
+  if ($('replyBody').textContent) $('replyPanel').classList.remove('is-hidden');
   $('approvalCard')?.classList.add('is-hidden');
   scheduleResizeToPill();
 }
@@ -125,16 +146,17 @@ function handleToolEvent(payload) {
       break;
     case 'awaiting_approval':
       // The approval card is shown via the separate onRequestApproval channel; here we
-      // just update the chip so the user sees what's going on.
+      // just update the menu so the user sees what's going on.
       setReply(`Awaiting approval: ${shortToolName(payload.toolId)}`);
       break;
     case 'result':
-      if (payload.status === 'ok') setReply(`✓ ${shortToolName(payload.toolId)}`);
+      if (payload.verified === false) setReply('Input sent · Checking result…');
+      else if (payload.status === 'ok') setReply(`✓ ${shortToolName(payload.toolId)}`);
       else if (payload.status === 'denied') setReply(`Denied: ${shortToolName(payload.toolId)}`);
       else setReply(`✗ ${shortToolName(payload.toolId)}${payload.error ? `: ${payload.error}` : ''}`);
       break;
     case 'final':
-      // Final text is delivered via runAgent's return value; the chip clears.
+      // Final text is delivered via runAgent's return value; the menu clears.
       setReply('');
       break;
     default:
@@ -142,44 +164,523 @@ function handleToolEvent(payload) {
   }
 }
 
-function setStatus(state) {
-  const has = state.hasSessionImage;
-  const armed = state.captureArmed;
-  $('statusDot').classList.toggle('on', armed || has);
-  $('statusText').textContent = has ? (armed ? 'Clip · armed' : 'Clip ready') : armed ? 'Armed' : 'Idle';
+let localCommands = false;
+let catalog = {},
+  mode = 'ask',
+  expiry = 0;
+let epoch = 0,
+  job,
+  historyTurns = [],
+  task = '',
+  speechEpoch = 0;
+const api = window.glass;
+const feed = createScreenFeed((on, reason) => {
+  $('streamIssue').hidden = on || !reason;
+  $('streamIssue').textContent = on ? '' : reason;
+  $('screenBar').hidden = !on || (feed.ready && !feed.viewOnly);
+  $('screenLabel').textContent = feed.ready
+    ? feed.viewOnly
+      ? 'Live · View only. Allow Screen Recording in Permissions for desktop control.'
+      : 'Live · Selected display shared with ' + catalog[activeProvider]?.name + ' on each turn'
+    : 'Starting screen share…';
+  $('screen').querySelector('span').textContent = on ? 'Stop sharing' : 'Share screen';
+  $('btnLive').disabled = false;
+  $('screen').setAttribute('aria-pressed', String(on));
+  $('screen').title = $('screen').ariaLabel = on
+    ? 'Stop screen sharing'
+    : 'Share display with ' + catalog[activeProvider]?.name + ' on every request and tool turn';
+  if (reason) {
+    compactView(false);
+    setReply(reason);
+  }
+  updateMenu();
+});
+function toggleScreen() {
+  if (feed.active) return feed.stop();
+  if (preferences.scope === 'picker' && compact()) compactView(false);
+  if (job || pendingApproval || live.active) return;
+  const spec = catalog[activeProvider];
+  if (!spec) return;
+
+  setReply('');
+  void feed.start(activeProvider);
 }
 
-function openSettings() {
-  $('settingsPanel')?.classList.remove('is-hidden');
-  // Lazy-load the catalogs the first time settings opens (and refresh if cache is stale).
-  void loadModels(false);
-  void loadTools();
-  void loadAuditLog();
-  void loadMcpServers();
-  void loadAcpStatus();
-  void (async () => {
-    const k = await window.glass.getElevenLabsKeyPresent();
-    if (k.present) loadVoices(false);
-  })();
-  scheduleResizeToPill();
+function selectPage(page) {
+  closeMenus();
+  for (const b of document.querySelectorAll('[data-page]')) {
+    $(b.dataset.page).hidden = page !== b.dataset.page;
+    b.classList.toggle('active', page === b.dataset.page);
+  }
+  document.querySelector('.pages').scrollTop = 0;
+  $('settingsMessage').hidden = true;
+  setupPage(page);
+  updateMenu();
+  guide.watch();
+  if (page === 'tools') {
+    void loadTools();
+    void loadAuditLog();
+  }
+  if (page === 'mcp') void loadMcpServers();
+  if (page === 'agents') void loadAcpStatus();
+  if (page === 'voice' && !wizard())
+    api.getElevenLabsKeyPresent().then((k) => {
+      if (k.present) void loadVoices(false);
+    });
 }
-
+function openSettings(page = 'models', setup = false) {
+  if (live.active || pendingApproval || job || micRecorder) return;
+  $('settingsPanel').classList.toggle('wizard', setup);
+  $('settingsPanel').classList.remove('is-hidden');
+  compactView(false);
+  $('replyPanel').classList.add('is-hidden');
+  selectPage(page);
+  syncPromptSize();
+}
 function closeSettings() {
-  $('settingsPanel')?.classList.add('is-hidden');
+  closeMenus();
+  $('settingsPanel').classList.add('is-hidden');
+  $('settingsPanel').classList.remove('wizard');
+  updateMenu();
+  guide.watch();
+  $('providerKey').value = '';
+  $('elevenlabsKey').value = '';
+  $('acpTokenDisplay').textContent = '••••••••••';
+  for (const name of ['Claude', 'Codex', 'Generic']) $('acpSnippet' + name).textContent = '';
+  if ($('replyBody').textContent) $('replyPanel').classList.remove('is-hidden');
+  $('prompt').focus();
   scheduleResizeToPill();
 }
-
-function forcePillUi() {
-  $('settingsPanel')?.classList.add('is-hidden');
-  scheduleResizeToPill();
-}
-
 function applyScreenAwareReplyCap() {
-  // Use screen.availHeight (excludes menu bar/dock) so the panel can fill comfortably without
-  // being driven by the window's own viewport (which is what 60vh resolves against).
-  const availH = (window.screen && window.screen.availHeight) || 900;
-  const cap = Math.max(360, Math.floor(availH - 180)); // leave room for pill + menubar + breathing
-  document.documentElement.style.setProperty('--reply-max-h', `${cap}px`);
+  const height = screen.availHeight;
+  document.documentElement.style.setProperty('--max-height', Math.max(270, height - 48) + 'px');
+  document.documentElement.style.setProperty(
+    '--reply-max-h',
+    Math.max(100, Math.min(400, height - 420)) + 'px',
+  );
+  document.documentElement.style.setProperty(
+    '--panel-height',
+    Math.max(180, Math.min(450, height - 334)) + 'px',
+  );
+}
+function configureProvider(id) {
+  const spec = catalog[id];
+  $('providerSelect').value = id;
+  describeModel(spec, id);
+  $('providerKey').value = '';
+  $('modelId').value = spec.model;
+  modelSuggestions.set([]);
+  $('openrouter').hidden = id !== 'openrouter';
+  $('keyField').hidden = !!(spec.local || spec.cli);
+  $('clearProvider').hidden = !spec.hasKey;
+  $('discover').hidden = !!spec.cli;
+  $('discover').textContent = spec.local ? 'Find installed models' : 'Check connection';
+  $('providerKey').placeholder = spec.hasKey
+    ? 'Key saved · paste to replace'
+    : 'Enter your ' + spec.name + ' key';
+  $('providerHelp').textContent = spec.cli
+    ? 'Uses the installed ' +
+      spec.name +
+      ' and its current login. Set the model to “default” to use the CLI default. Prompts and shared screen frames go to that account.'
+    : spec.local
+      ? 'Connects to ' +
+        spec.base +
+        ' on this computer. Choose a vision model with tool support for desktop tasks.'
+      : 'Prompts, tool results and shared screen frames go to ' + spec.name + '.';
+}
+async function refreshState() {
+  const s = await api.getState();
+  localCommands = s.platform === 'darwin';
+  catalog = s.catalog;
+  currentModelId = s.openrouterModel;
+  currentVoiceId = s.elevenlabsVoiceId;
+  ttsAutoSpeak = s.ttsAutoSpeak;
+  if (activeProvider !== s.provider) {
+    feed.stop();
+    historyTurns = [];
+    renderHistory();
+    clearAnswer();
+  }
+  activeProvider = s.provider;
+  renderProviders(catalog, activeProvider);
+  configureProvider(activeProvider);
+  const spec = catalog[activeProvider];
+  $('privacyModel').textContent = spec.local
+    ? 'Requests go to the local ' + spec.name + ' server.'
+    : 'Requests, recent messages, tool results and shared frames go to ' + spec.name + '.';
+  $('providerName').textContent = spec.name;
+  $('providerChip').title = spec.name + ' · ' + spec.model;
+  $('liveModel').value = s.liveModel;
+  $('ttsAutoSpeak').checked = ttsAutoSpeak;
+  $('elevenlabsKey').placeholder = (await api.getElevenLabsKeyPresent()).present
+    ? 'Key saved · paste to replace'
+    : 'Enter ElevenLabs key';
+  applyPillOpacity(s.pillOpacity);
+  if (!feed.active)
+    $('screen').title = $('screen').ariaLabel =
+      'Share display with ' + spec.name + ' on every request and tool turn';
+  updateMenu();
+  renderMode(s.bypassUntil);
+  if (s.platform !== 'darwin')
+    document.querySelectorAll('kbd').forEach((el) => {
+      el.textContent = el.textContent.replace('⌘', 'Ctrl');
+    });
+  scheduleResizeToPill();
+}
+function renderMode(until) {
+  expiry = until;
+  if (until) mode = 'bypass';
+  else if (mode === 'bypass') mode = 'ask';
+  $('mode').querySelector('span').textContent = 'Permissions';
+  for (const btn of document.querySelectorAll('[data-mode]'))
+    btn.setAttribute('aria-pressed', String(btn.dataset.mode === mode));
+  $('modeHelp').textContent = {
+    ask: 'Review clicks, typing and scrolling before they run.',
+    guide: 'AstraOne can point things out without taking control.',
+    bypass: 'All enabled tools run without approval, including inspection and MCP. Press ⌘ Esc to stop.',
+  }[mode];
+  $('quickHelp').textContent = $('modeHelp').textContent;
+  $('mode').classList.toggle('bypass', !!until);
+  $('bypassBar').hidden = !until;
+  updateTimer();
+  updateMenu();
+}
+function updateTimer() {
+  if (!expiry) return;
+  const secs = Math.max(0, Math.ceil((expiry - Date.now()) / 1000));
+  $('remaining').textContent = Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
+}
+setInterval(updateTimer, 1000);
+
+let captionSide = '',
+  liveTranscript = '';
+const live = createLive({
+  status: setReply,
+  changed(on, share) {
+    liveTranscript = '';
+    $('liveBar').hidden = !on;
+    $('liveLabel').textContent = share ? 'Gemini · Microphone + screen' : 'Gemini · Microphone';
+    $('btnLive').querySelector('span').textContent = on ? 'End live' : 'Gemini Live';
+    for (const id of ['btnMic', 'screen', 'providerChip', 'btnSettings', 'mode', 'btnReplySpeak'])
+      $(id).disabled = on;
+    $('prompt').placeholder = on ? 'Interrupt or steer the conversation…' : 'What would you like to do?';
+    document.body.classList.toggle('busy', on);
+  },
+  caption({ type, text }) {
+    if (type === 'turn' || type === 'interrupt') {
+      captionSide = '';
+      liveTranscript = '';
+      return;
+    }
+    if (type === 'input') {
+      liveTranscript += text;
+      if (/^(?:hey[ ,]+)?astra[ ,]+stop[.!?]*$/i.test(liveTranscript.trim())) {
+        void api.panic();
+        return;
+      }
+    }
+    if (captionSide !== type) {
+      $('question').textContent = type === 'input' ? 'You' : 'AstraOne';
+      $('replyBody').textContent = '';
+      captionSide = type;
+    }
+    $('replyPanel').classList.remove('is-hidden');
+    $('replyBody').textContent += text;
+    $('replyBody').scrollTop = $('replyBody').scrollHeight;
+  },
+});
+
+async function send(spoken) {
+  const voice = typeof spoken === 'string';
+  const prompt = voice ? spoken.trim() : $('prompt').value.trim();
+  if (!prompt) {
+    $('prompt').focus();
+    return;
+  }
+  if (!$('settingsPanel').classList.contains('is-hidden') || (pendingApproval && !job && !live.active)) return;
+  if (micRecorder) {
+    setReply('Finish dictation before sending.');
+    return;
+  }
+  if (live.active) {
+    api.liveInput('text', prompt);
+    $('prompt').value = '';
+    syncPromptSize();
+    return;
+  }
+  const spec = catalog[activeProvider];
+  const localCommand = localCommands && desktopCommands.plan(prompt);
+  if (!localCommand && !spec?.cli && !spec?.local && !spec?.hasKey) {
+    openSettings();
+    if (voice) {
+      speech.standby();
+      if (!$('prompt').value) $('prompt').value = prompt;
+    }
+    setReply('Choose a model or connect an account to continue.');
+    return;
+  }
+  if (!localCommand && feed.active && !feed.ready) {
+    if (voice && !$('prompt').value) $('prompt').value = prompt;
+    compactView(false);
+    return setReply('Wait for screen sharing to start.');
+  }
+  const ticket = ++epoch;
+  const previous = job;
+  const context = [...historyTurns];
+  if (previous) {
+    context.push(
+      { role: 'user', content: task },
+      {
+        role: 'assistant',
+        content: 'Interrupted. Earlier actions may already have completed. Follow the latest instruction.',
+      },
+    );
+    await api.cancelAgentRun();
+    await previous.catch(() => {});
+    if (ticket !== epoch) return;
+  }
+  closeSettings();
+  clearAnswer();
+  task = prompt;
+  if (!voice) $('prompt').value = '';
+  $('prompt').placeholder = 'Change direction or add a detail…';
+  syncPromptSize();
+  document.body.classList.add('busy');
+  $('providerChip').disabled = $('btnSettings').disabled = $('mode').disabled = true;
+  setReply('Thinking…');
+  try {
+    job = api.runAgent({
+      prompt,
+      providerId: activeProvider,
+      screenId: feed.id,
+      control: mode !== 'guide',
+      history: context,
+    });
+    const r = await job;
+    if (ticket !== epoch) return;
+    if (!r.ok) throw new Error(r.error || 'Request failed');
+    setReply('');
+    voiceResult = voice;
+    compactView(false);
+    $('question').textContent = task;
+    historyTurns = [
+      ...context,
+      { role: 'user', content: prompt },
+      { role: 'assistant', content: r.text },
+    ].slice(-8);
+    renderHistory();
+    showAnswer(r.text || 'No text returned. Check the selected model.');
+  } catch (e) {
+    if (ticket === epoch) {
+      compactView(false);
+      if (!$('prompt').value) $('prompt').value = prompt;
+      syncPromptSize();
+      setReply(e.message);
+    }
+  } finally {
+    if (ticket === epoch) {
+      job = null;
+      document.body.classList.remove('busy');
+      $('providerChip').disabled = $('btnSettings').disabled = $('mode').disabled = false;
+      $('prompt').placeholder = 'What would you like to do?';
+    }
+  }
+}
+function reset() {
+  if ($('disclosure').open) $('disclosure').close('cancel');
+  guide.stop();
+  speech.stop();
+  ++epoch;
+  job = null;
+  task = captionSide = '';
+  historyTurns = [];
+  if (micRecorder) {
+    micRecorder.onstop = micRecorder.ondataavailable = null;
+    stopMicRecording();
+    micRecorder = null;
+  }
+  micStream?.getTracks().forEach((t) => t.stop());
+  micStream = null;
+  micChunks = [];
+  updateMicBtn(false);
+  feed.stop();
+  live.stop();
+  hideApprovalCard();
+  clearAnswer();
+  closeSettings();
+  document.body.classList.remove('busy');
+  $('providerChip').disabled = $('btnSettings').disabled = $('mode').disabled = false;
+  $('prompt').value = '';
+  $('prompt').placeholder = 'What would you like to do?';
+  $('question').textContent = '';
+  $('mcpRemoteBearer').value = $('mcpRemoteHeaders').value = '';
+  $('approvalArgs').textContent = $('approvalPreview').textContent = '';
+  syncPromptSize();
+  setReply('');
+  compactView(true);
+}
+function connect() {
+  api.onPanicEvent(reset);
+  api.onMenu(menuAction);
+
+  api.onHotkeyAsk(() => {
+    if (!compact()) void send();
+  });
+  api.onBypass(renderMode);
+  api.onApprovalClosed((id) => {
+    if (pendingApproval?.callId === id) hideApprovalCard();
+  });
+  $('revoke').onclick = () => api.setBypass(false);
+  $('automationSettings').onclick = () =>
+    api.permissions('settings:automation').catch((e) => setReply(e.message));
+  $('dismissStatus').onclick = () => setReply('');
+  $('screen').onclick = $('endScreen').onclick = toggleScreen;
+  $('mode').onclick = () => openSettings('tools');
+  for (const b of document.querySelectorAll('[data-mode]'))
+    b.onclick = async () => {
+      if (mode === b.dataset.mode) return;
+      if (b.dataset.mode === 'bypass' && (feed.viewOnly || preferences.scope === 'picker'))
+        return setReply('Choose Full display under Privacy before enabling desktop control.');
+      authorizing = true;
+      updateMenu();
+      let until;
+      try {
+        until = await api.setBypass(b.dataset.mode === 'bypass');
+      } finally {
+        authorizing = false;
+        updateMenu();
+      }
+      if (until === 'picker') return pickWindow();
+      if (b.dataset.mode === 'bypass' && !until) return;
+      mode = b.dataset.mode === 'guide' ? 'guide' : 'ask';
+      renderMode(until);
+    };
+  wireProviderMenu();
+  $('btnSettings').onclick = () =>
+    $('settingsPanel').classList.contains('is-hidden') ? openSettings('general') : closeSettings();
+  for (const b of document.querySelectorAll('[data-page]')) b.onclick = () => selectPage(b.dataset.page);
+  $('providerSelect').onchange = (e) => configureProvider(e.target.value);
+  $('liveModel').onchange = (e) => api.setLiveModel(e.target.value);
+  $('saveProvider').onclick = async () => {
+    const providerId = $('providerSelect').value;
+    const resumeSharing = wizard() && providerId !== activeProvider && feed.active && !feed.viewOnly;
+    const model = $('modelId').value.trim();
+    if (!model) return setReply('Enter a model ID first.');
+    const key = $('providerKey').value.trim();
+    if (key) await api.setProviderApiKey({ providerId, key });
+    await api.setProviderModel({ providerId, model });
+    await api.setProvider(providerId);
+    await refreshState();
+    if (resumeSharing) void feed.start(activeProvider, true);
+    if (wizard()) return goStep('tools');
+    closeSettings();
+    setReply(catalog[providerId].name + ' · ' + model);
+  };
+  $('clearProvider').onclick = async () => {
+    const id = $('providerSelect').value;
+    if (!confirm('Remove the saved ' + catalog[id].name + ' key?')) return;
+    await api.clearProviderKey(id);
+    catalog[id].hasKey = false;
+    configureProvider(id);
+    setReply('Key removed');
+  };
+  $('discover').onclick = async () => {
+    const id = $('providerSelect').value;
+    const local = catalog[id].local;
+    const key = $('providerKey').value.trim();
+    $('discover').disabled = true;
+    setReply('Checking ' + catalog[id].name + '…');
+    let r;
+    try {
+      r = local ? await api.localModels(id) : await api.checkConnection(id, key);
+    } finally {
+      $('discover').disabled = false;
+    }
+    if (
+      id !== $('providerSelect').value ||
+      key !== $('providerKey').value.trim() ||
+      $('settingsPanel').classList.contains('is-hidden')
+    )
+      return;
+    if (r.error) return setReply(r.error);
+    if (!local) {
+      modelSuggestions.set(r.models);
+      const hint = r.models.length
+        ? r.models.includes($('modelId').value.trim())
+          ? 'Model listed.'
+          : 'Model ID not listed. Aliases may still work.'
+        : '';
+      return setReply(
+        catalog[id].name + ' accepted the key. ' + hint + (key ? ' Choose Use model to save.' : ''),
+      );
+    }
+    if ($('providerSelect').value !== id) return;
+    if (!r.models?.length) return setReply(r.error || 'No installed models found.');
+    modelSuggestions.set(r.models);
+    if (!r.models.includes($('modelId').value)) $('modelId').value = r.models[0];
+    setReply(r.models.length + ' models found · select a model ID');
+  };
+  $('btnLive').onclick = async () => {
+    if (live.active) return live.stop();
+    if (micRecorder || job || pendingApproval) return setReply('Stop the current task first.');
+    const choice = await discloseLive();
+    if (!['yes', 'picker', 'voice'].includes(choice) || job || pendingApproval) return;
+    if (!catalog.gemini?.hasKey) {
+      openSettings();
+      configureProvider('gemini');
+      return setReply('Add a Gemini key for Live voice and screen sharing.');
+    }
+    if (choice === 'picker') await changeOptions({ scope: 'picker' });
+    closeSettings();
+    clearAnswer();
+    captionSide = '';
+    speech.stop();
+    void live.start(choice !== 'voice', mode !== 'guide', feed.id);
+  };
+  $('endLive').onclick = () => live.stop();
+  $('btnPanic').onclick = () => api.panic();
+  $('btnAsk').onclick = send;
+
+  $('btnReplyClose').onclick = () => {
+    historyTurns = [];
+    renderHistory();
+    clearAnswer();
+  };
+  $('btnReplyCopy').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText($('replyBody').textContent);
+      setReply('Copied');
+    } catch {
+      setReply('Copy failed');
+    }
+  };
+  $('prompt').oninput = syncPromptSize;
+  $('prompt').addEventListener('focus', syncPromptSize);
+  $('prompt').onkeydown = (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      void send();
+    }
+  };
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('select:open, :popover-open'))
+      return;
+    if (pendingApproval) resolveApproval('deny');
+    else if ($('disclosure').open) return;
+    else if (!$('settingsPanel').classList.contains('is-hidden')) closeSettings();
+    else if (job || micRecorder || live.active) api.panic();
+    else {
+      if ($('settingsPanel').classList.contains('is-hidden')) compactView(true);
+      closeSettings();
+    }
+  });
+  document.querySelectorAll('.model-list').forEach((list) =>
+    list.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') e.target.closest('.model-row')?.click();
+    }),
+  );
+  new ResizeObserver(scheduleResizeToPill).observe(document.querySelector('.pill-shell'));
+  window.addEventListener('resize', applyScreenAwareReplyCap);
 }
 
 function applyPillOpacity(alpha) {
@@ -208,10 +709,8 @@ let micMime = 'audio/webm;codecs=opus';
 
 let currentTtsAudio = null;
 
-let pendingApproval = null;  // descriptor of the call currently shown in the approval card
+let pendingApproval = null; // descriptor of the call currently shown in the approval card
 let activeProvider = 'openrouter';
-let anthropicModel = '';
-let openaiModel = '';
 
 function formatPricePerMillion(perToken) {
   if (!perToken || perToken === 0) return 'free';
@@ -236,7 +735,10 @@ function modelMatchesFilter(m, filter) {
 }
 
 function escapeHtml(s) {
-  return String(s || '').replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
+  return String(s || '').replace(
+    /[<>&"]/g,
+    (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c],
+  );
 }
 
 function rebuildModelList() {
@@ -249,7 +751,7 @@ function rebuildModelList() {
     if (!q) return true;
     return m.id.toLowerCase().includes(q) || m.name.toLowerCase().includes(q);
   });
-  // Sort: vision first (most relevant for screenshots), then free, then alpha.
+  // Sort: vision first (most relevant for screen sharing), then free, then alpha.
   filtered.sort((a, b) => {
     if (a.vision !== b.vision) return a.vision ? -1 : 1;
     if (a.free !== b.free) return a.free ? -1 : 1;
@@ -259,21 +761,24 @@ function rebuildModelList() {
     list.innerHTML = '<li class="model-empty">No models match the filter or search.</li>';
     return;
   }
-  list.innerHTML = filtered.slice(0, 200).map((m) => {
-    const tags = [];
-    if (m.free) tags.push('<span class="badge free">FREE</span>');
-    else tags.push(`<span class="badge paid">${formatPricePerMillion(m.pricing.prompt)} in</span>`);
-    if (m.vision) tags.push('<span class="badge vision">VISION</span>');
-    if (m.audio) tags.push('<span class="badge audio">AUDIO</span>');
-    const ctx = formatContext(m.contextLength);
-    if (ctx) tags.push(`<span class="badge">${ctx}</span>`);
-    const sel = m.id === currentModelId ? ' is-selected' : '';
-    return `<li class="model-row${sel}" data-id="${escapeHtml(m.id)}" role="option" aria-selected="${m.id === currentModelId}">
+  list.innerHTML = filtered
+    .slice(0, 200)
+    .map((m) => {
+      const tags = [];
+      if (m.free) tags.push('<span class="badge free">FREE</span>');
+      else tags.push(`<span class="badge paid">${formatPricePerMillion(m.pricing.prompt)} in</span>`);
+      if (m.vision) tags.push('<span class="badge vision">VISION</span>');
+      if (m.audio) tags.push('<span class="badge audio">AUDIO</span>');
+      const ctx = formatContext(m.contextLength);
+      if (ctx) tags.push(`<span class="badge">${ctx}</span>`);
+      const sel = m.id === currentModelId ? ' is-selected' : '';
+      return `<li class="model-row${sel}" data-id="${escapeHtml(m.id)}" tabindex="0" role="option" aria-selected="${m.id === currentModelId}">
       <div class="model-row-name">${escapeHtml(m.name)}</div>
       <div class="model-row-id">${escapeHtml(m.id)}</div>
       <div class="model-row-tags">${tags.join('')}</div>
     </li>`;
-  }).join('');
+    })
+    .join('');
 }
 
 function renderModelMeta(id) {
@@ -290,7 +795,10 @@ function renderModelMeta(id) {
   }
   const badges = [];
   if (m.free) badges.push('<span class="badge free">FREE</span>');
-  else badges.push(`<span class="badge paid">${formatPricePerMillion(m.pricing.prompt)} in · ${formatPricePerMillion(m.pricing.completion)} out</span>`);
+  else
+    badges.push(
+      `<span class="badge paid">${formatPricePerMillion(m.pricing.prompt)} in · ${formatPricePerMillion(m.pricing.completion)} out</span>`,
+    );
   if (m.vision) badges.push('<span class="badge vision">VISION</span>');
   if (m.audio) badges.push('<span class="badge audio">AUDIO IN</span>');
   if (m.outputsAudio) badges.push('<span class="badge audio">AUDIO OUT</span>');
@@ -325,7 +833,9 @@ function rebuildVoiceList() {
     if (!voiceMatchesFilter(v, voiceFilter)) return false;
     if (!q) return true;
     if (v.name.toLowerCase().includes(q)) return true;
-    const labelText = Object.values(v.labels || {}).join(' ').toLowerCase();
+    const labelText = Object.values(v.labels || {})
+      .join(' ')
+      .toLowerCase();
     if (labelText.includes(q)) return true;
     return false;
   });
@@ -334,20 +844,23 @@ function rebuildVoiceList() {
     list.innerHTML = '<li class="model-empty">No voices match the filter or search.</li>';
     return;
   }
-  list.innerHTML = filtered.slice(0, 200).map((v) => {
-    const labelKeys = ['gender', 'accent', 'age', 'use_case', 'descriptive'];
-    const tags = labelKeys
-      .map((k) => v.labels?.[k])
-      .filter(Boolean)
-      .map((t) => `<span class="badge">${escapeHtml(String(t))}</span>`);
-    if (v.category) tags.unshift(`<span class="badge">${escapeHtml(v.category)}</span>`);
-    const sel = v.voice_id === currentVoiceId ? ' is-selected' : '';
-    return `<li class="model-row${sel}" data-vid="${escapeHtml(v.voice_id)}" role="option" aria-selected="${v.voice_id === currentVoiceId}">
+  list.innerHTML = filtered
+    .slice(0, 200)
+    .map((v) => {
+      const labelKeys = ['gender', 'accent', 'age', 'use_case', 'descriptive'];
+      const tags = labelKeys
+        .map((k) => v.labels?.[k])
+        .filter(Boolean)
+        .map((t) => `<span class="badge">${escapeHtml(String(t))}</span>`);
+      if (v.category) tags.unshift(`<span class="badge">${escapeHtml(v.category)}</span>`);
+      const sel = v.voice_id === currentVoiceId ? ' is-selected' : '';
+      return `<li class="model-row${sel}" data-vid="${escapeHtml(v.voice_id)}" tabindex="0" role="option" aria-selected="${v.voice_id === currentVoiceId}">
       <div class="model-row-name">${escapeHtml(v.name)}</div>
       <div class="model-row-id">${escapeHtml(v.voice_id)}</div>
       <div class="model-row-tags">${tags.join('')}</div>
     </li>`;
-  }).join('');
+    })
+    .join('');
 }
 
 function renderVoiceMeta(id) {
@@ -394,8 +907,12 @@ async function loadVoices(force) {
 // ——— ElevenLabs: TTS playback ———
 
 function stopTts() {
+  ++speechEpoch;
   if (currentTtsAudio) {
-    try { currentTtsAudio.pause(); } catch {}
+    speech.guard(false);
+    try {
+      currentTtsAudio.pause();
+    } catch {}
     currentTtsAudio.src = '';
     currentTtsAudio = null;
   }
@@ -405,25 +922,31 @@ function stopTts() {
 function updateSpeakBtn(speaking) {
   const btn = $('btnReplySpeak');
   if (!btn) return;
-  btn.textContent = speaking ? '⏹ Stop' : '🔊 Speak';
+  btn.textContent = speaking ? 'Stop' : 'Speak';
   btn.classList.toggle('is-on', speaking);
 }
 
 async function speakAnswer(text) {
   stopTts();
   if (!text || !text.trim()) return;
+  const ticket = speechEpoch;
   const r = await window.glass.speakText({ text });
+  if (ticket !== speechEpoch) return;
   if (!r.ok) {
     setReply(r.error || 'TTS failed');
     return;
   }
   const audio = new Audio(`data:${r.mimeType || 'audio/mpeg'};base64,${r.base64}`);
   currentTtsAudio = audio;
-  audio.onended = () => updateSpeakBtn(false);
-  audio.onerror = () => updateSpeakBtn(false);
+  speech.guard(true);
+  audio.onended = audio.onerror = () => {
+    if (audio === currentTtsAudio) stopTts();
+  };
   updateSpeakBtn(true);
-  try { await audio.play(); } catch (e) {
-    updateSpeakBtn(false);
+  try {
+    await audio.play();
+  } catch (e) {
+    stopTts();
     setReply(`Playback failed: ${e.message || e}`);
   }
 }
@@ -435,20 +958,34 @@ function updateMicBtn(recording) {
   if (!btn) return;
   btn.classList.toggle('is-recording', recording);
   const label = btn.querySelector('.mic-label');
-  if (label) label.textContent = recording ? 'Stop' : 'Mic';
+  if (label) label.textContent = recording ? 'Finish' : 'Dictate';
+  updateMenu();
   btn.title = recording ? 'Stop recording and transcribe' : 'Record voice → transcribes into the prompt';
 }
 
 async function startMicRecording() {
-  if (micRecorder) return;
+  if (micRecorder || live.active) return;
+  const ticket = epoch;
+  if (!(await api.getElevenLabsKeyPresent()).present) {
+    openSettings('voice');
+    setReply('Add an ElevenLabs key for dictation.');
+    return;
+  }
+  if (ticket !== epoch) return;
+  stopTts();
   if (!navigator.mediaDevices?.getUserMedia) {
     setReply('Microphone not available in this environment.');
     return;
   }
   try {
-    micStream = await navigator.mediaDevices.getUserMedia({
+    const stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
     });
+    if (ticket !== epoch || live.active || micRecorder) {
+      stream.getTracks().forEach((t) => t.stop());
+      return;
+    }
+    micStream = stream;
   } catch (e) {
     setReply('Mic access denied. Allow in System Settings → Privacy & Security → Microphone, then restart.');
     return;
@@ -456,16 +993,21 @@ async function startMicRecording() {
   micChunks = [];
   micMime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
     ? 'audio/webm;codecs=opus'
-    : (MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4' : 'audio/webm');
+    : MediaRecorder.isTypeSupported('audio/mp4')
+      ? 'audio/mp4'
+      : 'audio/webm';
   micRecorder = new MediaRecorder(micStream, { mimeType: micMime });
-  micRecorder.ondataavailable = (e) => { if (e.data?.size) micChunks.push(e.data); };
+  micRecorder.ondataavailable = (e) => {
+    if (e.data?.size) micChunks.push(e.data);
+  };
   micRecorder.onstop = onMicStopped;
   micRecorder.start();
   updateMicBtn(true);
-  setReply('Recording… click Stop or hit Mic again.');
+  setReply('Recording · Choose Finish to transcribe.');
 }
 
 async function onMicStopped() {
+  const ticket = epoch;
   const stream = micStream;
   micStream = null;
   micRecorder = null;
@@ -480,7 +1022,9 @@ async function onMicStopped() {
   setReply('Transcribing…');
   const blob = new Blob(chunks, { type: micMime });
   const buf = await blob.arrayBuffer();
+  if (ticket !== epoch) return;
   const r = await window.glass.transcribeAudio({ audioBuffer: buf, mimeType: micMime });
+  if (ticket !== epoch) return;
   if (!r.ok) {
     setReply(r.error || 'Transcription failed');
     return;
@@ -498,7 +1042,9 @@ async function onMicStopped() {
 
 function stopMicRecording() {
   if (!micRecorder) return;
-  try { micRecorder.stop(); } catch {}
+  try {
+    micRecorder.stop();
+  } catch {}
 }
 
 // ——— Agent settings: tools + audit log ———
@@ -511,21 +1057,29 @@ async function loadTools() {
     list.innerHTML = '<li class="model-empty">No tools registered yet.</li>';
     return;
   }
-  list.innerHTML = r.tools.map((t) => {
-    const policy = t.policy || '';
-    const opts = (val, label) =>
-      `<option value="${val}" ${policy === val ? 'selected' : ''}>${label}</option>`;
-    return `<li class="tool-row" data-id="${escapeHtml(t.id)}">
+  list.innerHTML = r.tools
+    .map((t) => {
+      const policy = t.policy || '';
+      const opts = (val, label) =>
+        `<option value="${val}" ${policy === val ? 'selected' : ''}>${label}</option>`;
+      return `<li class="tool-row" data-id="${escapeHtml(t.id)}">
       <span class="tool-id">${escapeHtml(t.id)}</span>
       <span class="tool-effect" data-effect="${escapeHtml(t.effect)}">${escapeHtml(t.effect)}</span>
-      <select class="tool-policy" data-id="${escapeHtml(t.id)}">
-        <option value="" ${!policy ? 'selected' : ''}>default</option>
-        ${opts('auto', 'auto')}
-        ${opts('prompt', 'prompt')}
-        ${opts('always-prompt', 'always')}
-      </select>
+      ${
+        t.locked
+          ? t.id === 'astra.desktop'
+            ? '<span>Toolbar mode</span>'
+            : '<span>Ask first</span>'
+          : `<select class="tool-policy" aria-label="Policy for ${escapeHtml(t.id)}" data-id="${escapeHtml(t.id)}">
+        <option value="" ${!policy ? 'selected' : ''}>Default</option>
+        ${opts('auto', 'Automatic')}
+        ${opts('prompt', 'Ask first')}
+        ${opts('always-prompt', 'Always ask')}
+      </select>`
+      }
     </li>`;
-  }).join('');
+    })
+    .join('');
 }
 
 // ——— Agent Control Plane (Astra MCP server) ———
@@ -533,20 +1087,24 @@ async function loadTools() {
 function renderAcpSnippets(port, token) {
   const url = `http://127.0.0.1:${port}/`;
   const t = token || '<paste-token-here>';
-  $('acpSnippetClaude').textContent = JSON.stringify({
-    mcpServers: {
-      'astra-dock': {
-        type: 'http',
-        url,
-        headers: { Authorization: `Bearer ${t}` },
+  $('acpSnippetClaude').textContent = JSON.stringify(
+    {
+      mcpServers: {
+        'astraone': {
+          type: 'http',
+          url,
+          headers: { Authorization: `Bearer ${t}` },
+        },
       },
     },
-  }, null, 2);
+    null,
+    2,
+  );
   $('acpSnippetCodex').textContent =
-    `[mcp_servers.astra-dock]\n` +
+    `[mcp_servers.astraone]\n` +
     `url = "${url}"\n` +
-    `bearer_token_env = "ASTRA_DOCK_TOKEN"\n` +
-    `# then: export ASTRA_DOCK_TOKEN="${t}"\n`;
+    `bearer_token_env = "ASTRAONE_TOKEN"\n` +
+    `# then: export ASTRAONE_TOKEN="${t}"\n`;
   $('acpSnippetGeneric').textContent =
     `URL:        ${url}\n` +
     `Header:     Authorization: Bearer ${t}\n` +
@@ -557,14 +1115,18 @@ function renderAcpSnippets(port, token) {
 function renderAcpToolList(tools) {
   const host = $('acpToolList');
   if (!host) return;
-  host.innerHTML = tools.map((t) => `
+  host.innerHTML = tools
+    .map(
+      (t) => `
     <div class="acp-tool-row">
       <span class="acp-tool-name">${escapeHtml(t.name)}</span>
       <span class="tool-effect" data-effect="${escapeHtml(t.effect)}">${escapeHtml(t.effect)}</span>
       <label class="acp-toggle"><input type="checkbox" class="pill-toggle acp-tool-toggle" data-name="${escapeHtml(t.name)}" ${t.enabled ? 'checked' : ''} /></label>
       <div class="acp-tool-desc">${escapeHtml(t.description)}</div>
     </div>
-  `).join('');
+  `,
+    )
+    .join('');
 }
 
 async function loadAcpStatus() {
@@ -574,9 +1136,16 @@ async function loadAcpStatus() {
   if (enabledToggle) enabledToggle.checked = Boolean(r.enabled);
   const chip = $('acpStatusChip');
   if (chip) {
-    if (r.running) { chip.dataset.state = 'on'; chip.textContent = 'RUNNING'; }
-    else if (r.enabled) { chip.dataset.state = 'error'; chip.textContent = 'ENABLED · NOT RUNNING'; }
-    else { chip.dataset.state = 'off'; chip.textContent = 'OFF'; }
+    if (r.running) {
+      chip.dataset.state = 'on';
+      chip.textContent = 'RUNNING';
+    } else if (r.enabled) {
+      chip.dataset.state = 'error';
+      chip.textContent = 'ENABLED · NOT RUNNING';
+    } else {
+      chip.dataset.state = 'off';
+      chip.textContent = 'OFF';
+    }
   }
   const showWhenEnabled = ['acpEndpoint', 'acpTokenRow', 'acpSnippets', 'acpToolList'];
   for (const id of showWhenEnabled) {
@@ -599,7 +1168,8 @@ async function loadMcpServers() {
   const r = await window.glass.listMcpServers();
   const servers = (r?.ok && r.servers) || [];
   if (!servers.length) {
-    host.innerHTML = '<p class="model-hint">No MCP servers configured yet. Add one above to connect to Claude Code, a filesystem MCP, or any other stdio MCP server.</p>';
+    host.innerHTML =
+      '<p class="model-hint">No MCP servers configured yet. Add one above to connect to Claude Code, a filesystem MCP, or any other stdio MCP server.</p>';
     return;
   }
   // Detect the common gotcha: connected servers with zero registered tools.
@@ -616,11 +1186,13 @@ function renderMcpServerCard(s) {
   const isHttp = s.type === 'http';
   const isConnected = s.status === 'connected';
   const isConnecting = s.status === 'connecting';
-  const cardClass =
-    isConnected ? 'is-connected'
-    : isConnecting ? 'is-connecting'
-    : s.status === 'error' ? 'is-error'
-    : '';
+  const cardClass = isConnected
+    ? 'is-connected'
+    : isConnecting
+      ? 'is-connecting'
+      : s.status === 'error'
+        ? 'is-error'
+        : '';
 
   // Body lines differ per transport.
   let body = '';
@@ -647,21 +1219,18 @@ function renderMcpServerCard(s) {
     }
   }
 
-  const errBlock = s.lastError
-    ? `<div class="mcp-server-error">${escapeHtml(s.lastError)}</div>`
-    : '';
+  const errBlock = s.lastError ? `<div class="mcp-server-error">${escapeHtml(s.lastError)}</div>` : '';
   const connectBtn = isConnected
     ? `<button type="button" class="pill-btn" data-mcp-action="disconnect" data-id="${escapeHtml(s.id)}">Disconnect</button>`
     : `<button type="button" class="pill-btn pill-btn-primary" data-mcp-action="connect" data-id="${escapeHtml(s.id)}" ${isConnecting ? 'disabled' : ''}>Connect</button>`;
-  const unregistered = isConnected
-    ? (s.discoveredTools || []).filter((t) => !t.registered).length
-    : 0;
+  const unregistered = isConnected ? (s.discoveredTools || []).filter((t) => !t.registered).length : 0;
   const refreshBtn = isConnected
     ? `<button type="button" class="pill-btn" data-mcp-action="refresh" data-id="${escapeHtml(s.id)}">↻ Refresh tools</button>`
     : '';
-  const addAllBtn = isConnected && unregistered > 0
-    ? `<button type="button" class="pill-btn pill-btn-primary" data-mcp-action="add-all" data-id="${escapeHtml(s.id)}" title="Add every discovered tool from this server to the registry">＋ Register all (${unregistered})</button>`
-    : '';
+  const addAllBtn =
+    isConnected && unregistered > 0
+      ? `<button type="button" class="pill-btn pill-btn-primary" data-mcp-action="add-all" data-id="${escapeHtml(s.id)}" title="Add every discovered tool from this server to the registry">＋ Register all (${unregistered})</button>`
+      : '';
   const toolsBlock = isConnected ? renderMcpToolList(s) : '';
   const transportBadge = isHttp
     ? '<span class="mcp-transport-badge" data-t="http">HTTP</span>'
@@ -698,9 +1267,13 @@ function renderMcpToolRow(serverId, t) {
   const action = t.registered
     ? `<button type="button" class="pill-btn" data-mcp-action="unregister" data-server="${escapeHtml(serverId)}" data-tool="${escapeHtml(t.name)}">Unregister</button>`
     : `<button type="button" class="pill-btn pill-btn-primary" data-mcp-action="register" data-server="${escapeHtml(serverId)}" data-tool="${escapeHtml(t.name)}">Add to registry</button>`;
-  const warnings = (t.warnings || []).slice(0, 6).map((w) =>
-    `<span class="badge" data-severity="${escapeHtml(w.severity)}" title="${escapeHtml(w.message)}">${escapeHtml(w.kind)}</span>`
-  ).join('');
+  const warnings = (t.warnings || [])
+    .slice(0, 6)
+    .map(
+      (w) =>
+        `<span class="badge" data-severity="${escapeHtml(w.severity)}" title="${escapeHtml(w.message)}">${escapeHtml(w.kind)}</span>`,
+    )
+    .join('');
   const desc = t.description ? `<div class="mcp-tool-desc">${escapeHtml(t.description)}</div>` : '';
   return `<li class="mcp-tool-row">
     <div class="mcp-tool-row-head">
@@ -733,7 +1306,9 @@ function parseMcpForm() {
   const id = ($('mcpAddId')?.value || '').trim();
   const command = ($('mcpAddCommand')?.value || '').trim();
   const args = ($('mcpAddArgs')?.value || '')
-    .split('\n').map((l) => l.trim()).filter(Boolean);
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
   const envLines = ($('mcpAddEnv')?.value || '').split('\n');
   const env = {};
   for (const line of envLines) {
@@ -756,15 +1331,21 @@ async function loadAuditLog() {
   }
   // Show newest first.
   const entries = [...r.entries].reverse();
-  list.innerHTML = entries.map((e) => {
-    let ts;
-    try { ts = new Date(e.ts).toLocaleTimeString(); } catch { ts = '—'; }
-    return `<li class="audit-row">
+  list.innerHTML = entries
+    .map((e) => {
+      let ts;
+      try {
+        ts = new Date(e.ts).toLocaleTimeString();
+      } catch {
+        ts = '—';
+      }
+      return `<li class="audit-row">
       <span class="audit-ts">${escapeHtml(ts)}</span>
       <span class="audit-id">${escapeHtml(e.id || '')}</span>
       <span class="audit-status" data-status="${escapeHtml(e.status || '')}">${escapeHtml(e.status || '')} · ${Math.round(e.duration_ms || 0)}ms</span>
     </li>`;
-  }).join('');
+    })
+    .join('');
 }
 
 async function loadModels(force) {
@@ -780,55 +1361,6 @@ async function loadModels(force) {
   renderModelMeta(currentModelId);
 }
 
-function syncProviderFieldVisibility() {
-  const show = (id, on) => { const el = $(id); if (el) el.style.display = on ? '' : 'none'; };
-  show('anthropicModelField', activeProvider === 'anthropic');
-  show('anthropicKeyField', activeProvider === 'anthropic');
-  show('btnSaveAnthropicKey', activeProvider === 'anthropic');
-  show('openaiModelField', activeProvider === 'openai');
-  show('openaiKeyField', activeProvider === 'openai');
-  show('btnSaveOpenaiKey', activeProvider === 'openai');
-}
-
-async function refreshState() {
-  const s = await window.glass.getState();
-  currentModelId = s.openrouterModel || '';
-  currentVoiceId = s.elevenlabsVoiceId || '';
-  ttsAutoSpeak = Boolean(s.ttsAutoSpeak);
-  activeProvider = s.provider || 'openrouter';
-  anthropicModel = s.anthropicModel || '';
-  openaiModel = s.openaiModel || '';
-  const providerSel = $('providerSelect');
-  if (providerSel) providerSel.value = activeProvider;
-  const anthInput = $('anthropicModel');
-  if (anthInput) anthInput.value = anthropicModel;
-  const openaiInput = $('openaiModel');
-  if (openaiInput) openaiInput.value = openaiModel;
-  syncProviderFieldVisibility();
-  rebuildModelList();
-  renderModelMeta(currentModelId);
-  rebuildVoiceList();
-  renderVoiceMeta(currentVoiceId);
-  const ttsToggle = $('ttsAutoSpeak');
-  if (ttsToggle) ttsToggle.checked = ttsAutoSpeak;
-  const k = await window.glass.getOpenRouterKeyPresent();
-  if ($('apiKey')) {
-    if (k.present) {
-      $('apiKey').placeholder = k.looksValid
-        ? `On file: ${k.prefix}… (${k.length} chars) — paste to replace`
-        : `⚠ On file: ${k.prefix}… (${k.length} chars) — looks invalid; paste a fresh one`;
-    } else {
-      $('apiKey').placeholder = 'sk-or-v1 key from openrouter.ai';
-    }
-  }
-  const ek = await window.glass.getElevenLabsKeyPresent();
-  const ekEl = $('elevenlabsKey');
-  if (ekEl) ekEl.placeholder = ek.present ? 'Key on file — enter to replace' : 'sk_… from elevenlabs.io';
-  if (typeof s.pillOpacity === 'number') applyPillOpacity(s.pillOpacity);
-  setStatus(s);
-  scheduleResizeToPill();
-}
-
 function wireExternalLink(el) {
   if (!el) return;
   el.addEventListener('click', (e) => {
@@ -841,33 +1373,10 @@ function wireExternalLink(el) {
 function wire() {
   $('btnHide').addEventListener('click', () => window.glass.toggleVisibility());
 
-  $('btnSettings').addEventListener('click', () => openSettings());
-  $('btnSettingsDone').addEventListener('click', () => closeSettings());
+  $('btnSettingsDone').onclick = () => ($('tools').hidden ? closeSettings() : guide.done());
 
   wireExternalLink($('linkOpenRouter'));
   wireExternalLink($('linkOpenRouterModels'));
-
-  $('btnCapScreen').addEventListener('click', async () => {
-    setReply('Capturing…');
-    try {
-      const r = await window.glass.capturePrimaryScreen();
-      setReply(r.ok ? `Screen · ${r.meta?.name || 'ok'}` : JSON.stringify(r));
-      await refreshState();
-    } catch (e) {
-      setReply(String(e.message || e));
-    }
-  });
-
-  $('btnCapWindow').addEventListener('click', async () => {
-    setReply('Capturing…');
-    try {
-      const r = await window.glass.captureActiveWindow();
-      setReply(r.ok ? `Window · ${r.meta?.name || '?'}` : JSON.stringify(r));
-      await refreshState();
-    } catch (e) {
-      setReply(String(e.message || e));
-    }
-  });
 
   const searchInput = $('modelSearch');
   if (searchInput) {
@@ -882,7 +1391,7 @@ function wire() {
       const id = row.dataset.id;
       if (!id) return;
       currentModelId = id;
-      await window.glass.setOpenRouterModel(id);
+      $('modelId').value = id;
       rebuildModelList();
       renderModelMeta(id);
     });
@@ -983,13 +1492,20 @@ function wire() {
   if (btnMic) {
     btnMic.addEventListener('click', () => {
       if (micRecorder) stopMicRecording();
-      else void startMicRecording();
+      else if (dictation === 'cloud') {
+        speech.stop();
+        void startMicRecording();
+      } else {
+        stopTts();
+        speech.dictate(dictation === 'v3');
+      }
     });
   }
 
   const btnSpeak = $('btnReplySpeak');
   if (btnSpeak) {
     btnSpeak.addEventListener('click', () => {
+      if (live.active) return;
       if (currentTtsAudio) stopTts();
       else {
         const text = $('replyBody')?.textContent || '';
@@ -1010,47 +1526,20 @@ function wire() {
   document.addEventListener('keydown', (e) => {
     if (!pendingApproval) return;
     const meta = e.metaKey || e.ctrlKey;
-    if (meta && e.key.toLowerCase() === 'y') { e.preventDefault(); resolveApproval('approve'); }
-    if (meta && e.key.toLowerCase() === 'n') { e.preventDefault(); resolveApproval('deny'); }
+    if (meta && e.key.toLowerCase() === 'y') {
+      e.preventDefault();
+      resolveApproval('approve');
+    }
+    if (meta && e.key.toLowerCase() === 'n') {
+      e.preventDefault();
+      resolveApproval('deny');
+    }
   });
 
   window.glass.onToolEvent(handleToolEvent);
   window.glass.onRequestApproval(showApprovalCard);
 
   // ——— Provider + Anthropic + tool policies ———
-
-  const providerSel = $('providerSelect');
-  if (providerSel) {
-    providerSel.addEventListener('change', async () => {
-      activeProvider = providerSel.value;
-      await window.glass.setProvider(activeProvider);
-      syncProviderFieldVisibility();
-    });
-  }
-
-  $('anthropicModel')?.addEventListener('change', async () => {
-    anthropicModel = ($('anthropicModel')?.value || '').trim();
-    await window.glass.setProviderModel({ providerId: 'anthropic', model: anthropicModel });
-  });
-
-  $('openaiModel')?.addEventListener('change', async () => {
-    openaiModel = ($('openaiModel')?.value || '').trim();
-    await window.glass.setProviderModel({ providerId: 'openai', model: openaiModel });
-  });
-
-  $('btnSaveAnthropicKey')?.addEventListener('click', async () => {
-    const k = ($('anthropicKey')?.value || '').trim();
-    const r = await window.glass.setProviderApiKey({ providerId: 'anthropic', key: k });
-    if ($('anthropicKey')) $('anthropicKey').value = '';
-    setReply(r.saved ? 'Anthropic key saved.' : 'No change (enter a key to save).');
-  });
-
-  $('btnSaveOpenaiKey')?.addEventListener('click', async () => {
-    const k = ($('openaiKey')?.value || '').trim();
-    const r = await window.glass.setProviderApiKey({ providerId: 'openai', key: k });
-    if ($('openaiKey')) $('openaiKey').value = '';
-    setReply(r.saved ? 'OpenAI key saved.' : 'No change (enter a key to save).');
-  });
 
   $('toolList')?.addEventListener('change', async (e) => {
     const t = e.target;
@@ -1125,7 +1614,8 @@ function wire() {
         if (!r?.ok) setReply(`Refresh failed: ${r?.error || ''}`);
         else setReply(`Refreshed tools for ${id}.`);
       } else if (action === 'remove') {
-        if (!confirm(`Remove MCP server "${id}"? Any registered tools from this server will be removed too.`)) return;
+        if (!confirm(`Remove MCP server "${id}"? Any registered tools from this server will be removed too.`))
+          return;
         await window.glass.removeMcpServer(id);
         setReply(`Removed ${id}.`);
       } else if (action === 'register') {
@@ -1155,7 +1645,7 @@ function wire() {
         await loadTools();
       } else if (action === 'edit-auth') {
         const value = window.prompt(
-          `Bearer token for "${id}" (leave blank to clear). Stored encrypted at rest.`,
+          `Bearer token for "${id}" (leave blank to clear). Saved in the local profile.`,
           '',
         );
         if (value === null) return; // user cancelled
@@ -1170,8 +1660,12 @@ function wire() {
   });
 
   // Auto-refresh server list on status events so connection states stay live.
-  window.glass.onMcpStatus?.(() => { void loadMcpServers(); });
-  window.glass.onMcpRemoved?.(() => { void loadMcpServers(); });
+  window.glass.onMcpStatus?.(() => {
+    void loadMcpServers();
+  });
+  window.glass.onMcpRemoved?.(() => {
+    void loadMcpServers();
+  });
 
   // ——— Agent Control Plane (PR-D) ———
 
@@ -1217,14 +1711,19 @@ function wire() {
     }
     try {
       await navigator.clipboard.writeText(r.token);
-      setReply('Token copied to clipboard (clear it from the clipboard when you\'re done).');
+      setReply("Token copied to clipboard (clear it from the clipboard when you're done).");
     } catch (e) {
       setReply('Copy failed: ' + (e?.message || e));
     }
   });
 
   $('btnAcpRotate')?.addEventListener('click', async () => {
-    if (!window.confirm('Rotate the Astra MCP server bearer token? Any agents using the current token must be updated with the new one.')) return;
+    if (
+      !window.confirm(
+        'Rotate the Astra MCP server bearer token? Any agents using the current token must be updated with the new one.',
+      )
+    )
+      return;
     setReply('Rotating token…');
     await window.glass.rotateAstraServerToken();
     setReply('Rotated. Reveal + Copy to get the new value.');
@@ -1239,7 +1738,10 @@ function wire() {
 
   // External agents calling astra_show_overlay_message land here.
   window.glass.onOverlayMessage?.((payload) => {
-    if (payload?.text) setReply(payload.text);
+    if (payload?.text) {
+      compactView(false);
+      setReply(payload.text);
+    }
   });
 
   const opacitySlider = $('pillOpacity');
@@ -1252,164 +1754,232 @@ function wire() {
       void window.glass.setPillOpacity(Number(opacitySlider.value) / 100);
     });
   }
-
-  $('btnSaveKey').addEventListener('click', async () => {
-    const key = $('apiKey').value.trim();
-    const r = await window.glass.setOpenRouterKey(key);
-    $('apiKey').value = '';
-    if (!r.saved) {
-      setReply('No change (enter a key to save).');
-    } else {
-      let msg = `Saved ${r.prefix}… (${r.sanitizedLength} chars)`;
-      if (r.stripped > 0) msg += ` — stripped ${r.stripped} non-ASCII char${r.stripped > 1 ? 's' : ''}`;
-      setReply(msg);
-      if (!r.looksValid) {
-        showAnswer(
-          `Saved your key as: ${r.prefix}… (${r.sanitizedLength} chars)\n\n` +
-          `⚠ This doesn't look like a valid OpenRouter key (expected sk-or-v1-... followed by ~60 lowercase-hex chars). Common cause: macOS auto-substituted three dots into an ellipsis when you pasted a previewed/truncated key.\n\n` +
-          `Fix: open https://openrouter.ai/settings/keys, copy the FULL key (it'll be ~73 chars), and paste using ⌥⌘V (paste-without-formatting) to bypass smart-quote substitution.`
-        );
-      }
-    }
-    await refreshState();
-  });
-
-  $('btnClearKey')?.addEventListener('click', async () => {
-    if (!window.confirm('Clear the saved OpenRouter key?')) return;
-    await window.glass.clearProviderKey('openrouter');
-    setReply('OpenRouter key cleared.');
-    await refreshState();
-  });
-
-  $('btnAsk').addEventListener('click', async () => {
-    const prompt = $('prompt').value.trim();
-    if (!prompt) {
-      setReply('Enter a prompt.');
-      return;
-    }
-    clearAnswer();
-    // Ask "just works": if no capture in the buffer, grab the active window now.
-    // The agent loop can also call capture tools mid-run, but pre-capturing keeps
-    // simple one-shot questions fast.
-    const state = await window.glass.getState();
-    if (!state.hasSessionImage) {
-      setReply('Capturing window…');
-      try {
-        const r = await window.glass.captureActiveWindow();
-        if (r?.meta?.name) setReply(`Window · ${r.meta.name}`);
-      } catch (e) {
-        setReply(String(e.message || e));
-        return;
-      }
-      await refreshState();
-    }
-    setReply('Thinking…');
-    const payload = { prompt, providerId: activeProvider, includeScreen: true };
-    if (activeProvider === 'anthropic') {
-      const m = ($('anthropicModel')?.value || anthropicModel || '').trim();
-      if (!m) {
-        setReply('Set an Anthropic model id in settings first.');
-        return;
-      }
-      payload.model = m;
-      anthropicModel = m;
-    } else if (activeProvider === 'openai') {
-      const m = ($('openaiModel')?.value || openaiModel || '').trim();
-      if (!m) {
-        setReply('Set an OpenAI model id in settings first.');
-        return;
-      }
-      payload.model = m;
-      openaiModel = m;
-    }
-    const r = await window.glass.runAgent(payload);
-    if (r.ok) {
-      setReply('');
-      showAnswer(r.text);
-      // The agent may have run tools; refresh the audit log for the settings panel.
-      void loadAuditLog();
-    } else {
-      const errText = String(r.error || 'Unknown error');
-      // Short summary in the chip, full text in the panel so users can read it all.
-      const short = errText.length > 60 ? `${errText.slice(0, 57)}…` : errText;
-      setReply(short);
-      let detail = errText;
-      if (/\b429\b/.test(errText)) {
-        detail += '\n\nTip: this is a rate limit on the upstream provider. Either wait ~60 seconds, switch to a paid model (anthropic/claude-3-5-sonnet, openai/gpt-4o-mini, etc.) in ⚙ Settings, or pick a different free model.';
-      } else if (/\b401\b/.test(errText)) {
-        detail += '\n\nTip: your API key was rejected. Re-paste it in ⚙ Settings.';
-      } else if (/\b404\b/.test(errText)) {
-        detail += '\n\nTip: the model id may be wrong. Click ↻ Refresh in the Model picker and pick a fresh one.';
-      }
-      showAnswer(detail);
-    }
-  });
-
-  $('btnPanic').addEventListener('click', async () => {
-    await window.glass.panic();
-    setReply('Panic · buffer cleared');
-    clearAnswer();
-    await refreshState();
-  });
-
-  const replyCloseBtn = $('btnReplyClose');
-  if (replyCloseBtn) replyCloseBtn.addEventListener('click', () => clearAnswer());
-
-  const replyCopyBtn = $('btnReplyCopy');
-  if (replyCopyBtn) {
-    replyCopyBtn.addEventListener('click', async () => {
-      const text = $('replyBody')?.textContent || '';
-      if (!text) return;
-      try {
-        await navigator.clipboard.writeText(text);
-        const original = replyCopyBtn.textContent;
-        replyCopyBtn.textContent = 'Copied';
-        setTimeout(() => { replyCopyBtn.textContent = original; }, 1100);
-      } catch {
-        setReply('Copy failed');
-      }
-    });
-  }
-
-  const promptEl = $('prompt');
-  if (promptEl) {
-    promptEl.addEventListener('input', () => syncPromptSize());
-    promptEl.addEventListener('focus', () => syncPromptSize());
-    promptEl.addEventListener('blur', () => {
-      requestAnimationFrame(() => syncPromptSize());
-    });
-    // Cmd/Ctrl+Enter from the prompt triggers Ask (in addition to the button).
-    promptEl.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-        e.preventDefault();
-        $('btnAsk').click();
-      }
-    });
-  }
-
-  const shellEl = document.querySelector('.pill-shell');
-  if (shellEl && typeof ResizeObserver !== 'undefined') {
-    new ResizeObserver(() => scheduleResizeToPill()).observe(shellEl);
-  }
-  window.addEventListener('resize', () => scheduleResizeToPill());
-
-  window.glass.onState((state) => setStatus(state));
-  window.glass.onHotkeyAsk(() => {
-    $('btnAsk').click();
-  });
-  window.glass.onPanicEvent(() => {
-    setReply('Panic · buffer cleared');
-    clearAnswer();
-    refreshState();
-  });
-  window.glass.onForcePill(() => {
-    forcePillUi();
-  });
 }
 
+let voicePhase = 'off',
+  voiceEnabled = false,
+  voiceResult = false,
+  dictation = 'unified';
+const compact = () => document.body.classList.contains('compact');
+function compactView(on) {
+  if (on && pendingApproval) return;
+  if (on) closeMenus();
+  const opening = !on && compact();
+  document.body.classList.toggle('compact', on);
+  if (!on) renderHistory();
+  if (!on) requestAnimationFrame(syncPromptSize);
+  updateMenu(opening ? measurePillContentSize() : null);
+  scheduleResizeToPill();
+}
+function updateMenu(openSize = null) {
+  const labels = {
+    standby: $('wakePhrase').value === 'short' ? 'Astra' : 'Hey Astra',
+    conversation: 'Listening',
+    once: 'Listening',
+    dictate: 'Dictating',
+    loading: 'Loading…',
+  };
+  const hearing = ['once', 'conversation', 'dictate'].includes(voicePhase);
+  const running = document.body.classList.contains('busy');
+  const awake = voicePhase !== 'off';
+  const bypass = expiry > Date.now();
+  const sharing = feed.active || (live.active && $('liveLabel').textContent.includes('screen'));
+  const spec = catalog[activeProvider];
+  const needsSetup = spec && !spec.local && !spec.cli && !spec.hasKey;
+  $('menuState').textContent = running
+    ? 'Working'
+    : hearing
+      ? 'Listening'
+      : bypass
+        ? 'Bypass'
+        : needsSetup
+          ? 'Set up'
+          : 'Ready';
+  $('menuState').classList.toggle('needsSetup', !!needsSetup);
+  $('contextText').textContent = live.active
+    ? $('liveLabel').textContent
+    : sharing
+      ? feed.ready
+        ? feed.viewOnly
+          ? 'Selected view on request'
+          : preferences.scope === 'all'
+            ? 'All displays shared on request'
+            : 'Screen shared on request'
+        : 'Starting screen share…'
+      : 'Screen sharing off';
+  api.activity({
+    docked: compact(),
+    openSize,
+    settings: !$('settingsPanel').classList.contains('is-hidden'),
+    working: running,
+    sharing,
+    screenReady: feed.ready && !feed.viewOnly,
+    wakeReady: voiceEnabled && voicePhase === 'standby',
+    mic: !!(awake || live.active || micRecorder),
+    listening: hearing,
+    bypass,
+    live: !!live.active,
+    approval: !!pendingApproval,
+    modal: authorizing || $('disclosure').open,
+  });
+  $('menuDisplay').disabled = !!(running || pendingApproval || live.active);
+  $('providerChip').disabled = !!(running || pendingApproval || live.active || micRecorder);
+  for (const b of document.querySelectorAll('#quickModes button')) b.disabled = !!(running || pendingApproval);
+  $('wakeButton').setAttribute('aria-pressed', String(voiceEnabled));
+  $('wakeButton').title = voiceEnabled ? 'Turn off hands-free listening' : 'Enable local hands-free listening';
+  $('wakeButton').querySelector('span').textContent = labels.standby;
+  $('wakeButton').disabled = !!(live.active || micRecorder);
+  $('screen').disabled = live.active || (!feed.active && running);
+  $('wakeEnabled').checked = voiceEnabled;
+  $('speechBar').hidden = !awake;
+  $('speechLabel').textContent =
+    voicePhase === 'standby'
+      ? 'On-device standby · Say “' + labels.standby + '”'
+      : voicePhase === 'conversation'
+        ? 'Listening · Follow-ups for 20 seconds'
+        : 'Parakeet · ' + (labels[voicePhase] || voicePhase);
+  $('btnMic').classList.toggle('is-recording', voicePhase === 'dictate' || !!micRecorder);
+  $('btnMic').querySelector('span').textContent =
+    voicePhase === 'dictate' || micRecorder ? 'Finish' : 'Dictate';
+  scheduleResizeToPill();
+}
+const speech = createSpeech({
+  changed(phase, enabled) {
+    voicePhase = phase;
+    voiceEnabled = enabled;
+    updateMenu();
+  },
+  async command(text) {
+    if (
+      authorizing ||
+      $('disclosure').open ||
+      pendingApproval ||
+      live.active ||
+      !$('settingsPanel').classList.contains('is-hidden')
+    ) {
+      speech.standby();
+      return;
+    }
+    stopTts();
+    await send(text);
+    speech.extend();
+    updateMenu();
+  },
+  dictation(text) {
+    compactView(false);
+    $('prompt').value = [$('prompt').value.trim(), text].filter(Boolean).join(' ');
+    $('prompt').focus();
+    syncPromptSize();
+    setReply('Transcribed on this Mac');
+  },
+  fail(reason) {
+    compactView(false);
+    setReply(reason);
+  },
+  idle() {
+    if (
+      voiceResult &&
+      !job &&
+      !pendingApproval &&
+      !$('prompt').value &&
+      $('settingsPanel').classList.contains('is-hidden')
+    )
+      compactView(true);
+  },
+});
+let talkNow;
+function setupVoice() {
+  setChoices(
+    $('wakePhrase'),
+    [
+      choice('hey', 'Hey Astra', 'Two words', 'audio-lines'),
+      choice('short', 'Astra or Hey Astra', 'Either phrase', 'audio-lines'),
+    ],
+    'hey',
+  );
+  const save = () => api.speechOptions({ shortName: $('wakePhrase').value === 'short', dictation });
+  const ready = api.speechOptions().then((options) => {
+    speechModels = options;
+    $('wakePhrase').value = options.shortName ? 'short' : 'hey';
+    speech.phrase(options.shortName);
+    dictation = options.dictation;
+    $('dictationEngine').value = dictation;
+    $('btnMic').title = dictation === 'cloud' ? 'Dictate with ElevenLabs' : 'Dictate locally with Parakeet';
+    updateMenu();
+  });
+  $('wakePhrase').onchange = () => {
+    speech.phrase($('wakePhrase').value === 'short');
+    save();
+    updateMenu();
+  };
+  $('dictationEngine').onchange = () => {
+    dictation = $('dictationEngine').value;
+    $('btnMic').title = dictation === 'cloud' ? 'Dictate with ElevenLabs' : 'Dictate locally with Parakeet';
+    save();
+  };
+  $('wakeEnabled').onchange = (e) => speech.enable(e.target.checked);
+  $('wakeButton').onclick = () => speech.enable(!speech.enabled);
+  $('micOff').onclick = () => speech.stop();
+  $('collapse').onclick = () => {
+    closeSettings();
+    compactView(true);
+  };
+  talkNow = () => {
+    if (live.active || micRecorder || pendingApproval) return;
+    stopTts();
+    closeSettings();
+    speech.talk();
+  };
+  api.onTalk(talkNow);
+  new MutationObserver(() => updateMenu()).observe(document.body, {
+    attributes: true,
+    attributeFilter: ['class'],
+  });
+  return ready;
+}
+
+const guide = createAccessGuide({
+  pickerMode: () => preferences.scope === 'picker',
+  $,
+  api,
+  fail: setReply,
+  open: () => {
+    if (preferences.setupStep === 'complete') openSettings('tools');
+  },
+  finish: () => (wizard() ? goStep('voice') : closeSettings()),
+  running(key) {
+    if (key === 'screen' && feed.active)
+      return !feed.ready ? 'Starting…' : feed.viewOnly ? 'View only' : 'Sharing';
+    if (key === 'microphone' && speech.enabled)
+      return voicePhase === 'standby' ? 'Listening' : voicePhase === 'loading' ? 'Starting…' : voicePhase;
+  },
+  start(key, test = false) {
+    if (job || pendingApproval || live.active || micRecorder) return;
+    if (key === 'screen') {
+      if (preferences.scope === 'picker') return;
+      if (
+        preferences.scope === 'all'
+          ? !preferences.allReady
+          : !preferences.displays?.some((d) => d.id === preferences.displayId)
+      )
+        return setReply('Display disconnected. Choose a display to resume sharing.');
+      if (feed.viewOnly) feed.stop();
+      if (!feed.active) void feed.start(activeProvider, true, test);
+    } else if (!speech.active) speech.enable(true);
+  },
+});
 wire();
+connect();
 applyScreenAwareReplyCap();
-window.addEventListener('resize', applyScreenAwareReplyCap);
-refreshState();
-setReply('');
+Promise.all([setupVoice(), refreshState(), api.preferences()])
+  .then(async ([, , prefs]) => {
+    preferences = prefs;
+    wireSettings();
+    const ready = await guide.boot();
+    if (prefs.setupStep === 'tools' && ready) goStep('voice');
+    else if (prefs.setupStep !== 'complete') openSettings(prefs.setupStep, true);
+    updateMenu();
+  })
+  .catch((e) => setReply(e.message));
 syncPromptSize();
+$('prompt').focus();

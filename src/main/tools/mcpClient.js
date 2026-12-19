@@ -242,7 +242,7 @@ function createMcpClient(deps = {}) {
       }
 
       entry.client = new Client(
-        { name: 'astra-dock', version: '0.1.0' },
+        { name: 'astraone', version: require('../../../package.json').version },
         { capabilities: {} },
       );
 

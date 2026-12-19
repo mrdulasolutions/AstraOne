@@ -1,0 +1,451 @@
+/* The picker stays in Chromium's top layer, outside scrolling panels. */
+select,
+select::picker(select) {
+  appearance: base-select;
+}
+select,
+#settingsDisplay,
+#displayRow select,
+select.tool-policy,
+#providerChip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 9px;
+  padding: 7px 10px;
+  min-height: 36px;
+  border-radius: 9px;
+  border: 1px solid #d7dae4;
+  background: linear-gradient(#fff, #fafbfe);
+  box-shadow: 0 1px 2px #23274b0b;
+  cursor: pointer;
+  color: #222535;
+  font: 500 13px/1.3 system-ui;
+  transition:
+    border-color 0.14s,
+    box-shadow 0.14s;
+}
+select > button,
+selectedcontent {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  min-height: 0;
+  gap: 9px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+select::picker-icon {
+  content: '';
+  width: 14px;
+  height: 16px;
+  flex: none;
+  background-color: #596078;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 18' fill='none' stroke='black' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4-4 4 4 M4 12l4 4 4-4'/%3E%3C/svg%3E")
+    center/contain no-repeat;
+}
+select:focus {
+  outline: none;
+}
+#displayRow select,
+#settingsDisplay,
+#providerChip,
+select.tool-policy {
+  font-size: 12px;
+  min-height: 30px;
+  padding: 5px 8px;
+  gap: 7px;
+}
+#providerChip {
+  anchor-name: --provider-button;
+  max-width: 172px;
+}
+#providerChip svg {
+  color: #606780;
+  transition: transform 0.16s;
+}
+
+body:has(#agentMenu:popover-open) #providerChip svg {
+  transform: rotate(180deg);
+}
+#displayRow select,
+#settingsDisplay {
+  width: fit-content;
+  max-width: 80%;
+}
+select.tool-policy {
+  width: 128px;
+}
+select:hover:not(:disabled),
+#displayRow select:hover:not(:disabled),
+#settingsDisplay:hover:not(:disabled),
+#providerChip:hover:not(:disabled) {
+  border-color: #abaec8;
+  box-shadow: 0 1px 3px #23274b18;
+}
+select:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+select:is(:open, :focus-visible),
+#displayRow select:is(:open, :focus-visible),
+#settingsDisplay:is(:open, :focus-visible),
+body:has(#agentMenu:popover-open) #providerChip {
+  outline: none;
+  border-color: #7876e9;
+  box-shadow: 0 0 0 3px #5551da1c;
+}
+select::picker(select),
+.choicePopup {
+  color: var(--ink);
+  background: #fdfdff;
+  border: 1px solid #d5d7e1;
+  border-radius: 13px;
+  box-shadow:
+    0 10px 32px -6px #17173033,
+    0 2px 7px #1717300f,
+    inset 0 1px 0 white;
+  padding: 5px;
+  max-height: min(350px, 58vh);
+  overflow-y: auto;
+  scrollbar-color: #cdd0db transparent;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  font: 500 13px/1.4 system-ui;
+}
+select::picker(select) {
+  margin-block: 5px;
+  min-width: max(anchor-size(width), 168px);
+  max-width: calc(100vw - 44px);
+  position-try-fallbacks:
+    flip-block,
+    flip-inline,
+    flip-block flip-inline;
+}
+#providerSelect::picker(select) {
+  min-width: max(anchor-size(width), 242px);
+}
+#settingsDisplay::picker(select),
+#menuDisplay::picker(select) {
+  min-width: min(335px, 88vw);
+}
+select option,
+.choicePopup button,
+#suggestions [role='option'] {
+  width: 100%;
+  padding: 7px 10px;
+  min-height: 33px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  font: inherit;
+  text-align: left;
+  border: none;
+  background: none;
+  border-radius: 8px;
+  cursor: pointer;
+  color: var(--ink);
+}
+select option::checkmark {
+  display: none;
+}
+select option:after,
+#quickProviders button:after,
+#suggestions [role='option']:after {
+  content: '';
+  width: 14px;
+  flex: none;
+  margin-left: auto;
+}
+select option:checked:after,
+#quickProviders [aria-checked='true']:after,
+#suggestions [aria-selected='true']:after {
+  content: '✓';
+  color: var(--mint);
+  font: 650 14px system-ui;
+}
+select option:checked,
+#quickProviders button[aria-checked='true'],
+#suggestions [aria-selected='true'] {
+  background: #eeeffe;
+  color: #3d3bb7;
+}
+select option:hover,
+select option:focus-visible,
+.choicePopup button:hover:not(:disabled),
+.choicePopup button:focus-visible,
+#suggestions [role='option']:hover,
+#suggestions .highlighted[role='option'] {
+  background: #e6e7fc;
+  color: #2e2e90;
+  outline: none;
+}
+select option:focus-visible,
+.choicePopup button:focus-visible,
+#suggestions .highlighted[role='option'] {
+  box-shadow: inset 0 0 0 1px #a8a9ed;
+}
+select img,
+#agentMenu img,
+#quickLogo {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  flex: none;
+}
+#quickLogo {
+  width: 15px;
+  height: 15px;
+}
+img[data-logo='openrouter'] {
+  background: #222736;
+  padding: 2px;
+  border-radius: 5px;
+}
+select svg {
+  color: #555c74;
+}
+.choiceName,
+.choiceInfo {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.choiceName {
+  flex: 1;
+  min-width: 0;
+}
+.choiceInfo {
+  font-size: 11.5px;
+  font-weight: 430;
+  color: #626980;
+  flex: none;
+}
+selectedcontent .choiceInfo {
+  display: none;
+}
+#agentMenu {
+  position: fixed;
+  position-anchor: --provider-button;
+  inset: auto;
+  top: calc(anchor(top) - 5px);
+  left: calc(anchor(left) - 5px);
+  width: min(300px, 85vw);
+  max-height: calc(100vh - 97px);
+  margin: 0;
+  overflow: hidden;
+}
+#agentMenu:popover-open {
+  display: flex;
+  flex-direction: column;
+}
+#quickProviders {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #cdd0db transparent;
+}
+#quickProviders .choiceInfo {
+  max-width: 120px;
+}
+#quickProviders [aria-checked='true'] .choiceInfo {
+  color: #5150a1;
+}
+#agentMenu #manageModels {
+  margin-top: 5px;
+  box-shadow: 0 -1px #e4e6ef;
+  border-radius: 0 0 8px 8px;
+  flex: none;
+  font-size: 12px;
+  min-height: 32px;
+}
+#manageModels svg {
+  color: var(--mint);
+}
+.combo {
+  position: relative;
+  anchor-name: --model-field;
+}
+.combo #modelId {
+  height: 36px;
+}
+.combo:has(button:not([hidden])) #modelId {
+  padding-right: 36px;
+}
+#showModels {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  min-height: 28px;
+  width: 28px;
+  padding: 0;
+  border: none;
+  color: var(--muted);
+}
+#suggestions {
+  position: fixed;
+  position-anchor: --model-field;
+  inset: auto;
+  top: calc(anchor(bottom) + 5px);
+  right: anchor(right);
+  margin: 0;
+  width: max(anchor-size(width), 285px);
+  max-height: 200px;
+  position-try-fallbacks: flip-block;
+}
+#suggestions [role='option'] {
+  overflow-wrap: anywhere;
+  font-size: 12.5px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .choicePopup:popover-open,
+  select:open::picker(select) {
+    animation: revealChoice 0.12s ease-out;
+  }
+}
+@keyframes revealChoice {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+}
+
+body:not(.compact) .pill-shell:not(:has(#settingsPanel:not(.is-hidden))) {
+  width: min(408px, 100%);
+  background: linear-gradient(152deg, #f2f2ff 0, transparent 122px), rgba(255, 255, 255, var(--surface-alpha));
+}
+header {
+  height: auto;
+  min-height: 46px;
+  margin-bottom: 12px;
+}
+.sessionInfo {
+  min-width: 0;
+}
+#menuState {
+  font-size: 11px;
+  letter-spacing: 0;
+  font-weight: 490;
+  gap: 4px;
+  margin-left: 3px;
+}
+#menuState.needsSetup:before {
+  background: #d89532;
+}
+#contextText {
+  display: block;
+  color: var(--muted);
+  font-size: 11.5px;
+  margin: 3px 0 0 1px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+#btnPanic {
+  font-size: 11.5px;
+  font-weight: 540;
+  padding: 4px 8px;
+  gap: 5px;
+}
+#btnPanic svg {
+  display: block;
+}
+.contextLine {
+  justify-content: start;
+  margin-bottom: 12px;
+  gap: 8px;
+}
+#displayRow {
+  margin: 0;
+  padding: 0;
+  min-height: 0;
+  flex: 1;
+  min-width: 0;
+}
+#displayRow #menuDisplay {
+  width: 100%;
+  max-width: none;
+}
+#displayRow #menuDisplay,
+#providerChip {
+  min-height: 32px;
+  gap: 7px;
+}
+#providerChip {
+  flex: 0 0 37%;
+  max-width: 37%;
+  min-width: 0;
+}
+#providerChip:has(+ [hidden]) {
+  flex-basis: 55%;
+  max-width: 55%;
+}
+#providerName {
+  flex: 1;
+  max-width: none;
+  text-align: left;
+}
+#providerChip svg {
+  width: 14px;
+  height: 14px;
+}
+
+#quickProviders button {
+  min-height: 26px;
+  padding: 4px 9px;
+  font-size: 12.5px;
+}
+#quickProviders img {
+  width: 16px;
+  height: 16px;
+}
+#quickProviders::-webkit-scrollbar-thumb {
+  background: #c6c9da;
+}
+#quickModes button {
+  gap: 5px;
+  font-size: 12px;
+  padding: 5px;
+  min-height: 28px;
+}
+#quickModes svg {
+  width: 14px;
+  height: 14px;
+}
+#quickHelp {
+  margin: 7px 2px 12px;
+  color: var(--muted);
+}
+.talkTip {
+  margin: 9px 1px 15px;
+}
+#composer {
+  padding: 6px 8px;
+  box-shadow: 0 2px 4px #24235108;
+}
+#prompt:focus {
+  outline: none;
+}
+#composer:focus-within {
+  border-color: #8581f2;
+  box-shadow: 0 0 0 3px #5751d910;
+}
+#menuFooter {
+  background: #f9fafe99;
+  padding-block: 5px;
+}
+#settingsPanel .tool-policy {
+  flex: none;
+}
+#settingsPanel .tool-id {
+  min-width: 0;
+}
+#settingsPanel .pair input {
+  height: 36px;
+}

@@ -1,10 +1,10 @@
 {
-  "name": "astra-dock",
-  "productName": "Astra Dock",
-  "version": "0.1.0",
+  "name": "astraone",
+  "productName": "AstraOne",
+  "version": "0.5.1",
   "private": true,
-  "description": "Astra Dock — translucent macOS HUD with screen-aware AI assist. A product of Astra One by MR Dula Solutions.",
-  "homepage": "https://github.com/mrdulasolutions/AstraOne",
+  "description": "A macOS menu bar assistant for voice, live screen guidance and supervised desktop actions.",
+  "homepage": "https://mrdula.solutions",
   "repository": {
     "type": "git",
     "url": "https://github.com/mrdulasolutions/AstraOne.git"
@@ -13,10 +13,10 @@
     "url": "https://github.com/mrdulasolutions/AstraOne/issues"
   },
   "author": {
-    "name": "MR Dula Solutions",
-    "url": "https://github.com/mrdulasolutions"
+    "name": "Carolina Super Intelligence, a DBA of MR Dula Enterprise, LLC",
+    "url": "https://mrdula.solutions"
   },
-  "license": "SEE LICENSE IN LICENSE",
+  "license": "Apache-2.0",
   "main": "src/main/index.js",
   "scripts": {
     "start": "electron .",
@@ -29,25 +29,39 @@
     "dist:signed": "./scripts/build-signed.sh",
     "dist:arm64": "electron-builder --mac --arm64",
     "dist:x64": "electron-builder --mac --x64",
-    "dist:universal": "electron-builder --mac --universal"
+    "dist:universal": "electron-builder --mac --universal",
+    "test:desktop": "electron scripts/smoke.cjs",
+    "test:voice": "electron scripts/voice-smoke.cjs",
+    "prestart": "node build/access.cjs",
+    "predev": "node build/access.cjs",
+    "install:local": "bash scripts/install-local.sh",
+    "test:startup": "electron scripts/startup-smoke.cjs",
+    "icons": "electron build/icons.cjs",
+    "test:pointer": "electron scripts/pointer-smoke.cjs",
+    "check:repo": "node scripts/check-repo.mjs",
+    "check": "npm run check:repo && npm run check:licenses && npm test"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.12.0"
   },
   "devDependencies": {
     "@electron/notarize": "^2.5.0",
-    "electron": "^34.0.0",
+    "@electron/osx-sign": "^1.3.3",
+    "electron": "^45.8.2",
     "electron-builder": "^26.8.1",
-    "license-checker": "^25.0.1"
+    "lucide-static": "^1.94.0"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.96.0",
-    "@modelcontextprotocol/sdk": "^1.29.0"
+    "@modelcontextprotocol/sdk": "^1.29.0",
+    "@nut-tree-fork/libnut": "^4.2.6",
+    "sherpa-onnx-node": "2.0.4",
+    "ws": "^8.23.4"
   },
   "build": {
     "appId": "com.mrdulasolutions.astra-dock",
-    "productName": "Astra Dock",
-    "copyright": "Copyright © 2026 MR Dula Solutions, a DBA of MR Dula Enterprise, LLC. All Rights Reserved.",
+    "productName": "AstraOne",
+    "copyright": "Copyright © 2027 Carolina Super Intelligence, a DBA of MR Dula Enterprise, LLC.",
     "directories": {
       "buildResources": "build",
       "output": "dist"
@@ -57,6 +71,7 @@
       "node_modules/**/*",
       "package.json",
       "LICENSE",
+      "NOTICE",
       "NOTICE.md",
       "!**/*.{md,markdown,txt}",
       "!**/{test,tests,__tests__,spec,specs,examples,example,docs}/**",
@@ -68,6 +83,10 @@
       {
         "from": "LICENSE",
         "to": "LICENSE.txt"
+      },
+      {
+        "from": "NOTICE",
+        "to": "NOTICE"
       },
       {
         "from": "NOTICE.md",
@@ -99,11 +118,17 @@
         }
       ],
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "Astra Dock uses your microphone for voice prompts (Speech-to-text via ElevenLabs Scribe).",
-        "NSScreenCaptureUsageDescription": "Astra Dock captures your screen or active window so it can answer questions about what you're looking at. Captures stay in RAM and can be wiped instantly with Panic.",
-        "NSAppleEventsUsageDescription": "Astra Dock requests Apple Events access only when an MCP integration explicitly needs it. Disabled by default."
+        "NSAppleEventsUsageDescription": "AstraOne asks your selected browser to create a tab and confirm that it opened when you request this action.",
+        "NSMicrophoneUsageDescription": "AstraOne processes wake phrases and speech on this Mac. Optional Gemini Live and ElevenLabs modes send audio to those services.",
+        "NSScreenCaptureUsageDescription": "AstraOne streams the display or window you choose while sharing is on. Your selected model receives live frames during requests and actions."
       },
-      "notarize": false
+      "notarize": false,
+      "files": [
+        "src/**/*",
+        "!dist/**/*",
+        "!node_modules/@nut-tree-fork/libnut-linux/**/*",
+        "!node_modules/@nut-tree-fork/libnut-win32/**/*"
+      ]
     },
     "dmg": {
       "title": "${productName} ${version}",
@@ -125,8 +150,23 @@
           "path": "/Applications"
         }
       ],
-      "background": null
+      "background": null,
+      "artifactName": "AstraOne-${version}-${arch}.${ext}"
     },
-    "afterSign": "build/notarize.cjs"
+    "afterSign": "build/notarize.cjs",
+    "asarUnpack": [
+      "node_modules/@nut-tree-fork/**/*.node",
+      "node_modules/sherpa-onnx-darwin-*/**/*",
+      "node_modules/sherpa-onnx-linux-*/**/*",
+      "node_modules/sherpa-onnx-win-*/**/*",
+      "src/main/access.node"
+    ],
+    "beforePack": "build/access.cjs"
+  },
+  "overrides": {
+    "tar@^7": "8.1.10",
+    "semver@~7.7.3": "7.8.6",
+    "minimatch@^9": "11.0.18",
+    "minimatch@^10": "11.0.18"
   }
 }

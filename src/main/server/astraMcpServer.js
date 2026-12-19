@@ -3,7 +3,7 @@
 /**
  * Astra MCP Server.
  *
- * Exposes Astra Dock's overlay capabilities to outside agents (Claude Code,
+ * Exposes AstraOne's overlay capabilities to outside agents (Claude Code,
  * Codex, Cursor, NAS-hosted bots) via the MCP protocol over Streamable HTTP.
  *
  * Defaults to OFF; the user must explicitly enable in ⚙ → Agent Control Plane.
@@ -38,24 +38,14 @@ const ALLOWED_ORIGINS = new Set([
 ]);
 
 const TOOL_DEFINITIONS = [
+  ...require('../tools/builtins/desktop').definitions.map(t => ({
+    name: t.id.replace('.', '_'), description: t.description, effect: t.effect, inputSchema: t.jsonSchema,
+    optIn: true,
+  })),
   {
-    name: 'astra_capture_primary_screen',
+    name: 'astra_ask_about_screen', optIn: true,
     description:
-      "Capture a JPEG thumbnail of the user's primary display via Astra Dock. Returns base64 image data + metadata.",
-    effect: 'read',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-  },
-  {
-    name: 'astra_capture_active_window',
-    description:
-      "Capture a JPEG thumbnail of the user's foreground window (largest non-Astra) via Astra Dock.",
-    effect: 'read',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-  },
-  {
-    name: 'astra_ask_about_screen',
-    description:
-      "Ask Astra's chosen LLM a question about what's currently in Astra's session image buffer. Single-shot, no nested tool calls. Returns the assistant's text answer.",
+      "Ask Astra's chosen LLM a question about the live display with user approval. Single-shot, no nested tool calls. Returns the assistant's text answer.",
     effect: 'read',
     inputSchema: {
       type: 'object',
@@ -74,7 +64,7 @@ const TOOL_DEFINITIONS = [
   {
     name: 'astra_show_overlay_message',
     description:
-      "Surface a short status string in Astra Dock's status chip. Useful for letting the human know an agent is doing work in the background.",
+      "Surface a short status string in AstraOne's menu panel. Useful for letting the human know an agent is doing work in the background.",
     effect: 'write',
     inputSchema: {
       type: 'object',
@@ -86,7 +76,7 @@ const TOOL_DEFINITIONS = [
   {
     name: 'astra_request_user_approval',
     description:
-      "Ask the human at Astra Dock to approve a pending action. Surfaces an approval card in the overlay with the provided preview text. Returns { approved: boolean }. Use this before doing anything destructive on the user's behalf.",
+      "Ask the human at AstraOne to approve a pending action. Surfaces an approval card in the overlay with the provided preview text. Returns { approved: boolean }. Use this before doing anything destructive on the user's behalf.",
     effect: 'write',
     inputSchema: {
       type: 'object',
@@ -102,7 +92,7 @@ const TOOL_DEFINITIONS = [
   {
     name: 'astra_panic_clear_buffer',
     description:
-      "Wipe Astra's session capture buffer immediately. Equivalent to the user clicking the Panic button.",
+      "Stop live sharing and clear Astra's session. Equivalent to the user clicking the Panic button.",
     effect: 'write',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
@@ -144,7 +134,7 @@ function createAstraMcpServer(deps = {}) {
     /** () => string | '' — current valid bearer token. Re-read on every request so rotation lands. */
     getToken,
     /** (toolName) => boolean — per-tool enable flag, sourced from prefs. */
-    isToolEnabled = () => true,
+    isToolEnabled = name => TOOL_DEFINITIONS.some(t => t.name === name && !t.optIn),
     /** Tool handler bag — each is async and returns the MCP tool-result content array. */
     handlers = {},
     /** Optional logger for stderr. */
@@ -173,7 +163,7 @@ function createAstraMcpServer(deps = {}) {
     const { Server, StreamableHTTPServerTransport, types } = sdk;
 
     server = new Server(
-      { name: 'astra-dock', version: '0.1.0' },
+      { name: 'astraone', version: require('../../../package.json').version },
       { capabilities: { tools: {} } },
     );
 
@@ -230,7 +220,7 @@ function createAstraMcpServer(deps = {}) {
         }
         const supplied = parseBearer(req.headers.authorization);
         if (!supplied || !timingSafeEqualStr(supplied, expected)) {
-          res.setHeader('WWW-Authenticate', 'Bearer realm="astra-dock"');
+          res.setHeader('WWW-Authenticate', 'Bearer realm="astraone"');
           deny(res, 401, 'unauthorized');
           return;
         }

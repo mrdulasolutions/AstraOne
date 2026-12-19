@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Build signed + notarized + stapled DMGs for Astra Dock.
+# Build signed + notarized + stapled DMGs for AstraOne.
 #
 # Works around macOS codesign's name-ambiguity bug when more than one cert with
 # the same Common Name exists across Keychains (e.g. orphan copy in
@@ -31,12 +31,7 @@
 #   ASTRA_ARCHES                   — space-separated list, default "arm64 x64"
 #   ASTRA_SKIP_ZIPS                — "1" to skip zip update bundles
 #
-# Usage:
-#   export APPLE_ID=you@example.com
-#   export APPLE_APP_SPECIFIC_PASSWORD=abcd-efgh-ijkl-mnop
-#   export APPLE_TEAM_ID=ABCDE12345
-#   export ASTRA_SIGN_IDENTITY=703B3A4BDAB5A2A71095FF91483B2C0AB9F2DDEC
-#   ./scripts/build-signed.sh
+# See BUILDING.md for the signing environment. Never commit credentials.
 
 set -euo pipefail
 
@@ -79,17 +74,7 @@ app_out_dir_for() {
 sign_app() {
   local app="$1"
   echo "  → @electron/osx-sign $app (identity=$ASTRA_SIGN_IDENTITY)"
-  npx --package=@electron/osx-sign -- electron-osx-sign "$app" \
-    --identity="$ASTRA_SIGN_IDENTITY" \
-    --hardened-runtime \
-    --entitlements="$ENTITLEMENTS" \
-    --entitlements-inherit="$ENTITLEMENTS" \
-    --gatekeeper-assess=false \
-    --strict \
-    --no-pre-auto-entitlements \
-    --type=distribution \
-    --options=runtime,library
-  codesign --verify --deep --strict "$app"
+  node scripts/sign-app.cjs "$app" "$ASTRA_SIGN_IDENTITY"
 }
 
 notarize_and_staple() {
@@ -120,9 +105,9 @@ rm -rf dist/
 for arch in $ARCHES; do
   echo ""
   echo "==[ $arch — unsigned pack ]=="
-  CSC_IDENTITY_AUTO_DISCOVERY=false \
-    npx electron-builder --dir --mac --"$arch" --config.mac.identity=null
-  app="$(app_out_dir_for "$arch")/Astra Dock.app"
+  APPLE_ID= APPLE_APP_SPECIFIC_PASSWORD= APPLE_TEAM_ID= CSC_IDENTITY_AUTO_DISCOVERY=false \
+    npx electron-builder --publish never --dir --mac --"$arch" --config.mac.identity=null
+  app="$(app_out_dir_for "$arch")/AstraOne.app"
   [ -d "$app" ] || { echo "✗ Expected $app to exist" >&2; exit 1; }
 done
 
@@ -131,7 +116,7 @@ done
 for arch in $ARCHES; do
   echo ""
   echo "==[ $arch — sign + notarize + staple .app ]=="
-  app="$(app_out_dir_for "$arch")/Astra Dock.app"
+  app="$(app_out_dir_for "$arch")/AstraOne.app"
   sign_app "$app"
   notarize_and_staple "$app"
 done
@@ -141,14 +126,15 @@ done
 for arch in $ARCHES; do
   echo ""
   echo "==[ $arch — DMG packaging + sign + notarize + staple ]=="
-  app="$(app_out_dir_for "$arch")/Astra Dock.app"
-  npx electron-builder --mac dmg --"$arch" \
+  app="$(app_out_dir_for "$arch")/AstraOne.app"
+  npx electron-builder --publish never --mac dmg --"$arch" \
     --prepackaged "$app" \
     --config.mac.identity=null
 
   # The DMG itself needs signing + notarization too so `spctl --assess` on the
   # DMG file (not just the .app inside) passes for Gatekeeper.
-  dmg="$(ls -1t dist/*.dmg | grep -E "$([ "$arch" = arm64 ] && echo 'arm64' || echo '0\.dmg$')" | head -1)"
+  dmg="dist/AstraOne-$(node -p "require('./package.json').version")-$arch.dmg"
+  [ -f "$dmg" ] || { echo "Expected $dmg" >&2; exit 1; }
   echo "  → codesign DMG $dmg"
   codesign --sign "$ASTRA_SIGN_IDENTITY" --timestamp "$dmg"
   notarize_and_staple "$dmg"
@@ -160,8 +146,8 @@ if [ "${ASTRA_SKIP_ZIPS:-}" != "1" ]; then
   echo ""
   echo "==[ zip update bundles ]=="
   for arch in $ARCHES; do
-    app="$(app_out_dir_for "$arch")/Astra Dock.app"
-    npx electron-builder --mac zip --"$arch" \
+    app="$(app_out_dir_for "$arch")/AstraOne.app"
+    npx electron-builder --publish never --mac zip --"$arch" \
       --prepackaged "$app" \
       --config.mac.identity=null
   done

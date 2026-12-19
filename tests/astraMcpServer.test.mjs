@@ -57,9 +57,9 @@ test('timingSafeEqualStr: equal strings true, different false', () => {
 test('TOOL_DEFINITIONS: covers the documented surface', () => {
   const names = TOOL_DEFINITIONS.map((t) => t.name).sort();
   assert.deepStrictEqual(names, [
+    'astra_annotate',
     'astra_ask_about_screen',
-    'astra_capture_active_window',
-    'astra_capture_primary_screen',
+    'astra_desktop',
     'astra_get_last_answer',
     'astra_panic_clear_buffer',
     'astra_request_user_approval',
@@ -75,7 +75,7 @@ async function startTestServer(opts = {}) {
   const token = opts.token || generateToken();
   let lastRequestAuth = null;
   const handlers = {
-    astra_capture_primary_screen: async () => ({
+    astra_ask_about_screen: async () => ({
       content: [{ type: 'text', text: JSON.stringify({ meta: { name: 'Primary' } }) }],
     }),
     astra_get_last_answer: async () => ({ content: [{ type: 'text', text: 'last answer ok' }] }),
@@ -206,7 +206,7 @@ test('astra mcp server: 503 when token not configured', async () => {
 });
 
 test('astra mcp server: lists tools filtered by isToolEnabled', async () => {
-  const enabled = new Set(['astra_capture_primary_screen', 'astra_get_last_answer']);
+  const enabled = new Set(['astra_ask_about_screen', 'astra_get_last_answer']);
   const { server, port, token } = await startTestServer({
     isToolEnabled: (n) => enabled.has(n),
   });

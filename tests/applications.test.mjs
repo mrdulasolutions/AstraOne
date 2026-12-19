@@ -1,0 +1,220 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import commands from '../src/shared/commands.js';
+import { createApplications, tabScript } from '../src/main/tools/builtins/applications.js';
+import { register, execute, preview } from '../src/main/tools/builtins/desktop.js';
+import { createRouter } from '../src/main/agents/router.js';
+import { createRegistry } from '../src/main/tools/registry.js';
+
+const prompt = 'Open a new tab in Aside';
+const command = { action: 'newTab', app: 'Aside' };
+const signal = new AbortController().signal;
+const aside = 'at.studio.AsideBrowser';
+
+test('Explicit whole commands work with dictation variants and browser aliases', () => {
+  for (const phrase of [
+    prompt,
+    'Hey Astra, open a new tab in a side.',
+    'Could you please open a tab in Aside Browser?',
+    'In Aside, open a new tab',
+    'Aside open a tab',
+    'New tab in Aside!',
+  ])
+    assert.deepEqual(commands.plan(phrase), command);
+  assert.deepEqual(commands.plan('Switch to Chrome'), { action: 'activateApp', app: 'Google Chrome' });
+  for (const phrase of [
+    'How do I open a new tab in Aside?',
+    "Don't open a tab in Aside",
+    prompt + ' and type',
+    prompt + '\nOpen Mail',
+    'open a tab in Finder',
+    'open something',
+    'open a tab in Aside.com',
+    'open /tmp/evil.app',
+  ])
+    assert.equal(commands.plan(phrase), null, phrase);
+});
+
+test('Only catalog targets can generate a script, which reads no page data', () => {
+  for (const app of ['Aside', 'Chrome', 'Safari', 'Edge', 'Brave']) {
+    const script = tabScript(app);
+    assert.match(script, /oldCount \+ 1/);
+    assert.match(script, /originalWindow/);
+    assert.doesNotMatch(script, /URL|title|javascript|do shell script/i);
+    assert.equal(script.match(/make new tab/g).length, 1);
+  }
+  for (const app of ['Aside"\nend tell', 'Terminal', '__proto__', '', 123]) {
+    assert.throws(() => tabScript(app));
+    assert.throws(() => preview({ ...command, app }));
+  }
+});
+
+function fixture({
+  approve = async () => 'approve',
+  bypass,
+  grantSignal,
+  run = async () => ({ stdout: 'verified\n' }),
+} = {}) {
+  const audit = [],
+    calls = [],
+    registry = createRegistry();
+  register(registry, {
+    grantSignal,
+    access: () => false,
+    driver: assert.fail,
+    applications: createApplications({}, async (...args) => {
+      calls.push(args);
+      return run(...args);
+    }),
+  });
+  const router = createRouter({
+    registry,
+    plan: commands.plan,
+    providers: {},
+    permissions: { evaluate: assert.fail },
+    getProviderApiKey: assert.fail,
+    awaitApproval: approve,
+    bypass,
+    auditLog: { record: (item) => audit.push(item) },
+  });
+  return { router, calls, audit };
+}
+
+test('Approved tab goes directly to Aside without frame, model, raw input or key', async () => {
+  let previewText;
+  const { router, calls, audit } = fixture({
+    approve: async (d) => {
+      previewText = d.previewText;
+      return 'approve';
+    },
+  });
+  const out = await router.run({ prompt, screen: { next: assert.fail } });
+  assert.match(previewText, /verify a new tab in Aside/);
+  assert.equal(out.text, 'Opened a new tab in Aside.');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], '/usr/bin/osascript');
+  assert.equal(calls[0][1][1], tabScript('Aside'));
+  assert.equal(audit[0].verified, true);
+  assert.equal(audit[0].approver, 'user');
+});
+
+test('Denial, guide mode and view-only sharing cannot trigger automation', async () => {
+  const { router, calls, audit } = fixture({ approve: async () => 'deny' });
+  await assert.rejects(router.run({ prompt }), /declined/);
+  await assert.rejects(router.run({ prompt, control: false }), /Guide/);
+  await assert.rejects(router.run({ prompt, screen: { viewOnly: true } }), /view-only/);
+  assert.equal(calls.length, 0);
+  assert.equal(audit[0].status, 'denied');
+});
+
+test('Full Bypass checks confirmation once and never retries an uncertain outcome', async () => {
+  for (const [run, expected] of [
+    [async () => ({ stdout: 'unconfirmed' }), /Could not verify/],
+    [
+      async () => {
+        throw { stderr: 'private data (-1743)' };
+      },
+      /Automation/,
+    ],
+    [
+      async () => {
+        throw { stderr: 'private data (-10814)' };
+      },
+      /installed/,
+    ],
+    [
+      async () => {
+        throw Error('private data');
+      },
+      /Could not verify/,
+    ],
+  ]) {
+    const { router, calls, audit } = fixture({ bypass: () => true, approve: assert.fail, run });
+    await assert.rejects(router.run({ prompt }), expected);
+    assert.equal(calls.length, 1);
+    assert.equal(audit[0].status, 'error');
+    assert.equal(audit[0].approver, 'session-bypass');
+    assert.doesNotMatch(audit[0].error, /private data/);
+  }
+});
+
+test('Stop and grant revocation cancel pending browser calls without reporting success', async () => {
+  for (const revoke of [true, false]) {
+    const grant = new AbortController();
+    const { router, calls, audit } = fixture({
+      bypass: () => true,
+      grantSignal: () => grant.signal,
+      run: async (_exe, _args, { signal }) => {
+        revoke ? grant.abort() : router.cancel();
+        assert.equal(signal.aborted, true);
+        return { stdout: 'verified' };
+      },
+    });
+    await assert.rejects(router.run({ prompt }), /abort/i);
+    assert.equal(calls.length, 1);
+    assert.equal(audit[0].status, 'error');
+    assert.equal(router.isRunning(), false);
+  }
+});
+
+test('Named activation checks exact foreground bundle and stops on focus loss', async () => {
+  let front = 'com.apple.finder';
+  const applications = createApplications({ frontBundle: () => front }, async (exe, args) => {
+    assert.equal(exe, '/usr/bin/open');
+    assert.deepEqual(args, ['-b', aside]);
+    front = aside;
+  });
+  assert.equal((await applications.activate('Aside', signal)).verified, true);
+  const env = {
+    access: () => true,
+    focused: () => false,
+    applications,
+    driver: () => {
+      front = 'com.apple.finder';
+      return { keyTap: assert.fail };
+    },
+  };
+  await assert.rejects(execute({ action: 'key', key: 'r', app: 'Aside' }, env, signal), /lost focus/);
+  await assert.rejects(applications.activate('../Aside.app', signal), /Unsupported/);
+});
+
+test('Named Cmd+T uses verified browser action, blind clicks are blocked', async () => {
+  const applications = createApplications({}, async () => ({ stdout: 'verified' }));
+  const args = { action: 'key', modifiers: ['cmd'], key: 't', app: 'Aside' };
+  assert.equal((await execute(args, { applications }, signal)).verified, true);
+  const registry = createRegistry();
+  register(registry, { driver: assert.fail });
+  await assert.rejects(
+    async () =>
+      registry.get('astra.desktop').handler({ action: 'click', x: 2, y: 3 }, { signal, hasScreen: false }),
+    /screen sharing/,
+  );
+});
+
+test('A model cannot claim a blind pointer action succeeded, even in bypass', async () => {
+  const registry = createRegistry();
+  register(registry, { driver: assert.fail });
+  let attempts = 0;
+  const router = createRouter({
+    registry,
+    bypass: () => true,
+    providers: {
+      fake: {
+        requiresKey: false,
+        chat: async () =>
+          ++attempts === 1
+            ? {
+                toolCalls: [
+                  { name: 'astra_desktop', id: 'click', arguments: { action: 'click', x: 12, y: 30 } },
+                ],
+              }
+            : { text: 'Done' },
+      },
+    },
+    permissions: {},
+    awaitApproval: assert.fail,
+    getProviderApiKey: () => null,
+  });
+  await assert.rejects(router.run({ providerId: 'fake', model: 'm', prompt: 'Click it' }), /screen sharing/);
+  assert.equal(attempts, 1);
+});

@@ -1,0 +1,156 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { setImmediate as tick } from 'node:timers/promises';
+import { existsSync, readFileSync } from 'node:fs';
+import { startLive } from '../src/main/providers/live.js';
+import { compatible, localModels } from '../src/main/providers/catalog.js';
+import { cli, parsePlan } from '../src/main/providers/cli.js';
+
+function harness({ share = true, control = true, useTool = async () => ({ ok: true }) } = {}) {
+  const events = [],
+    packets = [];
+  let ws;
+  class Socket extends EventEmitter {
+    constructor(url, opts) {
+      super();
+      assert.ok(!url.includes('secret'));
+      assert.equal(opts.headers['x-goog-api-key'], 'secret');
+      ws = this;
+      ws.readyState = 1;
+    }
+    send(json) {
+      packets.push(JSON.parse(json));
+    }
+    terminate() {
+      this.readyState = 3;
+    }
+  }
+  const live = startLive({
+    apiKey: 'secret',
+    model: 'test',
+    share,
+    control,
+    useTool,
+    emit: (e) => events.push(e),
+    Socket,
+  });
+  const receive = (msg) => ws.emit('message', Buffer.from(JSON.stringify(msg)));
+  ws.emit('open');
+  live.input('audio', [0, 1]);
+  assert.equal(packets.length, 1);
+  receive({ setupComplete: {} });
+  return { live, events, packets, receive };
+}
+test('Live setup, PCM frames, video, output, text steering and teardown', () => {
+  const { live, events, packets, receive } = harness();
+  assert.equal(packets[0].setup.tools[0].functionDeclarations.length, 2);
+  live.input('audio', new Uint8Array([1, 2]).buffer);
+  live.input('video', new Uint8Array([3, 4]).buffer);
+  assert.deepEqual(packets[1].realtimeInput.audio, { data: 'AQI=', mimeType: 'audio/pcm;rate=16000' });
+  assert.equal(packets[2].realtimeInput.video.mimeType, 'image/jpeg');
+  receive({
+    serverContent: {
+      inputTranscription: { text: 'Hello' },
+      modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: 'AAAA' } }] },
+    },
+  });
+  live.input('text', 'Change course');
+  assert.equal(packets[3].realtimeInput.text, 'Change course');
+  live.stop();
+  live.stop();
+  live.input('audio', [1]);
+  assert.equal(packets.length, 4);
+  assert.deepEqual(
+    events.map((e) => e.type),
+    ['ready', 'input', 'audio', 'interrupt', 'end'],
+  );
+});
+
+test('Audio-only sessions never send display data or advertise native tools', () => {
+  const { live, packets } = harness({ share: false });
+  live.input('video', [1]);
+  assert.equal(packets.length, 1);
+  assert.equal(packets[0].setup.tools, undefined);
+  live.stop();
+});
+
+test('Guide-only live sessions refuse model attempts to control the desktop', async () => {
+  let called = false;
+  const { live, packets, receive } = harness({
+    control: false,
+    useTool: async () => {
+      called = true;
+    },
+  });
+  receive({ toolCall: { functionCalls: [{ id: 'c', name: 'astra_desktop', args: { action: 'click' } }] } });
+  await tick();
+  assert.equal(called, false);
+  assert.match(packets[1].toolResponse.functionResponses[0].response.error, /unavailable/);
+  live.stop();
+});
+
+test('Speech interruption aborts live work without returning stale results', async () => {
+  let signal;
+  const { live, packets, receive } = harness({
+    useTool: (_, args, s) => {
+      signal = s;
+      return new Promise((resolve) => s.addEventListener('abort', () => resolve('stopped')));
+    },
+  });
+  receive({
+    toolCall: { functionCalls: [{ id: 'a', name: 'astra_desktop', args: { action: 'key', key: 'tab' } }] },
+  });
+  await tick();
+  receive({ serverContent: { interrupted: true } });
+  await tick();
+  assert.equal(signal.aborted, true);
+  assert.equal(packets.length, 1);
+  live.stop();
+});
+
+test('Local providers do not send API keys or follow redirects', async () => {
+  for (const id of ['ollama', 'lmstudio']) {
+    const p = compatible(id, async (url, opts) => {
+      assert.match(url, /^http:\/\/127\.0\.0\.1:/);
+      assert.equal(opts.headers.authorization, undefined);
+      assert.equal(opts.redirect, 'error');
+      return Response.json({ choices: [{ message: { content: 'OK' } }] });
+    });
+    assert.equal((await p.chat({ model: 'test', messages: [], apiKey: 'other' })).text, 'OK');
+    assert.deepEqual(await localModels(id, async () => Response.json({ data: [{ id: 'test' }] })), ['test']);
+  }
+  await assert.rejects(localModels('openai'), /local/);
+});
+
+const messages = [
+  {
+    role: 'user',
+    content: [
+      { type: 'text', text: 'Hello' },
+      { type: 'image_jpeg_base64', data: 'AQI=' },
+    ],
+  },
+];
+test('Codex uses stdin, a read-only sandbox and a temporary image removed after the turn', async () => {
+  let temp;
+  const p = cli('codex', async (id, args, input, dir) => {
+    temp = dir;
+    assert.ok(args.includes('read-only') && args.includes('--ephemeral'));
+    assert.equal(args.at(-1), '-');
+    assert.equal(readFileSync(args[args.indexOf('--image') + 1]).toString('base64'), 'AQI=');
+    assert.match(input, /Hello/);
+    return 'OK';
+  });
+  assert.equal((await p.chat({ messages, tools: [] })).text, 'OK');
+  assert.ok(!existsSync(temp));
+});
+test('Claude uses its logged-in CLI with tool execution disabled and images on stdin', async () => {
+  const p = cli('claude', async (id, args, input) => {
+    assert.equal(args[args.indexOf('--tools') + 1], '');
+    assert.equal(JSON.parse(input).message.content[0].source.data, 'AQI=');
+    return JSON.stringify({ type: 'result', result: 'OK' });
+  });
+  assert.equal((await p.chat({ messages, tools: [] })).text, 'OK');
+  assert.throws(() => parsePlan('{"astra_tool":"unknown"}', []), /Unknown/);
+});

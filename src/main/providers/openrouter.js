@@ -1,4 +1,5 @@
 'use strict';
+const {providerError}=require('./connection');
 
 /**
  * OpenRouter provider (OpenAI-compatible Chat Completions).
@@ -23,7 +24,7 @@
 const OPENROUTER_CHAT_URL = 'https://openrouter.ai/api/v1/chat/completions';
 const OPENROUTER_MODELS_URL = 'https://openrouter.ai/api/v1/models';
 const REFERER = 'https://github.com/mrdulasolutions/AstraOne';
-const TITLE = 'Astra Dock';
+const TITLE = 'AstraOne';
 
 function buildOpenAIMessages(messages) {
   const out = [];
@@ -39,6 +40,7 @@ function buildOpenAIMessages(messages) {
         am.tool_calls = m.toolCalls.map((tc) => ({
           id: String(tc.id),
           type: 'function',
+          ...(tc.extra_content ? { extra_content: tc.extra_content } : {}),
           function: {
             name: String(tc.name),
             arguments: typeof tc.arguments === 'string' ? tc.arguments : JSON.stringify(tc.arguments || {}),
@@ -113,10 +115,7 @@ async function chat({ apiKey, model, messages, tools, maxTokens = 2048, signal }
       return parseOpenAIResponse(data);
     }
     const t = await res.text();
-    lastErr = new Error(`OpenRouter ${res.status}: ${t.slice(0, 600)}`);
-    lastErr.status = res.status;
-    lastErr.bodyText = t;
-    // Only retry on transient rate-limit / overload.
+    lastErr = providerError('OpenRouter',res.status,t);
     if (res.status !== 429 && res.status !== 503) break;
   }
   throw lastErr;
@@ -134,6 +133,7 @@ function parseOpenAIResponse(data) {
         id: String(tc.id),
         name: String(tc.function?.name || ''),
         arguments: parsedArgs,
+        ...(tc.extra_content ? { extra_content: tc.extra_content } : {}),
       };
     })
     : [];

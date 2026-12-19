@@ -1,11 +1,37 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
+function listen(channel, fn) {
+  const listener = (_, value) => fn(value);
+  ipcRenderer.on(channel, listener);
+  return () => ipcRenderer.removeListener(channel, listener);
+}
+
 contextBridge.exposeInMainWorld('glass', {
+  speechOptions: (options) => ipcRenderer.invoke('speech:options', options),
+  speechStart: (id, multilingual) => ipcRenderer.send('speech:start', id, multilingual),
+  speechInput: (id, packet) => ipcRenderer.send('speech:input', id, packet),
+  onSpeech: (fn) => listen('speech:event', fn),
+  onTalk: (fn) => listen('speech:hotkey', fn),
+  prepareDisplay: (id, retry) => ipcRenderer.invoke('screen:prepare', id, retry),
+  displayReady: (id) => ipcRenderer.invoke('screen:ready', id),
+  permissions: (action) => ipcRenderer.invoke('glass:permissions', action),
+  startScreen: (id, provider, test) => ipcRenderer.invoke('screen:start', { id, provider, test }),
+  screenFrame: (id, data) => ipcRenderer.send('screen:frame', id, data),
+  stopScreen: (id) => ipcRenderer.send('screen:stop', id),
+  onScreenEnded: (fn) => listen('screen:ended', fn),
+  checkConnection: (id, key) => ipcRenderer.invoke('glass:checkConnection', { id, key }),
+  localModels: (id) => ipcRenderer.invoke('glass:localModels', id),
+  setBypass: (on) => ipcRenderer.invoke('glass:bypass', on),
+  onBypass: (fn) => listen('glass:bypass', fn),
+  onApprovalClosed: (fn) => listen('glass:approvalClosed', fn),
+  setLiveModel: (model) => ipcRenderer.invoke('glass:liveModel', model),
+  startLive: (share, control, replaceId) =>
+    ipcRenderer.invoke('glass:startLive', { share, control, replaceId }),
+  endLive: () => ipcRenderer.send('glass:endLive'),
+  liveInput: (kind, data) => ipcRenderer.send('glass:liveInput', kind, data),
+  onLive: (fn) => listen('glass:live', fn),
   toggleVisibility: () => ipcRenderer.invoke('glass:toggleVisibility'),
   moveWindow: (dir) => ipcRenderer.invoke('glass:moveWindow', dir),
-  capturePrimaryScreen: () => ipcRenderer.invoke('glass:capturePrimaryScreen'),
-  captureActiveWindow: () => ipcRenderer.invoke('glass:captureActiveWindow'),
-  askLlm: (payload) => ipcRenderer.invoke('glass:askLlm', payload),
   panic: () => ipcRenderer.invoke('glass:panic'),
   getState: () => ipcRenderer.invoke('glass:getState'),
   setOpenRouterKey: (key) => ipcRenderer.invoke('glass:setOpenRouterKey', { key }),
@@ -23,22 +49,19 @@ contextBridge.exposeInMainWorld('glass', {
     ipcRenderer.invoke('glass:transcribeAudio', { audioBuffer, mimeType }),
   speakText: ({ text, voiceId }) => ipcRenderer.invoke('glass:speakText', { text, voiceId }),
   // —— Agent / router surface ——
-  runAgent: ({ prompt, providerId, model, includeScreen }) =>
-    ipcRenderer.invoke('glass:runAgent', { prompt, providerId, model, includeScreen }),
-  approveToolCall: ({ callId, decision }) =>
-    ipcRenderer.invoke('glass:approveToolCall', { callId, decision }),
+  runAgent: ({ prompt, providerId, model, screenId, control, history }) =>
+    ipcRenderer.invoke('glass:runAgent', { prompt, providerId, model, screenId, control, history }),
+  approveToolCall: ({ callId, decision }) => ipcRenderer.invoke('glass:approveToolCall', { callId, decision }),
   cancelAgentRun: () => ipcRenderer.invoke('glass:cancelAgentRun'),
   getAuditLog: (limit) => ipcRenderer.invoke('glass:getAuditLog', { limit }),
   listTools: () => ipcRenderer.invoke('glass:listTools'),
-  setToolPolicy: ({ toolId, policy }) =>
-    ipcRenderer.invoke('glass:setToolPolicy', { toolId, policy }),
+  setToolPolicy: ({ toolId, policy }) => ipcRenderer.invoke('glass:setToolPolicy', { toolId, policy }),
   setProvider: (providerId) => ipcRenderer.invoke('glass:setProvider', { providerId }),
   setProviderModel: ({ providerId, model }) =>
     ipcRenderer.invoke('glass:setProviderModel', { providerId, model }),
   setProviderApiKey: ({ providerId, key }) =>
     ipcRenderer.invoke('glass:setProviderApiKey', { providerId, key }),
-  getProviderKeyPresent: (providerId) =>
-    ipcRenderer.invoke('glass:getProviderKeyPresent', { providerId }),
+  getProviderKeyPresent: (providerId) => ipcRenderer.invoke('glass:getProviderKeyPresent', { providerId }),
   onToolEvent: (fn) => {
     const ch = (_e, payload) => fn(payload);
     ipcRenderer.on('tool:event', ch);
@@ -75,8 +98,7 @@ contextBridge.exposeInMainWorld('glass', {
   },
   // —— Astra MCP server (opt-in) ——
   getAstraServerStatus: () => ipcRenderer.invoke('glass:getAstraServerStatus'),
-  setAstraServerEnabled: (enabled) =>
-    ipcRenderer.invoke('glass:setAstraServerEnabled', { enabled }),
+  setAstraServerEnabled: (enabled) => ipcRenderer.invoke('glass:setAstraServerEnabled', { enabled }),
   rotateAstraServerToken: () => ipcRenderer.invoke('glass:rotateAstraServerToken'),
   revealAstraServerToken: () => ipcRenderer.invoke('glass:revealAstraServerToken'),
   setAstraServerToolEnabled: ({ name, enabled }) =>
@@ -89,11 +111,6 @@ contextBridge.exposeInMainWorld('glass', {
   openExternal: (url) => ipcRenderer.invoke('glass:openExternal', { url }),
   resizeToContent: (size) => ipcRenderer.invoke('glass:resizeToContent', size),
   setLayout: (mode) => ipcRenderer.invoke('glass:setLayout', { mode }),
-  onState: (fn) => {
-    const ch = (_e, state) => fn(state);
-    ipcRenderer.on('glass:state', ch);
-    return () => ipcRenderer.removeListener('glass:state', ch);
-  },
   onHotkeyAsk: (fn) => {
     const ch = () => fn();
     ipcRenderer.on('glass:hotkeyAsk', ch);
@@ -104,9 +121,9 @@ contextBridge.exposeInMainWorld('glass', {
     ipcRenderer.on('glass:panic', ch);
     return () => ipcRenderer.removeListener('glass:panic', ch);
   },
-  onForcePill: (fn) => {
-    const ch = () => fn();
-    ipcRenderer.on('glass:forcePill', ch);
-    return () => ipcRenderer.removeListener('glass:forcePill', ch);
-  },
+  quit: () => ipcRenderer.send('glass:quit'),
+  preferences: (changes) => ipcRenderer.invoke('glass:preferences', changes),
+  activity: (state) => ipcRenderer.send('glass:activity', state),
+  onDisplays: (fn) => listen('glass:displays', fn),
+  onMenu: (fn) => listen('glass:menu', fn),
 });

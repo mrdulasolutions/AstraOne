@@ -1,0 +1,1 @@
+[AstraOne](https://github.com/mrdulasolutions/AstraOne) · [Apache License 2.0](https://github.com/mrdulasolutions/AstraOne/blob/main/LICENSE) · Copyright © 2027 [Carolina Super Intelligence](https://mrdula.solutions), a DBA of MR Dula Enterprise, LLC.

@@ -1,48 +1,117 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
   <head>
-    <meta charset="UTF-8" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'none';" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Astra Dock</title>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'"
+    />
+    <title>AstraOne</title>
+
     <link rel="stylesheet" href="overlay.css" />
+    <link rel="stylesheet" href="settings.css" />
+    <link rel="stylesheet" href="choices.css" />
   </head>
-  <body class="body-root">
-    <div id="pillView" class="view pill-view">
-     <div class="pill-shell">
-      <div class="glass-pill">
-        <div class="drag-zone" title="Drag to move">
-          <img class="brand-logo" src="assets/astra-dock.svg" alt="Astra Dock" />
-          <span class="status-cluster">
-            <span class="dot" id="statusDot" aria-hidden="true"></span>
-            <span id="statusText" class="status-text">Idle</span>
-          </span>
+  <body class="compact">
+    <main class="pill-shell">
+      <header>
+        <div class="sessionInfo">
+          <div class="brand">
+            <img class="astraMark" src="assets/brand/mark.svg" alt="" />AstraOne<span id="menuState"
+              >Ready</span
+            >
+          </div>
+          <span id="contextText"></span>
         </div>
-
-        <button type="button" class="pill-btn" id="btnCapScreen" title="Capture primary screen">Screen</button>
-        <button type="button" class="pill-btn" id="btnCapWindow" title="Capture frontmost window">Window</button>
-        <button type="button" class="pill-btn pill-mic" id="btnMic" title="Record voice → transcribes into the prompt">
-          <span class="mic-dot" aria-hidden="true"></span>
-          <span class="mic-label">Mic</span>
+        <div class="spacer"></div>
+        <button id="btnPanic" title="Stop and clear session (⌘ Esc)">
+          <svg aria-hidden="true"><use href="assets/icons.svg#square" /></svg>Stop
         </button>
-
+        <button id="btnSettings" class="icon" title="Settings" aria-label="Settings">
+          <svg aria-hidden="true"><use href="assets/icons.svg#settings" /></svg>
+        </button>
+        <button id="collapse" class="icon" title="Return to menu bar" aria-label="Return to menu bar">
+          <svg aria-hidden="true"><use href="assets/icons.svg#x" /></svg>
+        </button>
+      </header>
+      <div class="contextLine">
+        <button id="providerChip" popovertarget="agentMenu" aria-haspopup="menu" aria-label="Choose provider">
+          <img id="quickLogo" alt="" hidden /> <span id="providerName"></span
+          ><svg aria-hidden="true"><use href="assets/icons.svg#chevron-down" /></svg>
+        </button>
+        <label id="displayRow" class="setting" hidden
+          ><select id="menuDisplay" aria-label="Display to share"></select
+        ></label>
+      </div>
+      <div id="composer">
+        <button id="btnMic" title="Dictate" aria-label="Dictate">
+          <svg aria-hidden="true"><use href="assets/icons.svg#mic" /></svg
+          ><span class="mic-label" hidden>Dictate</span>
+        </button>
         <textarea
           id="prompt"
-          class="pill-input pill-prompt"
           rows="1"
+          aria-label="Ask AstraOne"
+          placeholder="What would you like to do?"
           spellcheck="true"
-          placeholder="Ask about what’s on screen…"
-          autocomplete="off"
         ></textarea>
-
-        <span class="reply-chip" id="reply" title="" aria-live="polite"></span>
-
-        <button type="button" class="pill-btn pill-btn-primary" id="btnAsk">Ask</button>
-        <button type="button" class="pill-btn pill-btn-danger" id="btnPanic" title="Clear capture buffer">Panic</button>
-        <button type="button" class="pill-btn pill-btn-ghost" id="btnSettings" title="API key &amp; help">⚙</button>
-        <button type="button" class="pill-btn pill-btn-ghost" id="btnHide" title="Hide overlay">−</button>
+        <button id="btnAsk" title="Send or redirect (Enter)" aria-label="Send or redirect">
+          <svg aria-hidden="true"><use href="assets/icons.svg#arrow-up" /></svg>
+        </button>
       </div>
-
+      <div class="talkTip"><kbd>⌘ ⇧ Space</kbd> Talk from any app</div>
+      <div class="toolbar">
+        <button id="screen" aria-pressed="false">
+          <svg aria-hidden="true"><use href="assets/icons.svg#monitor" /></svg><span>Share screen</span>
+        </button>
+        <button id="wakeButton" aria-pressed="false">
+          <svg aria-hidden="true"><use href="assets/icons.svg#audio-lines" /></svg><span>Hey Astra</span>
+        </button>
+        <button id="btnLive">
+          <svg aria-hidden="true"><use href="assets/icons.svg#speech" /></svg><span>Gemini Live</span>
+        </button>
+      </div>
+      <div id="quickModes" class="segments">
+        <button data-mode="guide">
+          <svg aria-hidden="true"><use href="assets/icons.svg#scan-eye" /></svg>Guide only</button
+        ><button data-mode="ask">
+          <svg aria-hidden="true"><use href="assets/icons.svg#shield-check" /></svg>Ask first</button
+        ><button data-mode="bypass">
+          <svg aria-hidden="true"><use href="assets/icons.svg#shield-alert" /></svg>Bypass 15m
+        </button>
+      </div>
+      <p id="quickHelp"></p>
+      <div id="speechBar" hidden>
+        <span class="pulse"></span><span id="speechLabel"></span>
+        <div class="spacer"></div>
+        <button id="micOff">Mic off</button>
+      </div>
+      <div id="bypassBar" hidden>
+        <svg aria-hidden="true"><use href="assets/icons.svg#shield-alert" /></svg><strong>Full Bypass</strong
+        ><span id="remaining"></span>
+        <div class="spacer"></div>
+        <button id="revoke">Require approval</button>
+      </div>
+      <div class="message" role="status">
+        <span id="reply"></span>
+        <button id="automationSettings" hidden>Open Automation</button>
+        <button id="dismissStatus" title="Dismiss" aria-label="Dismiss">
+          <svg aria-hidden="true"><use href="assets/icons.svg#x" /></svg>
+        </button>
+      </div>
+      <div id="screenBar" hidden>
+        <span class="pulse"></span><strong id="screenLabel"></strong>
+        <div class="spacer"></div>
+        <button id="endScreen">Stop sharing</button>
+      </div>
+      <div id="liveBar" hidden>
+        <svg aria-hidden="true"><use href="assets/icons.svg#audio-lines" /></svg>
+        <strong id="liveLabel"></strong>
+        <div class="spacer"></div>
+        <button id="endLive">
+          <svg aria-hidden="true"><use href="assets/icons.svg#circle-stop" /></svg> End live
+        </button>
+      </div>
       <div class="approval-card is-hidden" id="approvalCard" data-effect="">
         <div class="approval-head">
           <span class="approval-label">Tool approval</span>
@@ -54,65 +123,226 @@
           <pre id="approvalArgs"></pre>
         </details>
         <div class="approval-actions">
-          <button type="button" class="pill-btn pill-btn-primary" id="btnApprove" title="Approve once (Cmd+Y)">Approve</button>
-          <button type="button" class="pill-btn" id="btnApproveServer" title="Approve all from this server for 15 minutes">Approve server (15m)</button>
+          <button type="button" class="pill-btn pill-btn-primary" id="btnApprove" title="Approve once (Cmd+Y)">
+            Allow once
+          </button>
+          <button
+            type="button"
+            class="pill-btn"
+            id="btnApproveServer"
+            title="Approve all from this server for 15 minutes"
+          >
+            Approve server (15m)
+          </button>
           <button type="button" class="pill-btn pill-btn-danger" id="btnDeny" title="Deny (Cmd+N)">Deny</button>
         </div>
       </div>
 
-      <div class="reply-panel is-hidden" id="replyPanel">
+      <article id="replyPanel" class="is-hidden">
         <div class="reply-head">
-          <span class="reply-label">Answer</span>
-          <div class="reply-actions">
-            <button type="button" class="pill-btn pill-btn-ghost" id="btnReplySpeak" title="Speak answer with ElevenLabs">🔊 Speak</button>
-            <button type="button" class="pill-btn pill-btn-ghost" id="btnReplyCopy" title="Copy answer">Copy</button>
-            <button type="button" class="pill-btn pill-btn-ghost" id="btnReplyClose" title="Dismiss">×</button>
-          </div>
+          <strong id="question"></strong>
+          <div class="spacer"></div>
+          <button id="btnReplySpeak" title="Speak answer">
+            <svg aria-hidden="true"><use href="assets/icons.svg#volume-2" /></svg> Speak
+          </button>
+          <button id="btnReplyCopy">
+            <svg aria-hidden="true"><use href="assets/icons.svg#copy" /></svg> Copy
+          </button>
+          <button id="btnReplyClose" class="icon" title="Clear conversation" aria-label="Clear conversation">
+            <svg aria-hidden="true"><use href="assets/icons.svg#x" /></svg>
+          </button>
         </div>
-        <div class="reply-body" id="replyBody"></div>
+        <div id="replyBody" aria-live="polite"></div>
+      </article>
+      <section id="recents" hidden>
+        <div class="recentTop">
+          Recent requests<span class="spacer"></span><button id="allRecent">See all</button>
+        </div>
+        <div id="recentList"></div>
+      </section>
+      <div id="menuFooter">
+        <button id="mode">
+          <svg aria-hidden="true"><use href="assets/icons.svg#shield-check" /></svg
+          ><span>Permissions</span></button
+        ><button id="openHistory">History</button>
+        <div class="spacer"></div>
+        <button id="btnHide">Stop &amp; hide</button><button id="menuQuit">Quit</button>
       </div>
-
-      <div class="settings-panel is-hidden" id="settingsPanel">
-        <div class="settings-head">
-          <div class="settings-brand">
-            <img class="settings-logo" src="assets/astra-dock.svg" alt="" />
-            <span class="settings-wordmark">ASTRA DOCK</span>
+      <section id="settingsPanel" class="is-hidden">
+        <div id="setupTop" class="wizardOnly">
+          <div class="setupBrand"><img class="astraMark" src="assets/brand/mark.svg" alt="" />AstraOne</div>
+          <div id="steps">
+            <button data-step="models">1 &nbsp; Agent</button
+            ><button data-step="tools">2 &nbsp; Permissions</button
+            ><button data-step="voice">3 &nbsp; Voice</button>
           </div>
-          <button type="button" class="pill-btn pill-btn-ghost" id="btnSettingsDone">Done</button>
+          <button id="exitSetup" class="icon" title="Finish later" aria-label="Finish later">
+            <svg aria-hidden="true"><use href="assets/icons.svg#x" /></svg>
+          </button>
         </div>
-        <div class="settings-grid">
-          <div class="settings-col">
-            <p class="settings-hint">
-              Grant <strong>Screen Recording</strong> in System Settings. Captures stay in RAM until Panic or quit. API key is stored with OS encryption when available.
-            </p>
-            <p class="settings-hint openrouter-hint">
-              LLMs run through <strong>OpenRouter</strong> — create a key at
-              <a href="https://openrouter.ai/settings/keys" id="linkOpenRouter">openrouter.ai/settings/keys</a> (free tier includes many <code>:free</code> models).
-            </p>
-            <label class="field">
-              <div class="field-row">
-                <span>OpenRouter key</span>
-                <button type="button" class="link-btn" id="btnClearKey" title="Remove the saved OpenRouter key">Clear</button>
+        <nav>
+          <div class="settingsBrand"><img class="astraMark" src="assets/brand/mark.svg" alt="" />AstraOne</div>
+          <button data-page="general">
+            <svg aria-hidden="true"><use href="assets/icons.svg#settings" /></svg>General</button
+          ><button data-page="voice">
+            <svg aria-hidden="true"><use href="assets/icons.svg#audio-lines" /></svg>Voice</button
+          ><button data-page="models">
+            <svg aria-hidden="true"><use href="assets/icons.svg#orbit" /></svg>Models</button
+          ><button data-page="tools">
+            <svg aria-hidden="true"><use href="assets/icons.svg#shield-check" /></svg>Permissions</button
+          ><button data-page="layout">
+            <svg aria-hidden="true"><use href="assets/icons.svg#keyboard" /></svg>Shortcuts</button
+          ><button data-page="privacy">
+            <svg aria-hidden="true"><use href="assets/icons.svg#lock" /></svg>Privacy</button
+          ><button data-page="mcp">
+            <svg aria-hidden="true"><use href="assets/icons.svg#plug" /></svg>Connections</button
+          ><button data-page="agents">
+            <svg aria-hidden="true"><use href="assets/icons.svg#waypoints" /></svg>MCP server</button
+          ><button data-page="about">
+            <svg aria-hidden="true"><use href="assets/icons.svg#info" /></svg>About
+          </button>
+          <div class="spacer"></div>
+          <button id="btnSettingsDone">
+            <svg aria-hidden="true"><use href="assets/icons.svg#check" /></svg>Done
+          </button>
+        </nav>
+        <div class="pages">
+          <section id="general" hidden>
+            <h2>General</h2>
+            <h3>Desktop control</h3>
+            <div class="group">
+              <div id="permissionMenu" class="row" role="group" aria-label="Desktop control">
+                <button data-mode="guide">
+                  <svg aria-hidden="true"><use href="assets/icons.svg#scan-eye" /></svg>Guide only
+                </button>
+                <button data-mode="ask">
+                  <svg aria-hidden="true"><use href="assets/icons.svg#shield-check" /></svg>Ask first
+                </button>
+                <button data-mode="bypass">
+                  <svg aria-hidden="true"><use href="assets/icons.svg#shield-alert" /></svg>Full Bypass · 15 min
+                </button>
               </div>
-              <input type="password" id="apiKey" autocomplete="off" placeholder="" />
-            </label>
-            <button type="button" class="pill-btn pill-btn-primary wide" id="btnSaveKey">Save API key</button>
-            <label class="field">
-              <div class="field-row">
-                <span>Pill transparency</span>
-                <span class="slider-value" id="pillOpacityValue">58%</span>
+              <p id="modeHelp"></p>
+            </div>
+            <h3>Pointer</h3>
+            <div class="group">
+              <label class="setting"><span>Show the AstraOne pointer<em>See where Astra acts and when input is sent.</em></span><input id="pointer" type="checkbox" /></label>
+              <label class="setting">Follow my cursor when idle<input id="follow" type="checkbox" /></label>
+              <div class="setting">
+                Pointer speed
+                <div class="segments">
+                  <button data-speed="slow">Slow</button><button data-speed="normal">Normal</button
+                  ><button data-speed="fast">Fast</button>
+                </div>
               </div>
-              <input type="range" id="pillOpacity" class="pill-slider" min="0" max="100" step="1" value="58" />
-            </label>
-            <p class="kbd-hint">
-              <kbd>⌘\</kbd> toggle · <kbd>⌘↵</kbd> ask · arrows move · <kbd>⌘⎋</kbd> panic
+            </div>
+            <h3>Drawing on screen</h3>
+            <div class="group">
+              <label class="setting"
+                ><span>Allow drawings<em>Show temporary circles, highlights and arrows.</em></span
+                ><input id="annotations" type="checkbox"
+              /></label>
+              <label class="setting"
+                ><span
+                  >Include drawings in the stream<em
+                    >When supported by macOS, let the model see its marks.</em
+                  ></span
+                ><input id="showMarks" type="checkbox"
+              /></label>
+            </div>
+            <h3>Appearance</h3>
+            <label class="setting group"
+              >Answer opacity <span id="pillOpacityValue"></span
+              ><input type="range" id="pillOpacity" min="45" max="100"
+            /></label>
+          </section>
+          <section id="privacy" hidden>
+            <h2>Privacy</h2>
+            <h3>Screen access</h3>
+            <div id="scopeHome"></div>
+            <h3>What leaves your Mac</h3>
+            <div class="group">
+              <div class="setting">
+                <span>Requests and shared frames<em id="privacyModel"></em></span>
+              </div>
+              <div class="setting">
+                <span
+                  >Audio<em
+                    >Parakeet runs locally. Gemini Live streams audio to Google. Cloud dictation and spoken
+                    replies use ElevenLabs.</em
+                  ></span
+                >
+              </div>
+              <div class="setting">
+                <span
+                  >Conversation history<em
+                    >Up to eight recent messages stay in memory and accompany requests. Stop clears this
+                    history.</em
+                  ></span
+                >
+              </div>
+            </div>
+            <button id="reviewAccess">Review permissions</button>
+          </section>
+          <section id="about" hidden>
+            <div class="aboutMark">
+              <img src="assets/brand/app.png" alt="" />
+            </div>
+            <h2>AstraOne</h2>
+            <p id="version"></p>
+            <p>
+              Click the AstraOne icon in your menu bar to ask a question, share a display or change settings.
             </p>
-          </div>
-          <div class="settings-col">
-            <label class="field">
-              <div class="field-row">
-                <span>Model</span>
-                <button type="button" class="link-btn" id="btnRefreshModels" title="Refetch models from OpenRouter">↻ Refresh</button>
+            <p>© 2027 Carolina Super Intelligence, a DBA of MR Dula Enterprise, LLC.<br />Apache License 2.0 · mrdula.solutions</p>
+            <button id="runSetup">Run setup again</button>
+          </section>
+          <section id="models">
+            <div class="wizardOnly">
+              <div class="sky">
+                <div class="miniScreen"><i></i><b></b><span></span></div>
+                <div class="route">
+                  <svg aria-hidden="true"><use href="assets/icons.svg#arrow-right" /></svg>
+                </div>
+                <div class="providerArt"><img id="artLogo" alt="" /><span id="artName"></span></div>
+              </div>
+              <h1>Choose your agent</h1>
+              <p id="modelIntro"></p>
+            </div>
+            <h2 class="settingsOnly">Models</h2>
+            <div class="pair">
+              <label>Provider<select id="providerSelect"></select></label>
+              <div class="modelField">
+                <label for="modelId">Model ID</label>
+                <div class="combo">
+                  <input
+                    id="modelId"
+                    spellcheck="false"
+                    autocomplete="off"
+                    placeholder="Enter a model ID"
+                    role="combobox"
+                    aria-expanded="false"
+                    aria-controls="suggestions"
+                    aria-autocomplete="list"
+                  />
+                  <button type="button" id="showModels" aria-label="Browse models" tabindex="-1" hidden>
+                    <svg aria-hidden="true"><use href="assets/icons.svg#chevron-down" /></svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+            <p id="providerHelp"></p>
+            <label id="keyField">API key<input type="password" id="providerKey" autocomplete="off" /></label>
+            <div class="row">
+              <button class="primary" id="saveProvider">Use model</button>
+              <button id="clearProvider">Remove key</button>
+              <button id="discover">Check connection</button>
+            </div>
+            <div id="scopeSetup" class="wizardOnly"></div>
+            <div id="openrouter">
+              <div class="row">
+                <a href="https://openrouter.ai/settings/keys" id="linkOpenRouter">Get an OpenRouter key ↗</a>
+                <div class="spacer"></div>
+                <button id="btnRefreshModels">Load catalog</button>
               </div>
               <input
                 type="text"
@@ -128,205 +358,426 @@
                 <button type="button" class="chip" data-filter="audio">Audio</button>
               </div>
               <ul class="model-list" id="modelList" role="listbox" aria-label="Models"></ul>
-              <div class="model-meta" id="modelMeta">Loading model catalog from OpenRouter…</div>
-            </label>
-          </div>
-        </div>
-        <div class="settings-section">
-          <div class="settings-section-head">
-            <h2 class="settings-section-title">Agent · Tools &amp; Permissions</h2>
-            <p class="settings-section-sub">
-              The agent picks tools to use during <strong>Ask</strong>. <em>read</em> is auto-approved by default; <em>write</em> prompts; <em>exec</em> always prompts. Adjust per tool below.
+              <div class="model-meta" id="modelMeta"></div>
+            </div>
+          </section>
+          <section id="voice" hidden>
+            <div class="wizardOnly">
+              <div class="sky waveform">
+                <svg viewBox="0 0 220 90">
+                  <rect x="10" y="42.0" rx="3" width="6" height="6" />
+                  <rect x="20" y="38.0" rx="3" width="6" height="14" />
+                  <rect x="30" y="34.5" rx="3" width="6" height="21" />
+                  <rect x="40" y="38.5" rx="3" width="6" height="13" />
+                  <rect x="50" y="28.0" rx="3" width="6" height="34" />
+                  <rect x="60" y="20.5" rx="3" width="6" height="49" />
+                  <rect x="70" y="31.0" rx="3" width="6" height="28" />
+                  <rect x="80" y="38.0" rx="3" width="6" height="14" />
+                  <rect x="90" y="16.5" rx="3" width="6" height="57" />
+                  <rect x="100" y="5.5" rx="3" width="6" height="79" />
+                  <rect x="110" y="21.5" rx="3" width="6" height="47" />
+                  <rect x="120" y="32.5" rx="3" width="6" height="25" />
+                  <rect x="130" y="25.5" rx="3" width="6" height="39" />
+                  <rect x="140" y="13.5" rx="3" width="6" height="63" />
+                  <rect x="150" y="26.0" rx="3" width="6" height="38" />
+                  <rect x="160" y="36.0" rx="3" width="6" height="18" />
+                  <rect x="170" y="40.0" rx="3" width="6" height="10" />
+                  <rect x="180" y="34.0" rx="3" width="6" height="22" />
+                  <rect x="190" y="39.0" rx="3" width="6" height="12" />
+                  <rect x="200" y="42.0" rx="3" width="6" height="6" />
+                </svg>
+              </div>
+              <h1>Talk to AstraOne</h1>
+              <p>Say “Hey Astra” or press <kbd>⌘</kbd> <kbd>Shift</kbd> <kbd>Space</kbd> from any app.</p>
+            </div>
+            <h2 class="settingsOnly">Voice</h2>
+            <h3>Dictation engine</h3>
+            <div class="group engines">
+              <button data-engine="unified">
+                <svg aria-hidden="true"><use href="assets/icons.svg#audio-lines" /></svg
+                ><span>Parakeet Unified <em>English · Local · Also powers “Hey Astra”</em></span
+                ><strong></strong>
+              </button>
+              <button data-engine="v3">
+                <svg aria-hidden="true"><use href="assets/icons.svg#audio-lines" /></svg
+                ><span>Parakeet v3<em>Multilingual · Local dictation</em></span
+                ><strong></strong>
+              </button>
+              <button data-engine="cloud">
+                <svg aria-hidden="true"><use href="assets/icons.svg#cloud" /></svg
+                ><span>ElevenLabs<em>Cloud dictation · Sends recorded audio</em></span
+                ><strong></strong>
+              </button>
+            </div>
+            <div class="group">
+              <label class="setting"
+                ><span>Speak replies<em id="speakerHint">Sends answer text to ElevenLabs.</em></span
+                ><input type="checkbox" id="ttsAutoSpeak"
+              /></label>
+            </div>
+            <p id="voiceNote"></p>
+            <label class="setting group"
+              >Listen for my wake phrase<input type="checkbox" id="wakeEnabled"
+            /></label>
+            <label
+              >Wake phrase<select id="wakePhrase">
+                <option value="hey">Hey Astra</option>
+                <option value="short">Astra or Hey Astra</option>
+              </select></label
+            >
+            <p>
+              Parakeet Unified listens locally in English. After the wake phrase, your words go to your selected
+              model as text. Follow-ups stay active for 20 seconds. Say “Astra, stop” to end the session.
             </p>
-          </div>
-          <div class="settings-grid settings-grid--audio">
-            <div class="settings-col">
-              <label class="field">
-                <div class="field-row">
-                  <span>Provider</span>
+            <select id="dictationEngine" hidden>
+              <option value="unified">Unified</option>
+              <option value="v3">v3</option>
+              <option value="cloud">Cloud</option>
+            </select>
+            <div class="settingsOnly">
+              <p>Starting multilingual or cloud dictation turns off hands-free listening.</p>
+              <h2>Gemini Live</h2>
+              <p>Save a Gemini API key in Models. You can switch back to any provider for typed requests.</p>
+              <label>Live model<input id="liveModel" spellcheck="false" /></label>
+              <h2>Dictation &amp; spoken answers</h2>
+              <p>
+                Cloud dictation sends recordings to ElevenLabs. Speak sends answer text.
+                <a id="linkElevenLabsKeys" href="https://elevenlabs.io/app/settings/api-keys">Get a key ↗</a>
+              </p>
+              <div class="settings-grid settings-grid--audio">
+                <div class="settings-col">
+                  <label class="field">
+                    <span>ElevenLabs key</span>
+                    <input type="password" id="elevenlabsKey" autocomplete="off" placeholder="" />
+                  </label>
+                  <button type="button" class="pill-btn pill-btn-primary wide" id="btnSaveElevenKey">
+                    Save ElevenLabs key
+                  </button>
                 </div>
-                <select id="providerSelect" class="select-input">
-                  <option value="openrouter">OpenRouter (default)</option>
-                  <option value="anthropic">Anthropic (native)</option>
-                  <option value="openai">OpenAI (native)</option>
-                </select>
-                <p class="model-hint">OpenRouter uses your saved model id from the picker above. Anthropic and OpenAI take their own model id below.</p>
-              </label>
-              <label class="field" id="anthropicModelField" style="display:none">
-                <div class="field-row"><span>Anthropic model</span></div>
-                <input type="text" id="anthropicModel" spellcheck="false" autocomplete="off" placeholder="claude-sonnet-4-5" />
-              </label>
-              <label class="field" id="anthropicKeyField" style="display:none">
-                <div class="field-row"><span>Anthropic key</span></div>
-                <input type="password" id="anthropicKey" autocomplete="off" placeholder="sk-ant-…" />
-              </label>
-              <button type="button" class="pill-btn pill-btn-primary wide" id="btnSaveAnthropicKey" style="display:none">Save Anthropic key</button>
-              <label class="field" id="openaiModelField" style="display:none">
-                <div class="field-row"><span>OpenAI model</span></div>
-                <input type="text" id="openaiModel" spellcheck="false" autocomplete="off" placeholder="gpt-4o-mini" />
-              </label>
-              <label class="field" id="openaiKeyField" style="display:none">
-                <div class="field-row"><span>OpenAI key</span></div>
-                <input type="password" id="openaiKey" autocomplete="off" placeholder="sk-… or sk-proj-…" />
-              </label>
-              <button type="button" class="pill-btn pill-btn-primary wide" id="btnSaveOpenaiKey" style="display:none">Save OpenAI key</button>
-            </div>
-            <div class="settings-col">
-              <label class="field">
-                <div class="field-row"><span>Registered tools</span></div>
-                <ul class="model-list" id="toolList"></ul>
-              </label>
-              <label class="field">
-                <div class="field-row"><span>Recent activity</span></div>
-                <ul class="audit-list" id="auditList"></ul>
-              </label>
-            </div>
-          </div>
-        </div>
-
-        <div class="settings-section">
-          <div class="settings-section-head">
-            <h2 class="settings-section-title">MCP Servers</h2>
-            <p class="settings-section-sub">
-              Connect stdio MCP servers (Claude Code, filesystem, sqlite, etc.) to expose their tools to the agent. Tools are <strong>not</strong> auto-registered — pick the ones you want from each server's discovered list.
-            </p>
-          </div>
-          <details class="mcp-add-form" id="mcpAddRemoteForm" open>
-            <summary>＋ Connect to a remote MCP server (URL + auth)</summary>
-            <div class="mcp-form-grid">
-              <label class="field">
-                <span>id (short label, no spaces)</span>
-                <input type="text" id="mcpRemoteId" placeholder="github" autocomplete="off" spellcheck="false" />
-              </label>
-              <label class="field">
-                <span>URL</span>
-                <input type="text" id="mcpRemoteUrl" placeholder="https://api.example.com/mcp" autocomplete="off" spellcheck="false" />
-              </label>
-              <label class="field">
-                <span>Bearer token (optional — encrypted at rest)</span>
-                <input type="password" id="mcpRemoteBearer" placeholder="pat / api key / oauth token" autocomplete="off" />
-              </label>
-              <label class="field">
-                <span>Additional headers (HEADER: value per line, optional)</span>
-                <textarea id="mcpRemoteHeaders" rows="2" spellcheck="false" placeholder="X-Org-Id: 12345"></textarea>
-              </label>
-              <button type="button" class="pill-btn pill-btn-primary wide" id="btnMcpAddRemote">Add remote server</button>
-            </div>
-          </details>
-          <details class="mcp-add-form" id="mcpAddLocalForm">
-            <summary>＋ Add local MCP server (stdio — advanced)</summary>
-            <div class="mcp-form-grid">
-              <label class="field">
-                <span>id (short label, no spaces)</span>
-                <input type="text" id="mcpAddId" placeholder="filesystem" autocomplete="off" spellcheck="false" />
-              </label>
-              <label class="field">
-                <span>command (absolute path recommended)</span>
-                <input type="text" id="mcpAddCommand" placeholder="/opt/homebrew/bin/npx" autocomplete="off" spellcheck="false" />
-              </label>
-              <label class="field">
-                <span>args (one per line)</span>
-                <textarea id="mcpAddArgs" rows="3" spellcheck="false" placeholder="-y&#10;@modelcontextprotocol/server-filesystem&#10;/Users/you/repo"></textarea>
-              </label>
-              <label class="field">
-                <span>env overrides (KEY=value per line, optional)</span>
-                <textarea id="mcpAddEnv" rows="2" spellcheck="false" placeholder="SOME_TOKEN=abc"></textarea>
-              </label>
-              <button type="button" class="pill-btn pill-btn-primary wide" id="btnMcpAdd">Add local server</button>
-            </div>
-          </details>
-          <div class="mcp-servers" id="mcpServers"></div>
-        </div>
-
-        <div class="settings-section">
-          <div class="settings-section-head">
-            <h2 class="settings-section-title">Agent Control Plane <span class="acp-status-chip" id="acpStatusChip" data-state="off">OFF</span></h2>
-            <p class="settings-section-sub">
-              Expose Astra's overlay to outside agents (Claude Code, Codex, Cursor, NAS-hosted bots) via MCP over Streamable HTTP on <code>127.0.0.1</code>. Off by default. Bearer-token authenticated; binds to loopback only.
-            </p>
-          </div>
-          <div class="acp-controls">
-            <label class="acp-toggle">
-              <input type="checkbox" id="acpEnabled" class="pill-toggle" />
-              <span>Enable agent control plane</span>
-            </label>
-            <div class="acp-endpoint" id="acpEndpoint" hidden></div>
-            <div class="acp-token-row" id="acpTokenRow" hidden>
-              <div class="acp-token-display" id="acpTokenDisplay">••••••••••••••••</div>
-              <button type="button" class="pill-btn" id="btnAcpReveal" title="Reveal the bearer token for 30 seconds">Reveal</button>
-              <button type="button" class="pill-btn" id="btnAcpCopy" title="Copy the bearer token">Copy</button>
-              <button type="button" class="pill-btn pill-btn-danger" id="btnAcpRotate" title="Generate a new token and invalidate the old">Rotate</button>
-            </div>
-            <details class="acp-snippets" id="acpSnippets" hidden>
-              <summary>Config snippets — paste into your agent</summary>
-              <div class="acp-snippet-block">
-                <div class="acp-snippet-label">Claude Code (<code>~/.claude.json</code> mcpServers)</div>
-                <pre class="acp-snippet" id="acpSnippetClaude"></pre>
+                <div class="settings-col">
+                  <label class="field">
+                    <div class="field-row">
+                      <span>Voice</span>
+                      <button
+                        type="button"
+                        class="link-btn"
+                        id="btnRefreshVoices"
+                        title="Refetch voices from ElevenLabs"
+                      >
+                        ↻ Refresh
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      id="voiceSearch"
+                      spellcheck="false"
+                      autocomplete="off"
+                      placeholder="Search voices by name, accent, or gender…"
+                    />
+                    <div class="model-filters" id="voiceFilters">
+                      <button type="button" class="chip is-active" data-vfilter="all">All</button>
+                      <button type="button" class="chip" data-vfilter="premade">Premade</button>
+                      <button type="button" class="chip" data-vfilter="cloned">Cloned</button>
+                      <button type="button" class="chip" data-vfilter="professional">Professional</button>
+                    </div>
+                    <ul class="model-list" id="voiceList" role="listbox" aria-label="ElevenLabs voices"></ul>
+                    <div class="model-meta" id="voiceMeta">Add an ElevenLabs key to load voices.</div>
+                  </label>
+                </div>
               </div>
-              <div class="acp-snippet-block">
-                <div class="acp-snippet-label">Codex (<code>~/.codex/config.toml</code>)</div>
-                <pre class="acp-snippet" id="acpSnippetCodex"></pre>
+            </div>
+          </section>
+          <section id="tools" hidden>
+            <div class="wizardOnly">
+              <div class="sky badges">
+                <div data-art="screen">
+                  <span
+                    ><svg aria-hidden="true"><use href="assets/icons.svg#monitor" /></svg></span
+                  >See
+                </div>
+                <div data-art="microphone">
+                  <span
+                    ><svg aria-hidden="true"><use href="assets/icons.svg#mic" /></svg></span
+                  >Hear
+                </div>
+                <div data-art="accessibility">
+                  <span
+                    ><svg aria-hidden="true"><use href="assets/icons.svg#mouse-pointer-2" /></svg></span
+                  >Act
+                </div>
               </div>
-              <div class="acp-snippet-block">
-                <div class="acp-snippet-label">Cursor / generic MCP</div>
-                <pre class="acp-snippet" id="acpSnippetGeneric"></pre>
+              <h1 id="accessTitle">Connect your Mac</h1>
+            </div>
+            <h2 class="settingsOnly">Permissions</h2>
+            <div id="macPermissions" hidden>
+              <div class="row setupHeading">
+                <span id="accessCount"></span>
+                <button id="accessCheck">Check again</button>
+              </div>
+              <div class="accessList">
+                <div class="permissionRow">
+                  <button data-access="screen">
+                    <svg><use href="assets/icons.svg#monitor" /></svg>Screen Recording<strong></strong></button
+                  ><button class="openPane" data-pane="screen" aria-label="Open Screen Recording settings">
+                    Open Settings ↗
+                  </button>
+                </div>
+                <div class="permissionRow">
+                  <button data-access="microphone">
+                    <svg><use href="assets/icons.svg#mic" /></svg>Microphone<strong></strong></button
+                  ><button class="openPane" data-pane="microphone" aria-label="Open Microphone settings">
+                    Open Settings ↗
+                  </button>
+                </div>
+                <div class="permissionRow">
+                  <button data-access="accessibility">
+                    <svg><use href="assets/icons.svg#scan-eye" /></svg>Accessibility · Optional<strong
+                    ></strong></button
+                  ><button class="openPane" data-pane="accessibility" aria-label="Open Accessibility settings">
+                    Open Settings ↗
+                  </button>
+                </div>
+              </div>
+              <div id="accessStep">
+                <p id="streamIssue" role="status" hidden></p>
+                <p id="accessText" aria-live="polite"></p>
+                <div class="row">
+                  <button id="accessNext"></button>
+                  <button id="accessSkip">Skip for now</button>
+                  <button id="testScreen" hidden>Try sharing</button>
+                  <button id="accessRestart">Restart AstraOne</button>
+                </div>
+              </div>
+              <label class="row autoAccess"
+                ><input type="checkbox" id="autoAccess" />Start sharing and listening on launch</label
+              >
+              <p id="autoNote">
+                Once allowed, your screen streams locally and the mic listens for your wake phrase. Your model
+                gets frames with requests.
+              </p>
+              <details id="accessHelp">
+                <summary>Already enabled or missing from Settings?</summary>
+                <p id="accessBuild"></p>
+                <button id="accessReveal">Show in Finder</button>
+                <p>
+                  Quit older copies. Under Privacy &amp; Security, switch the app off and back on. If an older
+                  entry remains, select it and click − where available. Use + to select this copy, or request
+                  access again here. Then restart AstraOne.
+                </p>
+              </details>
+            </div>
+            <div class="settingsOnly">
+              <h2>Tool permissions</h2>
+              <p>Full Bypass overrides these prompts for your tasks while the timer is active.</p>
+              <ul class="model-list" id="toolList"></ul>
+              <h2>Recent activity</h2>
+              <ul id="auditList"></ul>
+            </div>
+          </section>
+          <section id="mcp" hidden>
+            <h2>Connections</h2>
+            <p>Connect a trusted MCP server, then choose which tools to register.</p>
+            <details class="mcp-add-form" id="mcpAddRemoteForm" open>
+              <summary>Remote server</summary>
+              <div class="mcp-form-grid">
+                <label class="field">
+                  <span>id (short label, no spaces)</span>
+                  <input
+                    type="text"
+                    id="mcpRemoteId"
+                    placeholder="github"
+                    autocomplete="off"
+                    spellcheck="false"
+                  />
+                </label>
+                <label class="field">
+                  <span>URL</span>
+                  <input
+                    type="text"
+                    id="mcpRemoteUrl"
+                    placeholder="https://api.example.com/mcp"
+                    autocomplete="off"
+                    spellcheck="false"
+                  />
+                </label>
+                <label class="field">
+                  <span>Bearer token (optional)</span>
+                  <input
+                    type="password"
+                    id="mcpRemoteBearer"
+                    placeholder="pat / api key / oauth token"
+                    autocomplete="off"
+                  />
+                </label>
+                <label class="field">
+                  <span>Additional headers (HEADER: value per line, optional)</span>
+                  <textarea
+                    id="mcpRemoteHeaders"
+                    rows="2"
+                    spellcheck="false"
+                    placeholder="X-Org-Id: 12345"
+                  ></textarea>
+                </label>
+                <button type="button" class="pill-btn pill-btn-primary wide" id="btnMcpAddRemote">
+                  Add remote server
+                </button>
               </div>
             </details>
-            <div class="acp-tool-list" id="acpToolList" hidden></div>
-          </div>
-        </div>
-
-        <div class="settings-section">
-          <div class="settings-section-head">
-            <h2 class="settings-section-title">ElevenLabs · Voice</h2>
-            <p class="settings-section-sub">
-              Microphone transcription (Scribe) and spoken answers (Flash v2.5). Get a key at
-              <a href="https://elevenlabs.io/app/settings/api-keys" id="linkElevenLabsKeys">elevenlabs.io → Profile → API keys</a>.
+            <details class="mcp-add-form" id="mcpAddLocalForm">
+              <summary>Local server (stdio)</summary>
+              <div class="mcp-form-grid">
+                <label class="field">
+                  <span>id (short label, no spaces)</span>
+                  <input
+                    type="text"
+                    id="mcpAddId"
+                    placeholder="filesystem"
+                    autocomplete="off"
+                    spellcheck="false"
+                  />
+                </label>
+                <label class="field">
+                  <span>command (absolute path recommended)</span>
+                  <input
+                    type="text"
+                    id="mcpAddCommand"
+                    placeholder="/opt/homebrew/bin/npx"
+                    autocomplete="off"
+                    spellcheck="false"
+                  />
+                </label>
+                <label class="field">
+                  <span>args (one per line)</span>
+                  <textarea
+                    id="mcpAddArgs"
+                    rows="3"
+                    spellcheck="false"
+                    placeholder="-y&#10;@modelcontextprotocol/server-filesystem&#10;/Users/you/repo"
+                  ></textarea>
+                </label>
+                <label class="field">
+                  <span>env overrides (KEY=value per line, optional)</span>
+                  <textarea id="mcpAddEnv" rows="2" spellcheck="false" placeholder="SOME_TOKEN=abc"></textarea>
+                </label>
+                <button type="button" class="pill-btn pill-btn-primary wide" id="btnMcpAdd">
+                  Add local server
+                </button>
+              </div>
+            </details>
+            <div class="mcp-servers" id="mcpServers"></div>
+          </section>
+          <section id="agents" hidden>
+            <h2>MCP server <small id="acpStatusChip">OFF</small></h2>
+            <p>
+              Let other agents call AstraOne on this device using a bearer token. Enable desktop input and
+              guides separately. External control requests always require approval.
             </p>
-          </div>
-          <div class="settings-grid settings-grid--audio">
-            <div class="settings-col">
-              <label class="field">
-                <span>ElevenLabs key</span>
-                <input type="password" id="elevenlabsKey" autocomplete="off" placeholder="" />
+            <div class="acp-controls">
+              <label class="acp-toggle">
+                <input type="checkbox" id="acpEnabled" class="pill-toggle" />
+                <span>Enable agent control plane</span>
               </label>
-              <button type="button" class="pill-btn pill-btn-primary wide" id="btnSaveElevenKey">Save ElevenLabs key</button>
-              <label class="field">
-                <div class="field-row">
-                  <span>Speak answers automatically</span>
-                  <input type="checkbox" id="ttsAutoSpeak" class="pill-toggle" />
+              <div class="acp-endpoint" id="acpEndpoint" hidden></div>
+              <div class="acp-token-row" id="acpTokenRow" hidden>
+                <div class="acp-token-display" id="acpTokenDisplay">••••••••••••••••</div>
+                <button
+                  type="button"
+                  class="pill-btn"
+                  id="btnAcpReveal"
+                  title="Reveal the bearer token for 30 seconds"
+                >
+                  Reveal
+                </button>
+                <button type="button" class="pill-btn" id="btnAcpCopy" title="Copy the bearer token">
+                  Copy
+                </button>
+                <button
+                  type="button"
+                  class="pill-btn pill-btn-danger"
+                  id="btnAcpRotate"
+                  title="Generate a new token and invalidate the old"
+                >
+                  Rotate
+                </button>
+              </div>
+              <details class="acp-snippets" id="acpSnippets" hidden>
+                <summary>Config snippets — paste into your agent</summary>
+                <div class="acp-snippet-block">
+                  <div class="acp-snippet-label">Claude Code (<code>~/.claude.json</code> mcpServers)</div>
+                  <pre class="acp-snippet" id="acpSnippetClaude"></pre>
                 </div>
-              </label>
+                <div class="acp-snippet-block">
+                  <div class="acp-snippet-label">Codex (<code>~/.codex/config.toml</code>)</div>
+                  <pre class="acp-snippet" id="acpSnippetCodex"></pre>
+                </div>
+                <div class="acp-snippet-block">
+                  <div class="acp-snippet-label">Cursor / generic MCP</div>
+                  <pre class="acp-snippet" id="acpSnippetGeneric"></pre>
+                </div>
+              </details>
+              <div class="acp-tool-list" id="acpToolList" hidden></div>
             </div>
-            <div class="settings-col">
-              <label class="field">
-                <div class="field-row">
-                  <span>Voice</span>
-                  <button type="button" class="link-btn" id="btnRefreshVoices" title="Refetch voices from ElevenLabs">↻ Refresh</button>
-                </div>
-                <input
-                  type="text"
-                  id="voiceSearch"
-                  spellcheck="false"
-                  autocomplete="off"
-                  placeholder="Search voices by name, accent, or gender…"
-                />
-                <div class="model-filters" id="voiceFilters">
-                  <button type="button" class="chip is-active" data-vfilter="all">All</button>
-                  <button type="button" class="chip" data-vfilter="premade">Premade</button>
-                  <button type="button" class="chip" data-vfilter="cloned">Cloned</button>
-                  <button type="button" class="chip" data-vfilter="professional">Professional</button>
-                </div>
-                <ul class="model-list" id="voiceList" role="listbox" aria-label="ElevenLabs voices"></ul>
-                <div class="model-meta" id="voiceMeta">Add an ElevenLabs key to load voices.</div>
-              </label>
+          </section>
+          <section id="layout" hidden>
+            <h2>Shortcuts</h2>
+            <div class="shortcuts">
+              <p>Send or redirect <kbd>Enter</kbd></p>
+              <p>Talk from any app <kbd>⌘ Shift Space</kbd></p>
+              <p>New line <kbd>Shift Enter</kbd></p>
+              <p>Show or stop and hide <kbd>⌘ \</kbd></p>
+              <p>Stop and clear <kbd>⌘ Esc</kbd></p>
+              <p>Send from another app <kbd>⌘ Shift Enter</kbd></p>
+            </div>
+          </section>
+        </div>
+        <div id="settingsMessage" role="status" hidden></div>
+        <footer class="wizardOnly">
+          <button id="backStep">
+            <svg aria-hidden="true"><use href="assets/icons.svg#chevron-left" /></svg>Back
+          </button>
+          <div class="spacer"></div>
+          <button id="skipStep">Skip</button><button class="primary" id="nextStep">Continue</button>
+        </footer>
+      </section>
+      <div hidden>
+        <div id="scopePanel" class="group">
+          <div class="setting">
+            Share
+            <div class="segments">
+              <button data-scope="primary">Entire screen</button
+              ><button data-scope="picker">Choose a window</button>
             </div>
           </div>
+          <label class="setting" id="settingsDisplayRow">Display<select id="settingsDisplay"></select></label>
+          <p id="scopeNote"></p>
         </div>
       </div>
-     </div>
+    </main>
+    <div id="agentMenu" class="choicePopup" popover="auto" role="menu" aria-label="Switch provider">
+      <div id="quickProviders" role="group" aria-label="Providers"></div>
+      <button id="manageModels" role="menuitem" tabindex="-1">
+        <svg aria-hidden="true"><use href="assets/icons.svg#sliders-horizontal" /></svg>Manage models…
+      </button>
     </div>
-
+    <div id="suggestions" class="choicePopup" popover="auto" role="listbox" aria-label="Model IDs"></div>
+    <dialog id="disclosure">
+      <h2><img class="astraMark" src="assets/brand/mark.svg" alt="" /><span id="disclosureTitle"></span></h2>
+      <p id="disclosureText"></p>
+      <p id="disclosureDetail"></p>
+      <form method="dialog" class="row">
+        <button value="cancel" autofocus>Cancel</button><button value="voice">Voice only</button
+        ><button id="privateChoice" value="picker">Window…</button>
+        <div class="spacer"></div>
+        <button class="primary" id="agree" value="yes">Continue</button>
+      </form>
+    </dialog>
+    <script src="speech.js"></script>
+    <script src="screen.js"></script>
+    <script src="live.js"></script>
+    <script src="access.js"></script>
+    <script src="choices.js"></script>
+    <script src="settings.js"></script>
+    <script src="../shared/commands.js"></script>
     <script src="overlay.js"></script>
   </body>
 </html>

@@ -1,0 +1,22 @@
+name: Feature request
+description: Suggest a workflow or improvement
+title: "[Feature] "
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Give a concrete example using dummy data.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What should AstraOne do?
+      description: Describe when it should ask, act, verify and stop.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Current workaround or alternatives

@@ -17,6 +17,9 @@ else
 fi
 # Keep credentials away from dependency scripts and electron-builder's afterSign hook.
 unset APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
+# npm 11 exports the global install-script list during npm run, but rejects
+# it as a CLI override in a project install. Let npm read its normal config.
+unset npm_config_allow_scripts
 export CSC_IDENTITY_AUTO_DISCOVERY=false
 xcrun notarytool history "${credentials[@]}" --output-format json >/dev/null
 
@@ -58,6 +61,7 @@ build_arch() (
   local unpacked="$app/Contents/Resources/app.asar.unpacked"
   for file in "$app/Contents/MacOS/AstraOne" "$unpacked/src/main/access.node" \
     "$unpacked/node_modules/@nut-tree-fork/libnut-darwin/build/Release/libnut.node" \
+    "$unpacked/node_modules/@nut-tree-fork/node-mac-permissions/build/Release/permissions.node" \
     "$unpacked/node_modules/sherpa-onnx-darwin-$arch/"*.{node,dylib}; do
     lipo "$file" -verify_arch "$cpu"
   done

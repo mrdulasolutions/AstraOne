@@ -1,170 +1,90 @@
 #!/usr/bin/env bash
-#
-# Build signed + notarized + stapled DMGs for AstraOne.
-#
-# Works around macOS codesign's name-ambiguity bug when more than one cert with
-# the same Common Name exists across Keychains (e.g. orphan copy in
-# /Library/Keychains/System.keychain that lacks the matching private key).
-#
-# How: drives the build in three stages using the explicit cert SHA1 hash so
-# codesign never has to resolve a name.
-#
-#   1.  electron-builder --dir  →  unsigned .app per arch
-#   2.  @electron/osx-sign with --identity=<SHA1>  →  signs the .app with
-#       hardened runtime + entitlements; SHA1 bypasses the name lookup
-#   3.  notarytool submit --wait  →  Apple notarization on the .app
-#   4.  stapler staple             →  ticket attached
-#   5.  electron-builder --mac dmg --prepackaged  →  wrap signed .app in a DMG
-#   6.  codesign + notarytool + stapler on the DMG itself  →  Gatekeeper-clean
-#       acceptance of the DMG file too
-#
-# Required env vars:
-#   APPLE_ID                       — your Apple ID email
-#   APPLE_APP_SPECIFIC_PASSWORD    — 16-char password from appleid.apple.com
-#   APPLE_TEAM_ID                  — 10-char team identifier
-#   ASTRA_SIGN_IDENTITY            — SHA1 hash of the Developer ID cert to use
-#                                    (run `security find-identity -v -p codesigning`
-#                                    to look it up; the value is the long hex
-#                                    string before the cert name)
-#
-# Optional env vars:
-#   ASTRA_ARCHES                   — space-separated list, default "arm64 x64"
-#   ASTRA_SKIP_ZIPS                — "1" to skip zip update bundles
-#
-# See BUILDING.md for the signing environment. Never commit credentials.
-
+# Build a release from the committed tree. Publication is a separate step.
 set -euo pipefail
+cd "$(dirname "$0")/.."
 
-# ── Preconditions ───────────────────────────────────────────────────────────
-
-REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-cd "$REPO_ROOT"
-
-require() {
-  [ -n "${!1:-}" ] || { echo "✗ \$$1 not set — see comments at the top of $0" >&2; exit 1; }
-}
-require APPLE_ID
-require APPLE_APP_SPECIFIC_PASSWORD
-require APPLE_TEAM_ID
-require ASTRA_SIGN_IDENTITY
-
-ARCHES="${ASTRA_ARCHES:-arm64 x64}"
-ENTITLEMENTS="build/entitlements.mac.plist"
-[ -f "$ENTITLEMENTS" ] || { echo "✗ $ENTITLEMENTS not found"; exit 1; }
-
-# Verify the identity exists and has a private key locally before we burn
-# notarization time on Apple's queue.
-if ! security find-identity -v -p codesigning | grep -q "$ASTRA_SIGN_IDENTITY"; then
-  echo "✗ Identity SHA1 $ASTRA_SIGN_IDENTITY not found in any keychain in your search list." >&2
-  echo "  Run: security find-identity -v -p codesigning" >&2
+: "${ASTRA_SIGN_IDENTITY:?Set the Developer ID Application certificate SHA-1 fingerprint}"
+if ! security find-identity -v -p codesigning | awk '/"Developer ID Application:/ {print $2}' | grep -Fxq "$ASTRA_SIGN_IDENTITY"; then
+  echo "Developer ID Application identity unavailable" >&2
   exit 1
 fi
-
-# ── Helpers ─────────────────────────────────────────────────────────────────
-
-# Map arch → electron-builder appOutDir convention
-app_out_dir_for() {
-  case "$1" in
-    arm64) echo "dist/mac-arm64" ;;
-    x64)   echo "dist/mac" ;;
-    *)     echo "dist/mac-$1" ;;
-  esac
-}
-
-sign_app() {
-  local app="$1"
-  echo "  → @electron/osx-sign $app (identity=$ASTRA_SIGN_IDENTITY)"
-  node scripts/sign-app.cjs "$app" "$ASTRA_SIGN_IDENTITY"
-}
-
-notarize_and_staple() {
-  local target="$1"
-  local zip="/tmp/astra-notary-$$-$RANDOM.zip"
-  if [[ "$target" == *.app ]]; then
-    ditto -c -k --keepParent "$target" "$zip"
-    local submit="$zip"
-  else
-    local submit="$target"
-  fi
-  echo "  → notarytool submit (this can take 3–10 min)"
-  xcrun notarytool submit "$submit" \
-    --apple-id "$APPLE_ID" \
-    --password "$APPLE_APP_SPECIFIC_PASSWORD" \
-    --team-id "$APPLE_TEAM_ID" \
-    --wait
-  rm -f "$zip"
-  echo "  → stapling ticket onto $target"
-  xcrun stapler staple "$target"
-}
-
-# ── 1. Build unsigned .app per arch ─────────────────────────────────────────
-
-echo "▸ Cleaning dist/"
-rm -rf dist/
-
-for arch in $ARCHES; do
-  echo ""
-  echo "==[ $arch — unsigned pack ]=="
-  APPLE_ID= APPLE_APP_SPECIFIC_PASSWORD= APPLE_TEAM_ID= CSC_IDENTITY_AUTO_DISCOVERY=false \
-    npx electron-builder --publish never --dir --mac --"$arch" --config.mac.identity=null
-  app="$(app_out_dir_for "$arch")/AstraOne.app"
-  [ -d "$app" ] || { echo "✗ Expected $app to exist" >&2; exit 1; }
-done
-
-# ── 2. Sign + notarize + staple each .app ───────────────────────────────────
-
-for arch in $ARCHES; do
-  echo ""
-  echo "==[ $arch — sign + notarize + staple .app ]=="
-  app="$(app_out_dir_for "$arch")/AstraOne.app"
-  sign_app "$app"
-  notarize_and_staple "$app"
-done
-
-# ── 3. Package each signed .app into a DMG, then sign + notarize the DMG ───
-
-for arch in $ARCHES; do
-  echo ""
-  echo "==[ $arch — DMG packaging + sign + notarize + staple ]=="
-  app="$(app_out_dir_for "$arch")/AstraOne.app"
-  npx electron-builder --publish never --mac dmg --"$arch" \
-    --prepackaged "$app" \
-    --config.mac.identity=null
-
-  # The DMG itself needs signing + notarization too so `spctl --assess` on the
-  # DMG file (not just the .app inside) passes for Gatekeeper.
-  dmg="dist/AstraOne-$(node -p "require('./package.json').version")-$arch.dmg"
-  [ -f "$dmg" ] || { echo "Expected $dmg" >&2; exit 1; }
-  echo "  → codesign DMG $dmg"
-  codesign --sign "$ASTRA_SIGN_IDENTITY" --timestamp "$dmg"
-  notarize_and_staple "$dmg"
-done
-
-# ── 4. (Optional) Zip update bundles for Squirrel.Mac ───────────────────
-
-if [ "${ASTRA_SKIP_ZIPS:-}" != "1" ]; then
-  echo ""
-  echo "==[ zip update bundles ]=="
-  for arch in $ARCHES; do
-    app="$(app_out_dir_for "$arch")/AstraOne.app"
-    npx electron-builder --publish never --mac zip --"$arch" \
-      --prepackaged "$app" \
-      --config.mac.identity=null
-  done
+if [[ -n "${ASTRA_NOTARY_PROFILE:-}" ]]; then
+  credentials=(--keychain-profile "$ASTRA_NOTARY_PROFILE")
+else
+  credentials=(--apple-id "${APPLE_ID:?Set ASTRA_NOTARY_PROFILE or Apple credentials}"
+    --password "${APPLE_APP_SPECIFIC_PASSWORD:?Missing app-specific password}"
+    --team-id "${APPLE_TEAM_ID:?Missing team ID}")
 fi
+# Keep credentials away from dependency scripts and electron-builder's afterSign hook.
+unset APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
+export CSC_IDENTITY_AUTO_DISCOVERY=false
+xcrun notarytool history "${credentials[@]}" --output-format json >/dev/null
 
-# ── 5. Final verification ───────────────────────────────────────────────────
+commit=$(git rev-parse HEAD)
+git diff --quiet "$commit" -- || { echo "Commit tracked changes before building." >&2; exit 1; }
+version=$(node -p "require('./package.json').version")
+mkdir -p dist
+out=$(mktemp -d "$PWD/dist/release-v$version.XXXXXXXX")
+mkdir "$out/assets"
+echo "Building $commit in $out"
+echo "$commit" > "$out/commit.txt"
 
-echo ""
-echo "==[ final verification ]=="
-for dmg in dist/*.dmg; do
-  echo "── $dmg ──"
-  echo "   size:        $(du -h "$dmg" | cut -f1)"
-  echo "   checksum:    $(hdiutil verify "$dmg" 2>&1 | grep checksum | tail -1)"
-  echo "   gatekeeper:  $(spctl --assess --type open --context context:primary-signature "$dmg" 2>&1 | tail -1)"
-  echo "   stapler:     $(xcrun stapler validate "$dmg" 2>&1 | tail -1)"
+notarize() {
+  local file="$1" submit="$1"
+  if [[ "$file" == *.app ]]; then
+    submit="dist/submission.zip"
+    ditto -c -k --keepParent "$file" "$submit"
+  fi
+  xcrun notarytool submit "$submit" "${credentials[@]}" --wait
+  xcrun stapler staple "$file"
+  xcrun stapler validate "$file"
+  if [[ "$submit" != "$file" ]]; then rm "$submit"; fi
+}
+
+build_arch() (
+  local arch="$1" cpu app dmg base
+  case "$arch" in
+    arm64) cpu=arm64; app=dist/mac-arm64/AstraOne.app ;;
+    x64) cpu=x86_64; app=dist/mac/AstraOne.app ;;
+    *) echo "Unsupported architecture: $arch" >&2; exit 1 ;;
+  esac
+  mkdir "$out/$arch"
+  git archive "$commit" | tar -x -C "$out/$arch"
+  cd "$out/$arch"
+  # npm installs the optional on-device speech library for one CPU per tree.
+  ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --cpu="$arch" --os=darwin --no-audit --no-fund
+  local builder=(node_modules/.bin/electron-builder --publish never --config.mac.identity=null)
+  "${builder[@]}" --dir --mac --"$arch"
+  local unpacked="$app/Contents/Resources/app.asar.unpacked"
+  for file in "$app/Contents/MacOS/AstraOne" "$unpacked/src/main/access.node" \
+    "$unpacked/node_modules/@nut-tree-fork/libnut-darwin/build/Release/libnut.node" \
+    "$unpacked/node_modules/sherpa-onnx-darwin-$arch/"*.{node,dylib}; do
+    lipo "$file" -verify_arch "$cpu"
+  done
+  # Use the exact certificate fingerprint even when multiple names match.
+  node scripts/sign-app.cjs "$app" "$ASTRA_SIGN_IDENTITY"
+  notarize "$app"
+  codesign --verify --deep --strict "$app"
+  spctl --assess --type execute -vv "$app"
+
+  base="AstraOne-$version-$arch"
+  dmg="dist/$base.dmg"
+  "${builder[@]}" --mac dmg --"$arch" --prepackaged "$app"
+  codesign --sign "$ASTRA_SIGN_IDENTITY" --timestamp "$dmg"
+  notarize "$dmg"
+  codesign --verify --strict "$dmg"
+  hdiutil verify "$dmg"
+  spctl --assess --type open --context context:primary-signature -vv "$dmg"
+  mv "$dmg" "$out/assets/"
+  if [[ "${ASTRA_SKIP_ZIPS:-}" != 1 ]]; then
+    ditto -c -k --sequesterRsrc --keepParent "$app" "$out/assets/$base-mac.zip"
+  fi
+)
+
+for arch in ${ASTRA_ARCHES:-arm64 x64}; do
+  build_arch "$arch"
 done
-
-echo ""
-echo "✓ Done. Artifacts in dist/"
-ls -lh dist/*.dmg dist/*.zip 2>/dev/null || true
+cd "$out/assets"
+shasum -a 256 AstraOne-* > SHA256SUMS.txt
+shasum -a 256 -c SHA256SUMS.txt
+echo "Verified release assets in $PWD"

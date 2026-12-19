@@ -6,7 +6,7 @@ This is the development build on [main](../README.md). Finder shows a mounted lo
 
 ## Installer
 
-Drag AstraOne onto Applications, then open it from there. This installer is a design preview. [Build from source](../BUILDING.md) to try the current app.
+Drag AstraOne onto Applications, then open it from there. [Download the installer for your Mac](https://github.com/mrdulasolutions/AstraOne/releases/latest).
 
 <p align="center">
   <a href="installer.png"><img src="installer.png" width="680" alt="Finder window with AstraOne on the left and Applications on the right above the Blue Ridge Mountains"></a>

@@ -2,12 +2,15 @@
 
 ## Unreleased
 
-Changes on `main` since the [Astra Dock v0.1.0 snapshot](https://github.com/mrdulasolutions/AstraOne/releases/tag/v0.1.0).
+## [0.6.0](https://github.com/mrdulasolutions/AstraOne/releases/tag/v0.6.0) — 2026-12-18
+
+AstraOne is the open-source, model-independent AI control layer for macOS. This is the first AstraOne release since [Astra Dock v0.1.0](https://github.com/mrdulasolutions/AstraOne/releases/tag/v0.1.0).
 
 ### Desktop experience
 
 - Open AstraOne from the macOS menu bar. Set up an agent, permissions and voice, then manage them in Settings.
 - Share one or multiple displays, draw temporary guides and follow the action cursor. The cursor distinguishes dispatched input from a verified result.
+- Keep actions on the selected display. Switching the shared monitor reconnects Gemini Live with the new view.
 - Open installed apps, navigate Finder, search with Spotlight, press named controls and fill fields or type into focused editors by voice.
 - Check for stable GitHub releases in About. Opt in to scheduled checks or automatic signed updates on quit.
 - Target supported apps by name and verify new tabs in Aside, Chrome, Safari, Edge and Brave.

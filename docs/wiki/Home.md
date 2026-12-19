@@ -1,8 +1,10 @@
 # AstraOne
 
-Control your Mac by voice. Say “Hey Astra” to open apps, navigate Finder, type into documents and act across displays. Interrupt a task with a new instruction or press **⌘ Esc** to stop. This wiki follows the development branch.
+**AstraOne is the open-source, model-independent AI control layer for macOS.**
 
-[Get started](https://github.com/mrdulasolutions/AstraOne/wiki/Getting-Started) · [Source code](https://github.com/mrdulasolutions/AstraOne) · [Unreleased changes](https://github.com/mrdulasolutions/AstraOne/blob/main/CHANGELOG.md)
+Choose a hosted provider, use a signed-in CLI or run a model locally. Say “Hey Astra” to open apps, navigate Finder, type into documents and act across displays. Interrupt a task with a new instruction or press **⌘ Esc** to stop.
+
+[Download for Mac](https://github.com/mrdulasolutions/AstraOne/releases/latest) · [Get started](https://github.com/mrdulasolutions/AstraOne/wiki/Getting-Started) · [Source code](https://github.com/mrdulasolutions/AstraOne) · [Changelog](https://github.com/mrdulasolutions/AstraOne/blob/main/CHANGELOG.md)
 
 ![AstraOne menu](https://raw.githubusercontent.com/mrdulasolutions/AstraOne/main/docs/astraone.png)
 

@@ -1,6 +1,6 @@
 # Getting started
 
-The current interface is available from [source](https://github.com/mrdulasolutions/AstraOne/wiki/Building). The older Astra Dock download has a different setup flow.
+[Download AstraOne for macOS 13 or later](https://github.com/mrdulasolutions/AstraOne/releases/latest). In **Apple menu → About This Mac**, look for **Chip** (Apple silicon, `arm64`) or **Processor** (Intel, `x64`). Open the matching DMG, drag AstraOne to Applications and launch it from there. You can also [build from source](https://github.com/mrdulasolutions/AstraOne/wiki/Building).
 
 ## 1. Choose your agent
 

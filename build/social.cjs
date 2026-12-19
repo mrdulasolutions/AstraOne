@@ -28,11 +28,13 @@ async function paint(sky, tile) {
   ctx.font = '700 128px system-ui';
   ctx.letterSpacing = '-3px';
   ctx.fillText('AstraOne', 91, 247);
-  ctx.font = '510 57px system-ui';
+  ctx.font = '540 49px system-ui';
   ctx.letterSpacing = '-0.65px';
   ctx.fillStyle = '#e1eaff';
-  ctx.fillText('Control your Mac', 96, 343);
-  ctx.fillText('with your voice.', 96, 409);
+  ctx.fillText('The AI control layer for macOS', 96, 334);
+  ctx.font = '490 34px system-ui';
+  ctx.letterSpacing = '0px';
+  ctx.fillText('Open source  ·  Model independent', 97, 396);
   return canvas.toDataURL('image/jpeg', 0.96);
 }
 

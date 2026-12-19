@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="brand/social-preview.jpg" width="100%" alt="AstraOne — Control your Mac with your voice.">
+  <img src="brand/social-preview.jpg" width="100%" alt="AstraOne — The open-source, model-independent AI control layer for macOS.">
 </p>
 <p align="center">
   <a href="https://github.com/mrdulasolutions/AstraOne/actions/workflows/ci.yml"><img src="https://github.com/mrdulasolutions/AstraOne/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI on main"></a>
@@ -19,7 +19,13 @@
   <a href="SPONSOR.md">Sponsor</a>
 </p>
 
-**Say “Hey Astra” from any Mac app.** Open a browser tab, find a file, fill a form or dictate into a document. AstraOne lives in your menu bar and controls the mouse and keyboard across displays. Astra has its own cursor for clicks and scrolling. Interrupt with a correction or press **⌘ Esc** to stop.
+**AstraOne is the open-source, model-independent AI control layer for macOS.**
+
+Say **“Hey Astra, click Show more”** while you’re reading, or ask Astra to find a file, fill out a form or type into Pages. Watch its cursor move across your chosen display. Speak a correction mid-task or press **⌘ Esc** to stop.
+
+Keep everyday commands local. For tasks that need a model, bring OpenAI, Claude, Gemini or Grok, connect Codex or Claude Code, or run Ollama on your Mac. Switch models without setting up your tools and permissions again.
+
+**[Download for Apple silicon](https://github.com/mrdulasolutions/AstraOne/releases/download/v0.6.0/AstraOne-0.6.0-arm64.dmg)** · **[Download for Intel](https://github.com/mrdulasolutions/AstraOne/releases/download/v0.6.0/AstraOne-0.6.0-x64.dmg)** · [v0.6.0 release notes](https://github.com/mrdulasolutions/AstraOne/releases/tag/v0.6.0)
 
 ## Give Astra a task
 
@@ -60,23 +66,13 @@ After [setup](#quick-start), open the [local demo](docs/wiki/Use-Cases.md#fill-a
 
 **Choose how much control to hand over.** Start in **Ask first** and review each desktop action. Use **Full Bypass** for an uninterrupted session or **Guide only** when you want Astra to point things out while you drive.
 
-**Bring your own AI.** AstraOne is open source. Connect OpenAI, Claude, Gemini or Grok, use your signed-in Codex or Claude Code CLI, or run a model locally with Ollama. Connect tools with MCP and exchange tasks with other agents over A2A.
-
 [See the approval flow](docs/screenshots.md#desktop-actions) · [Compare models](docs/wiki/Connectors.md) · [What leaves your Mac?](PRIVACY.md)
-
-> [!NOTE]
-> **Development preview.** Build from source for the experience shown here. The older Astra Dock download predates AstraOne’s current interface. Apple silicon is the tested target.
 
 ## Quick start
 
-Use macOS 13 or later, Xcode Command Line Tools, Node.js 22.12 or newer and npm. CI uses Node 24.
-
-```sh
-git clone https://github.com/mrdulasolutions/AstraOne.git
-cd AstraOne
-npm ci
-npm start
-```
+1. Check **Apple menu → About This Mac**. Choose Apple silicon for an Apple M-series chip or Intel for an Intel processor. Both builds require macOS 13 or later.
+2. Open the downloaded DMG, drag **AstraOne** into **Applications**, then open it there.
+3. Select a model or skip that step. Follow the [permission guide](docs/wiki/Getting-Started.md) and choose the display you want Astra to see.
 
 ### Your first voice command
 
@@ -137,15 +133,24 @@ A standard chat request can send a fresh frame of the selected display to your m
 
 Open **Settings → About → Software updates** to check the latest stable GitHub release. Signed Mac builds can check automatically or download a verified update and install it when you quit. Manual checks are the default.
 
-## Installer preview
+## Installer
 
 <p align="center">
   <a href="docs/screenshots.md"><img src="docs/installer.png" width="680" alt="AstraOne in Finder with a star trail pointing toward the Applications folder"></a>
 </p>
 
-This is the Finder window from a local DMG. The redesigned installer hasn't shipped yet. [Tour setup, screen sharing, approvals and settings](docs/screenshots.md).
+[Tour setup, screen sharing, approvals and settings](docs/screenshots.md).
 
 ## Work on AstraOne
+
+Use macOS 13 or later, Xcode Command Line Tools, Node.js 22.12 or newer and npm. CI uses Node 24.
+
+```sh
+git clone https://github.com/mrdulasolutions/AstraOne.git
+cd AstraOne
+npm ci
+npm start
+```
 
 ```sh
 npm run check
@@ -153,7 +158,7 @@ npm run test:pointer
 npm run test:desktop
 ```
 
-[Report a bug or suggest a workflow](https://github.com/mrdulasolutions/AstraOne/issues/new/choose) · [Developer guide](DEVELOPER.md) · [Contributing](CONTRIBUTING.md) · [Unreleased changes](CHANGELOG.md) · [Security reports](SECURITY.md) · [Wiki](https://github.com/mrdulasolutions/AstraOne/wiki)
+[Report a bug or suggest a workflow](https://github.com/mrdulasolutions/AstraOne/issues/new/choose) · [Developer guide](DEVELOPER.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Security reports](SECURITY.md) · [Wiki](https://github.com/mrdulasolutions/AstraOne/wiki)
 
 ## Sponsor AstraOne
 

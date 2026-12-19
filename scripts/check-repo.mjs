@@ -13,10 +13,19 @@ assert.equal(pkg.license, 'Apache-2.0');
 for (const field of ['name', 'license', 'version']) {
   assert.equal(lock.packages[''][field], pkg[field], 'Update package-lock.json for ' + field);
 }
+// Check the project notice separately so the Apache terms stay byte-for-byte intact.
+const attribution = [pkg.productName, pkg.build.copyright, pkg.homepage];
+assert.equal(pkg.build.copyright, 'Copyright © 2027 ' + pkg.author.name + '.');
+assert.equal(pkg.homepage, pkg.author.url);
+assert.ok(read('NOTICE').startsWith(attribution.join('\n') + '\n'), 'NOTICE must match package metadata');
+const license = read('LICENSE');
+const projectNotice = attribution.join('\n   ');
+assert.ok(license.includes(projectNotice), 'Missing AstraOne copyright or website in LICENSE');
+const template = license.replace(projectNotice, 'Copyright [yyyy] [name of copyright owner]');
 assert.equal(
-  createHash('sha256').update(read('LICENSE')).digest('hex'),
+  createHash('sha256').update(template).digest('hex'),
   'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30',
-  'LICENSE must match https://www.apache.org/licenses/LICENSE-2.0.txt',
+  'Outside the project notice, LICENSE must match https://www.apache.org/licenses/LICENSE-2.0.txt',
 );
 for (const file of ['LICENSE', 'NOTICE', 'NOTICE.md']) {
   assert.ok(

@@ -49,9 +49,9 @@ test('Reject invalid native input and marks before dispatching', () => {
   assert.throws(() => validate('astra.annotate', { ...click, action: 'circle', width: 2000 }));
 });
 
-test('Bypass is off by default and expires even if a timer is delayed', () => {
-  let now = 10;
-  const s = createSession({ now: () => now, duration: 1000 });
+test('Bypass starts off, has no deadline and stays local until revoked', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 10 });
+  const s = createSession();
   assert.equal(s.bypass('astra.desktop', click, 'local'), false);
   s.set(true);
   for (const action of ['click', 'move', 'scroll', 'doubleClick', 'rightClick', 'type', 'key']) {
@@ -62,11 +62,15 @@ test('Bypass is off by default and expires even if a timer is delayed', () => {
   assert.equal(s.bypass('astra.annotate', {}, 'live'), true);
   assert.equal(s.bypass('mcp.notes.write', {}, 'local'), true);
   assert.equal(s.bypass('mcp.notes.write', {}, 'mcp'), false);
-  now = 1011;
+  t.mock.timers.tick(86_400_000);
+  assert.equal(s.active(), true);
+  assert.equal(s.bypass('astra.desktop', click, 'live'), true);
+  assert.equal(createSession().active(), false);
+  s.set(false);
   assert.equal(s.bypass('astra.desktop', click, 'live'), false);
   s.set(true);
   s.set(false);
-  assert.equal(s.expires(), 0);
+  assert.equal(s.active(), false);
 });
 
 test('Native input maps mouse, keyboard and scroll commands to the driver', async () => {

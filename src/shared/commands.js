@@ -9,6 +9,7 @@ const desktopCommands = (() => {
     ['Safari', 'com.apple.Safari', 'safari'],
     ['Microsoft Edge', 'com.microsoft.edgemac', 'chromium', 'edge'],
     ['Brave Browser', 'com.brave.Browser', 'chromium', 'brave'],
+    ['Rex', 'com.superlogical.rex'],
     ['Finder', 'com.apple.finder'],
     ['Notes', 'com.apple.Notes', null, 'apple notes'],
     ['Calendar', 'com.apple.iCal'],

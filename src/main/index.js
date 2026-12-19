@@ -43,10 +43,10 @@ const { mark, clearGuide } = require('./guide');
 const { createSession } = require('./agents/session');
 let grantController = new AbortController();
 const inputSession = createSession({
-  onChange: (until) => {
+  onChange: (enabled) => {
     grantController.abort();
     grantController = new AbortController();
-    emitToRenderer('glass:bypass', until);
+    emitToRenderer('glass:bypass', enabled);
   },
 });
 const providers = {
@@ -97,6 +97,20 @@ function resetDisplayRequest() {
 let generation = 0;
 let external = new AbortController();
 const liveModel = 'gemini-3.1-flash-live-preview';
+function backupFor(prefs, primary) {
+  const id = prefs.backups?.[primary];
+  if (
+    !Object.hasOwn(catalog, id) ||
+    id === primary ||
+    catalog[id].cli ||
+    catalog[id].local ||
+    catalog[primary].cli ||
+    catalog[primary].local ||
+    !prefs['apiKey_' + id]
+  )
+    return null;
+  return { id, model: getModel(prefs, id) };
+}
 const getModel = (prefs, id) => prefs[id + 'Model'] || catalog[id]?.model || '';
 function serverAllowed(name, prefs = loadPrefs()) {
   const def = ASTRA_SERVER_TOOLS.find((d) => d.name === name);
@@ -404,6 +418,8 @@ function sanitizeApiKey(raw) {
 function setApiKey(provider, key) {
   const prefs = loadPrefs();
   const clean = sanitizeApiKey(key);
+  // Saving a cloud dictation key must never silently move local playback off device.
+  if (provider === 'elevenlabs') prefs.replyEngine = output.settings(prefs).engine;
   prefs[`apiKey_${provider}`] = encryptKey(clean);
   savePrefs(prefs);
 }
@@ -413,6 +429,8 @@ function getApiKey(provider) {
   return sanitizeApiKey(decryptKey(prefs[`apiKey_${provider}`] || ''));
 }
 
+const output = require('./speech/output');
+const spokenReply = output.createOutput();
 let speech;
 let pillWindowSize = { width: 432, height: 430 };
 let moved = false;
@@ -504,7 +522,7 @@ function desktopOptions(prefs) {
     displayId: prefs.displayId ?? options?.displayId ?? screen.getPrimaryDisplay().id,
     picker: supportsPicker,
     setupStep: prefs.setupStep || 'models',
-    version: app.getVersion(),
+    version: require('../../package.json').version,
   };
 }
 function saveOptions(changes) {
@@ -587,7 +605,7 @@ function createWindow() {
   mainWindow.webContents.on('render-process-gone', doPanic);
   mainWindow.webContents.on('did-start-navigation', () => {
     speech?.stop();
-    if (live || feed || inputSession.expires() || agentRouter?.isRunning()) doPanic();
+    if (live || feed || inputSession.active() || agentRouter?.isRunning()) doPanic();
   });
   mainWindow.webContents.on('will-navigate', (e) => e.preventDefault());
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -663,6 +681,7 @@ function cancelRun() {
 }
 
 function doPanic() {
+  spokenReply.stop();
   speech?.stop();
   generation++;
   inputSession.set(false);
@@ -889,8 +908,10 @@ async function useDesktop(id, args, signal, origin) {
   }
 }
 
+const connections = require('./tools/connections');
 function initAgentStack() {
   toolRegistry = createRegistry();
+  connections.configure(toolRegistry, loadPrefs(), decryptKey);
   toolPermissions = createPermissions({
     getToolPolicy: (toolId) => loadPrefs().toolPolicies?.[toolId] || null,
     getServerPolicy: (serverId) => loadPrefs().serverPolicies?.[serverId] || null,
@@ -1141,18 +1162,21 @@ function setupIpc() {
     if (!enabled) return inputSession.set(false);
     const start = generation;
     if (!mainWindow.isVisible() || pendingApprovals.size || agentRouter.isRunning() || live) return 0;
-    const provider = catalog[loadPrefs().provider];
+    const prefs = loadPrefs();
+    const provider = catalog[prefs.provider];
+    const fallback = backupFor(prefs, prefs.provider);
     const choice = await dialog.showMessageBox(mainWindow, {
       type: 'warning',
-      buttons: ['Keep asking', 'Enable for 15 minutes', ...(supportsPicker ? ['Choose a window instead'] : [])],
+      buttons: ['Keep asking', 'Enable Full Bypass', ...(supportsPicker ? ['Choose a window instead'] : [])],
       defaultId: 0,
       cancelId: 0,
-      message: 'Enable Full Bypass for 15 minutes?',
+      message: 'Enable Full Bypass without a time limit?',
       detail:
         'Your requests, recent messages, tool results and shared frames go to ' +
         (provider.local ? 'your local ' : '') +
         provider.name +
-        '.\n\nAll enabled tools can run without further approval, including screen inspection, clicks, typing, connected MCP tools and actions that send or delete data. This overrides per-tool prompts and continues into Gemini Live if you start it with display sharing. macOS permissions still apply. Press ⌘ Esc to stop.' +
+        (fallback ? ' or ' + catalog[fallback.id].name + ' as backup' : '') +
+        '.\n\nAll enabled tools can run without further approval, including screen inspection, clicks, typing, connected MCP tools and actions that send or delete data. This overrides per-tool prompts and continues into Gemini Live if you start it with display sharing. macOS permissions still apply. Choose Require approval or press ⌘ Esc to stop. Quitting or changing providers also ends Bypass.' +
         (supportsPicker ? ' Choosing a window keeps sharing view-only.' : ''),
     });
     if (generation !== start || !mainWindow.isVisible() || provider !== catalog[loadPrefs().provider]) return 0;
@@ -1185,7 +1209,7 @@ function setupIpc() {
         control &&
         options.scope !== 'picker' &&
         !feed?.viewOnly &&
-        inputSession.expires()
+        inputSession.active()
       );
       if (feed) endFeed(transfer);
       else if (!transfer) inputSession.set(false);
@@ -1237,16 +1261,18 @@ function setupIpc() {
           {
             ...spec,
             model: getModel(prefs, id),
+            backup: backupFor(prefs, id)?.id || '',
             hasKey: !!prefs['apiKey_' + id],
           },
         ]),
       ),
       liveModel: prefs.liveModel || liveModel,
-      bypassUntil: inputSession.expires(),
+      bypassEnabled: inputSession.active(),
       platform: process.platform,
       openrouterModel: prefs.openrouterModel || DEFAULT_OPENROUTER_MODEL,
       pillOpacity: clampOpacity(prefs.pillOpacity ?? DEFAULT_PILL_OPACITY),
       elevenlabsVoiceId: prefs.elevenlabsVoiceId || DEFAULT_ELEVENLABS_VOICE_ID,
+      replyOptions: output.settings(prefs),
       ttsAutoSpeak: Boolean(prefs.ttsAutoSpeak),
       provider: prefs.provider || 'openrouter',
       anthropicModel: prefs.anthropicModel || '',
@@ -1309,6 +1335,8 @@ function setupIpc() {
     }
     const prefs = loadPrefs();
     delete prefs[`apiKey_${providerId}`];
+    for (const [primary, id] of Object.entries(prefs.backups || {}))
+      if (id === providerId || primary === providerId) delete prefs.backups[primary];
     savePrefs(prefs);
     return { ok: true };
   });
@@ -1361,7 +1389,19 @@ function setupIpc() {
     }
   });
 
+  ipcMain.handle('speech:voices', () => output.installedVoices().catch(() => []));
+  ipcMain.on('speech:stopReply', () => spokenReply.stop());
+  ipcMain.handle('speech:replyOptions', (_, options) => {
+    const prefs = loadPrefs();
+    prefs.replyEngine = options.engine === 'elevenlabs' ? 'elevenlabs' : 'system';
+    prefs.systemVoice = String(options.voice || '').slice(0, 80);
+    prefs.systemRate = Number(options.rate);
+    savePrefs(prefs);
+    return output.settings(prefs);
+  });
   ipcMain.handle('glass:speakText', async (_e, payload) => {
+    const options = output.settings(loadPrefs());
+    if (options.engine === 'system') return spokenReply.speak(payload?.text, options);
     const apiKey = getApiKey('elevenlabs');
     if (!apiKey) return { ok: false, error: 'No ElevenLabs API key. Add one in Settings.' };
     const prefs = loadPrefs();
@@ -1426,6 +1466,7 @@ function setupIpc() {
     }
     try {
       const out = await agentRouter.run({
+        backup: backupFor(prefs, providerId),
         providerId,
         model,
         prompt: String(payload.prompt || ''),
@@ -1488,6 +1529,16 @@ function setupIpc() {
     return { ok: true };
   });
 
+  ipcMain.handle('glass:backup', (_, { primary, id }) => {
+    const prefs = loadPrefs();
+    if (agentRouter.isRunning() || live) return false;
+    if (!Object.hasOwn(catalog, primary) || typeof id !== 'string') return false;
+    prefs.backups = { ...prefs.backups, [primary]: id };
+    if (id && !backupFor(prefs, primary)) return false;
+    if (prefs.provider === primary) inputSession.set(false);
+    savePrefs(prefs);
+    return true;
+  });
   ipcMain.handle('glass:setProviderModel', (_e, payload = {}) => {
     const providerId = String(payload.providerId || '');
     if (!Object.hasOwn(catalog, providerId)) {
@@ -1534,6 +1585,30 @@ function setupIpc() {
   });
 
   // ——— MCP server management ———
+
+  ipcMain.handle('glass:connections', (_, change) => {
+    const prefs = loadPrefs();
+    const installed = fs.existsSync(connections.rex);
+    if (change) {
+      if (live || agentRouter.isRunning()) return { error: 'Finish the current task first.' };
+      if (change.type === 'rex') prefs.rexSessions = installed && change.on === true;
+      else if (change.type === 'agent') {
+        try {
+          const address = change.url ? connections.endpoint(change.url) : '';
+          if (change.token && !safeStorage.isEncryptionAvailable())
+            return { error: 'Unlock Keychain before saving a token.' };
+          prefs.agentToken = address && change.token ? encryptKey(sanitizeApiKey(change.token)) : '';
+          prefs.agentEndpoint = address;
+        } catch {
+          return { error: 'Enter an HTTPS or loopback HTTP endpoint without credentials, query or fragment.' };
+        }
+      } else return { error: 'Unknown connection.' };
+      inputSession.set(false);
+      savePrefs(prefs);
+      connections.configure(toolRegistry, prefs, decryptKey);
+    }
+    return { installed, rex: !!prefs.rexSessions, url: prefs.agentEndpoint || '' };
+  });
 
   ipcMain.handle('glass:listMcpServers', () => {
     if (!mcpClient) return { ok: true, servers: [] };
@@ -1783,6 +1858,7 @@ else
   });
 
 app.on('before-quit', () => {
+  spokenReply.stop();
   endFeed();
   speech?.stop();
   cancelRun();

@@ -6,9 +6,9 @@
 | --- | --- |
 | Guide only | Enables guidance and read tools. Desktop control and write or execution tools are unavailable. |
 | Ask first | Review each desktop action. Other tools follow the policy in Settings. |
-| Full Bypass | After confirmation, enabled tools in user-initiated tasks can run for up to 15 minutes without another in-app approval. |
+| Full Bypass | After confirmation, enabled tools in user-initiated tasks can run without another in-app approval. There is no countdown. |
 
-Bypass can include typing, sending data, modifying files or deleting data via a connected tool. macOS permission prompts still apply. External MCP requests never inherit the grant. Choose **Require approval** to revoke it early. **⌘ Esc** also ends live media and cancels the task.
+Bypass can include typing, sending data, modifying files or deleting data via a connected tool. macOS permission prompts still apply. External MCP requests never inherit the grant. Choose **Require approval** to turn it off. Changing providers, ending a display session or quitting also clears it. The separate per-server approval in Ask first still lasts 15 minutes. **⌘ Esc** also ends live media and cancels the task.
 
 ## Follow the cursor
 

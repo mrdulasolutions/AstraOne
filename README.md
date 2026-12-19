@@ -71,7 +71,7 @@ Choose a [model that supports vision and tools](docs/wiki/Connectors.md), allow 
 | Work across two monitors with **All displays** | “Which of these two documents has the later revision date? Circle it.” |
 | Delegate a step in **Ask first** | “Click the search field and type ‘quarterly report’.” |
 
-For hands-free requests, enable the microphone and set up local **Hey Astra** recognition in Voice. Sharing and wake listening can start automatically once enabled and ready.
+For hands-free requests, enable the microphone and set up local **Hey Astra** recognition in Voice. Sharing and wake listening can start automatically once enabled and ready. Turn on **Stay awake** for follow-ups without a timer. Say **“Astra, go to sleep”** to return to wake-word listening. Nearby speech can trigger requests while awake.
 
 [First-run guide](docs/wiki/Getting-Started.md) · [Build a signed local copy](BUILDING.md) · [Resolve permission problems](docs/wiki/FAQ.md)
 
@@ -82,9 +82,11 @@ For hands-free requests, enable the microphone and set up local **Hey Astra** re
 | Hosted models | OpenAI, Anthropic, Gemini, Grok and OpenRouter |
 | Signed-in CLIs | Codex CLI and Claude Code |
 | Local models | Ollama and LM Studio |
-| Voice | Local Parakeet recognition, optional ElevenLabs dictation and speech, Gemini Live conversations |
+| Voice | Local Parakeet recognition, macOS voices, optional ElevenLabs dictation and speech, Gemini Live conversations |
 | Screens | One display, all connected displays, or a view-only system picker on supported Macs |
 | Tools | Connect local or remote MCP servers, or expose selected AstraOne tools on loopback |
+
+In **Models**, save a second API key with **Save without switching**. Choose a backup for the primary provider to retry temporary outages. In **Connections**, add Aside, list Rex sessions, set up Codex or delegate a text task to an A2A agent.
 
 Model support for images and tools varies. [Compare providers](docs/wiki/Connectors.md) · [Configure MCP](docs/wiki/MCP-Servers.md)
 
@@ -92,7 +94,7 @@ Model support for images and tools varies. [Compare providers](docs/wiki/Connect
 
 Press **⌘ Esc** to stop work, end sharing and listening, and revoke temporary grants. Closing the menu leaves active sessions running.
 
-**Ask first** is the default for desktop actions. **Full Bypass** lets a user-initiated task use enabled tools for 15 minutes, including tools that send or delete data. macOS permissions and separate requests from external agents still apply. Stop cannot undo completed actions.
+**Ask first** is the default for desktop actions. **Full Bypass** lets a user-initiated task use enabled tools without a time limit for this session, including tools that send or delete data. Choose **Require approval** to turn it off. Quitting clears the grant. macOS permissions and separate requests from external agents still apply. Stop cannot undo completed actions.
 
 A standard chat request can send a fresh frame of the selected display to your model on each turn. Gemini Live can stream microphone audio and display frames continuously. [Review data flows](PRIVACY.md) before sharing sensitive material.
 

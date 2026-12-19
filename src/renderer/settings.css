@@ -925,3 +925,48 @@ footer .primary {
   color: #994401;
   font-weight: 550;
 }
+
+.resourceLinks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 22px 0;
+}
+.resourceLinks a {
+  padding: 12px 14px;
+  background: #f6f7fb;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  font-weight: 550;
+  text-decoration: none;
+}
+.resourceLinks a:hover {
+  background: #eeedff;
+}
+#quickConnections .setting > span,
+.growField {
+  flex: 1;
+  min-width: 0;
+}
+#quickConnections button,
+#previewVoice {
+  flex-shrink: 0;
+}
+#backupProvider {
+  min-width: 154px;
+  max-width: 195px;
+}
+#systemOptions label {
+  min-width: 0;
+}
+#systemOptions select {
+  width: 100%;
+}
+#delegateForm label {
+  display: grid;
+  gap: 5px;
+  margin-bottom: 10px;
+}
+#codexSetup {
+  margin: 12px 0;
+}

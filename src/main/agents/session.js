@@ -1,24 +1,17 @@
 'use strict';
 
-// This grant is never persisted or shared with the inbound MCP server.
-function createSession({ now = Date.now, duration = 15 * 60 * 1000, onChange = () => {} } = {}) {
-  let until = 0;
-  let timer;
-  function set(enabled) {
-    clearTimeout(timer);
-    until = enabled ? now() + duration : 0;
-    if (enabled) {
-      timer = setTimeout(() => set(false), duration);
-      timer.unref?.();
-    }
-    onChange(until);
-    return until;
+// Local grant only. Stop, a session boundary or an explicit revoke ends it.
+function createSession({ onChange = () => {} } = {}) {
+  let enabled = false;
+  function set(value) {
+    enabled = value === true;
+    onChange(enabled);
+    return enabled;
   }
-  // Called only after the router resolves an enabled tool in the registry.
   function bypass(id, args, origin) {
-    return until > now() && (origin === 'local' || origin === 'live');
+    return enabled && (origin === 'local' || origin === 'live');
   }
-  return { set, bypass, expires: () => (until > now() ? until : 0) };
+  return { set, bypass, active: () => enabled };
 }
 
 module.exports = { createSession };

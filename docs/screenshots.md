@@ -57,13 +57,20 @@ Ask “Open a new tab in Aside” in **Ask first** mode. Inspect the proposed ac
 
 ## Settings
 
-Adjust pointer movement and drawings in **General**. Choose a dictation engine in **Voice**, review data sharing in **Privacy**, or add an MCP server in **Connections**.
+Adjust pointer movement and drawings in **General**. Choose a Mac voice or ElevenLabs in **Voice**, review data sharing in **Privacy**, or add Aside, Rex, Codex and A2A in **Connections**.
 
 <p align="center">
   <a href="screenshots/general.png"><img src="screenshots/general.png" width="48%" alt="General settings for desktop control, pointer speed and annotations"></a>
   <a href="screenshots/voice.png"><img src="screenshots/voice.png" width="48%" alt="Voice settings for local dictation, spoken replies and wake listening"></a>
   <a href="privacy.png"><img src="privacy.png" width="48%" alt="Privacy settings showing what leaves the Mac"></a>
-  <a href="screenshots/mcp.png"><img src="screenshots/mcp.png" width="48%" alt="Connections settings for remote and local MCP servers"></a>
+  <a href="screenshots/mcp.png"><img src="screenshots/mcp.png" width="48%" alt="Connections settings with Aside, Rex, Codex, A2A and MCP"></a>
+</p>
+
+In **Models**, save a second provider without switching. Select it as a backup to allow retries. **About** links to the developer, guides and project on GitHub.
+
+<p align="center">
+  <a href="screenshots/models.png"><img src="screenshots/models.png" width="48%" alt="Models settings showing an optional backup provider"></a>
+  <a href="screenshots/about.png"><img src="screenshots/about.png" width="48%" alt="About AstraOne with MR Dula Solutions and project links"></a>
 </p>
 
 [First-run guide](wiki/Getting-Started.md) · [Desktop control](wiki/Agent-Mode.md) · [Privacy](../PRIVACY.md) · [Back to AstraOne](../README.md)

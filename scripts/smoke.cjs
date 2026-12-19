@@ -318,6 +318,37 @@ app
       await run('document.querySelector("[data-page=' + page + ']").click()');
       if (page === 'general') await run('changeOptions({pointer:true})');
       await shot(page);
+      if (page === 'voice') {
+        await until('systemVoices.length>0');
+        assert.equal(await run('$("replyEngine").value'), 'system');
+        await run('$("systemRate").value="220"; $("systemRate").dispatchEvent(new Event("change"))');
+        await until('api.getState().then(s=>s.replyOptions.rate===220)');
+        await run('$("stayAwake").click()');
+        await until('api.speechOptions().then(s=>s.stayAwake)');
+        await run('$("stayAwake").click()');
+      }
+      if (page === 'mcp') {
+        await click('codexModel');
+        assert.equal(await run('$("providerSelect").value'), 'codex');
+        await run('selectPage("mcp")');
+        await run('setReply("")');
+        await click('codexTools');
+        assert.equal(await run('$("agents").hidden'), false);
+        assert.ok((await run('api.connections({type:"agent",url:"http://example.org/rpc"})')).error);
+        await run('api.connections({type:"agent",url:"https://agent.example.com/rpc"})');
+        assert.equal(await run('api.connections().then(s=>s.url)'), 'https://agent.example.com/rpc');
+        await run('api.connections({type:"agent",url:""})');
+      }
+      if (page === 'about') {
+        assert.equal(await run('$("about").querySelectorAll("a").length'), 7);
+        assert.equal(await run('$("version").textContent'), 'Version ' + require('../package.json').version);
+        await run('api.setProviderApiKey({providerId:"xai", key:"offline-placeholder"})');
+        assert.equal(await run('api.backup("openai","xai")'), true);
+        assert.equal(await run('api.backup("ollama","xai")'), false);
+        assert.equal(await run('api.getState().then(s=>s.catalog.openai.backup)'), 'xai');
+        await run('api.clearProviderKey("xai")');
+        assert.equal(await run('api.getState().then(s=>s.catalog.openai.backup)'), '');
+      }
       if (page === 'general') await run('changeOptions({pointer:false})');
       if (page === 'privacy' || page === 'voice') {
         await run(
@@ -405,13 +436,12 @@ app
     await click('screen');
     await until('feed.ready');
     await run('document.querySelector("[data-mode=bypass]").click()');
-    await until('expiry>Date.now()');
-    const expires = await run('expiry');
+    await until('bypassEnabled');
     assert.ok(await run('api.startLive(true,true,feed.id).then(r=>r.ok)'));
     await until('!feed.active');
-    assert.equal(await run('api.getState().then(s=>s.bypassUntil)'), expires);
+    assert.equal(await run('api.getState().then(s=>s.bypassEnabled)'), true);
     await run('api.endLive()');
-    await until('!expiry');
+    await until('!bypassEnabled');
     await click('screen');
     await until('feed.ready');
     await click('btnPanic');

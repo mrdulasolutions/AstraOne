@@ -23,7 +23,7 @@ flowchart TD
 1. `src/renderer/overlay.js` owns the composer, approval card and in-memory turns. `src/preload/preload.js` exposes the IPC bridge. Validate inputs in the main process even if the renderer already checked them.
 2. `src/shared/commands.js` recognizes complete, standalone commands. The main process recomputes the plan from the prompt. A recognized command reaches the tool loop without a provider call or screen frame.
 3. `src/main/agents/router.js` owns one active run, a 90-second budget and up to eight model turns. Chat requests consume a fresh frame through `src/main/screen.js`. Tool output and screen content are untrusted.
-4. `src/main/tools/registry.js` translates tools for the provider. `permissions.js` resolves policies and cross-server escalation. `src/main/agents/session.js` scopes the temporary bypass grant. The inbound server never inherits it.
+4. `src/main/tools/registry.js` translates tools for the provider. `permissions.js` resolves policies and cross-server escalation. `src/main/agents/session.js` scopes the in-memory bypass grant without a timer. The inbound server never inherits it.
 5. `src/main/tools/builtins/desktop.js` validates arguments, waits for the action cursor and checks cancellation before input. A raw dispatch returns `verified: false`. `applications.js` uses catalog bundle IDs and fixed scripts for browser tab creation. Never interpolate user text into these scripts.
 6. `src/main/tools/auditLog.js` records outcome metadata and argument hashes. Avoid putting input content, credentials or raw provider responses in errors.
 

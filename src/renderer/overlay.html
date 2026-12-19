@@ -77,7 +77,7 @@
         ><button data-mode="ask">
           <svg aria-hidden="true"><use href="assets/icons.svg#shield-check" /></svg>Ask first</button
         ><button data-mode="bypass">
-          <svg aria-hidden="true"><use href="assets/icons.svg#shield-alert" /></svg>Bypass 15m
+          <svg aria-hidden="true"><use href="assets/icons.svg#shield-alert" /></svg>Bypass
         </button>
       </div>
       <p id="quickHelp"></p>
@@ -88,7 +88,7 @@
       </div>
       <div id="bypassBar" hidden>
         <svg aria-hidden="true"><use href="assets/icons.svg#shield-alert" /></svg><strong>Full Bypass</strong
-        ><span id="remaining"></span>
+        ><span>Until stopped</span>
         <div class="spacer"></div>
         <button id="revoke">Require approval</button>
       </div>
@@ -219,14 +219,17 @@
                   <svg aria-hidden="true"><use href="assets/icons.svg#shield-check" /></svg>Ask first
                 </button>
                 <button data-mode="bypass">
-                  <svg aria-hidden="true"><use href="assets/icons.svg#shield-alert" /></svg>Full Bypass · 15 min
+                  <svg aria-hidden="true"><use href="assets/icons.svg#shield-alert" /></svg>Full Bypass
                 </button>
               </div>
               <p id="modeHelp"></p>
             </div>
             <h3>Pointer</h3>
             <div class="group">
-              <label class="setting"><span>Show the AstraOne pointer<em>See where Astra acts and when input is sent.</em></span><input id="pointer" type="checkbox" /></label>
+              <label class="setting"
+                ><span>Show the AstraOne pointer<em>See where Astra acts and when input is sent.</em></span
+                ><input id="pointer" type="checkbox"
+              /></label>
               <label class="setting">Follow my cursor when idle<input id="follow" type="checkbox" /></label>
               <div class="setting">
                 Pointer speed
@@ -268,8 +271,8 @@
               <div class="setting">
                 <span
                   >Audio<em
-                    >Parakeet runs locally. Gemini Live streams audio to Google. Cloud dictation and spoken
-                    replies use ElevenLabs.</em
+                    >Parakeet runs locally. Gemini Live streams audio to Google. Replies can use a local Mac
+                    voice. Cloud dictation and optional cloud replies use ElevenLabs.</em
                   ></span
                 >
               </div>
@@ -291,9 +294,21 @@
             <h2>AstraOne</h2>
             <p id="version"></p>
             <p>
-              Click the AstraOne icon in your menu bar to ask a question, share a display or change settings.
+              Built by <a href="https://mrdula.solutions">MR Dula Solutions ↗</a> under Carolina Super
+              Intelligence. AstraOne brings voice, screen guidance and desktop control to your Mac.
             </p>
-            <p>© 2027 Carolina Super Intelligence, a DBA of MR Dula Enterprise, LLC.<br />Apache License 2.0 · mrdula.solutions</p>
+            <p>
+              © 2027 Carolina Super Intelligence, a DBA of MR Dula Enterprise, LLC.<br />Apache License 2.0 ·
+              mrdula.solutions
+            </p>
+            <div class="resourceLinks">
+              <a href="https://github.com/mrdulasolutions/AstraOne">AstraOne on GitHub ↗</a>
+              <a href="https://github.com/mrdulasolutions">Developer profile ↗</a>
+              <a href="https://github.com/mrdulasolutions/AstraOne/wiki">Guides &amp; setup ↗</a>
+              <a href="https://github.com/mrdulasolutions/AstraOne/issues">Report an issue ↗</a>
+              <a href="https://github.com/mrdulasolutions/AstraOne/blob/main/CHANGELOG.md">What’s new ↗</a>
+              <a href="https://github.com/mrdulasolutions/AstraOne/blob/main/LICENSE">Apache 2.0 license ↗</a>
+            </div>
             <button id="runSetup">Run setup again</button>
           </section>
           <section id="models">
@@ -334,8 +349,23 @@
             <label id="keyField">API key<input type="password" id="providerKey" autocomplete="off" /></label>
             <div class="row">
               <button class="primary" id="saveProvider">Use model</button>
+              <button
+                class="settingsOnly"
+                id="saveKeyOnly"
+                title="Save this key and model without switching providers"
+              >
+                Save without switching
+              </button>
               <button id="clearProvider">Remove key</button>
               <button id="discover">Check connection</button>
+            </div>
+            <div class="settingsOnly">
+              <div class="group" id="backupGroup">
+                <label class="setting"
+                  ><span>Backup provider<em id="backupHint"></em></span>
+                  <select id="backupProvider"></select
+                ></label>
+              </div>
             </div>
             <div id="scopeSetup" class="wizardOnly"></div>
             <div id="openrouter">
@@ -411,9 +441,19 @@
             </div>
             <div class="group">
               <label class="setting"
-                ><span>Speak replies<em id="speakerHint">Sends answer text to ElevenLabs.</em></span
+                ><span>Speak replies<em id="speakerHint">Use a voice on this Mac.</em></span
                 ><input type="checkbox" id="ttsAutoSpeak"
               /></label>
+            </div>
+            <div class="settingsOnly">
+              <div class="row">
+                <label class="growField">Reply voice<select id="replyEngine"></select></label>
+                <button id="previewVoice">Preview voice</button>
+              </div>
+              <div class="pair" id="systemOptions">
+                <label>Mac voice<select id="systemVoice"></select></label>
+                <label>Speed<select id="systemRate"></select></label>
+              </div>
             </div>
             <p id="voiceNote"></p>
             <label class="setting group"
@@ -425,9 +465,18 @@
                 <option value="short">Astra or Hey Astra</option>
               </select></label
             >
+            <label class="setting group">
+              <span
+                >Stay awake after “Hey Astra”<em
+                  >Keep listening beyond 20 seconds. Nearby speech can become a request, including in
+                  Bypass.</em
+                ></span
+              >
+              <input type="checkbox" id="stayAwake" />
+            </label>
             <p>
-              Parakeet Unified listens locally in English. After the wake phrase, your words go to your selected
-              model as text. Follow-ups stay active for 20 seconds. Say “Astra, stop” to end the session.
+              Parakeet listens locally in English. After waking, commands can go to your model as text. Say
+              “Astra, go to sleep” for standby or “Astra, stop” to end the session.
             </p>
             <select id="dictationEngine" hidden>
               <option value="unified">Unified</option>
@@ -441,7 +490,7 @@
               <label>Live model<input id="liveModel" spellcheck="false" /></label>
               <h2>Dictation &amp; spoken answers</h2>
               <p>
-                Cloud dictation sends recordings to ElevenLabs. Speak sends answer text.
+                ElevenLabs receives recordings for cloud dictation and answer text when selected for replies.
                 <a id="linkElevenLabsKeys" href="https://elevenlabs.io/app/settings/api-keys">Get a key ↗</a>
               </p>
               <div class="settings-grid settings-grid--audio">
@@ -568,7 +617,9 @@
             </div>
             <div class="settingsOnly">
               <h2>Tool permissions</h2>
-              <p>Full Bypass overrides these prompts for your tasks while the timer is active.</p>
+              <p>
+                Full Bypass overrides these prompts for your tasks until you turn it off or end the session.
+              </p>
               <ul class="model-list" id="toolList"></ul>
               <h2>Recent activity</h2>
               <ul id="auditList"></ul>
@@ -576,8 +627,41 @@
           </section>
           <section id="mcp" hidden>
             <h2>Connections</h2>
-            <p>Connect a trusted MCP server, then choose which tools to register.</p>
-            <details class="mcp-add-form" id="mcpAddRemoteForm" open>
+            <p>Connect an app, then ask Astra to use it. Review tools before registering them.</p>
+            <div class="group" id="quickConnections">
+              <div class="setting">
+                <span>Aside<em>Browser agent and browser tools via local MCP.</em></span
+                ><button id="addAside">Add Aside</button>
+              </div>
+              <div class="setting">
+                <span>Rex<em id="rexHint">List terminal session names and IDs, without pane contents.</em></span
+                ><button id="toggleRex">Connect</button>
+              </div>
+              <div class="setting">
+                <span>Codex<em>Use the signed-in CLI or let Codex call AstraOne.</em></span>
+                <button id="codexModel">Use as model</button><button id="codexTools">MCP setup</button>
+              </div>
+            </div>
+            <details class="mcp-add-form" id="delegateForm">
+              <summary>Agent to agent · A2A 1.0</summary>
+              <p>
+                Delegate a text task to a trusted JSON-RPC agent. The agent may act remotely. Stop cannot recall
+                a submitted task. Full Bypass skips confirmation.
+              </p>
+              <label
+                >Agent endpoint<input
+                  type="url"
+                  id="agentEndpoint"
+                  spellcheck="false"
+                  placeholder="https://agent.example.com/rpc"
+              /></label>
+              <label>Bearer token (optional)<input type="password" id="agentToken" autocomplete="off" /></label>
+              <div class="row">
+                <button id="connectAgent">Connect agent</button
+                ><button id="removeAgent" hidden>Disconnect</button>
+              </div>
+            </details>
+            <details class="mcp-add-form" id="mcpAddRemoteForm">
               <summary>Remote server</summary>
               <div class="mcp-form-grid">
                 <label class="field">
@@ -700,6 +784,13 @@
                   Rotate
                 </button>
               </div>
+              <div id="codexSetup" hidden>
+                <p>
+                  Set ASTRAONE_TOKEN in the environment that launches Codex, then run this command in Terminal.
+                  The command contains no token.
+                </p>
+                <button id="copyCodex">Copy Codex setup command</button>
+              </div>
               <details class="acp-snippets" id="acpSnippets" hidden>
                 <summary>Config snippets — paste into your agent</summary>
                 <div class="acp-snippet-block">
@@ -776,6 +867,7 @@
     <script src="live.js"></script>
     <script src="access.js"></script>
     <script src="choices.js"></script>
+    <script src="connections.js"></script>
     <script src="settings.js"></script>
     <script src="../shared/commands.js"></script>
     <script src="overlay.js"></script>

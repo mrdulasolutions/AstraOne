@@ -52,7 +52,7 @@ test('Landing precedes input and uses the same desktop point, including negative
   assert.deepEqual(log.slice(1), [point, 'left', 'sent']);
   assert.equal(result.verified, false);
 });
-test('Stop or grant expiry during motion prevents dispatch', async () => {
+test('Stop or revocation during motion prevents dispatch', async () => {
   for (const revoke of [true, false]) {
     const { env, log } = setup();
     const stop = new AbortController(),

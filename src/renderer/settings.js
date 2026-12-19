@@ -80,6 +80,7 @@ function setupPage(page) {
   $('scope' + (wizard() ? 'Setup' : 'Home')).append($('scopePanel'));
   displayOptions();
   if (page === 'voice') {
+    if (!wizard() && !systemVoices.length) void loadSystemVoices();
     engines();
     api.speechOptions().then((s) => {
       speechModels = s;
@@ -251,9 +252,9 @@ function discloseLive() {
   $('disclosureDetail').textContent = catalog.gemini?.hasKey
     ? 'Voice only keeps your screen off. End Live stops both streams.'
     : 'Connect a Gemini key in Models to continue. Nothing is sent until you start Live.';
-  if (expiry > Date.now() && catalog.gemini?.hasKey)
+  if (bypassEnabled && catalog.gemini?.hasKey)
     $('disclosureDetail').textContent =
-      'Full Bypass continues with display sharing for the time remaining. Voice only or a window ends Bypass.';
+      'Full Bypass continues with display sharing. Voice only or a window ends Bypass.';
   $('privateChoice').hidden = !preferences.picker || preferences.scope === 'picker';
   $('agree').textContent =
     preferences.scope === 'picker'

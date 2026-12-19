@@ -8,6 +8,8 @@ function intent(text, mode, shortName) {
   const match = wakePrefix.exec(line);
   const rest = match ? line.slice(match[0].length).trim() : line;
   if (match && /^stop[.?!]*$/i.test(rest)) return { type: 'stop' };
+  if (mode === 'conversation' && match && /^(go to sleep|stand by|standby)[.?!]*$/i.test(rest))
+    return { type: 'idle' };
   if (mode === 'stopOnly') return null;
   if (mode === 'dictate') return { type: 'dictation', text: line };
   if (mode === 'standby' && (!match || (!shortName && !match[1]))) return null;

@@ -7,11 +7,13 @@ const send = (value) => port.postMessage(value);
 let engine,
   mode = 'standby',
   shortName = false,
+  stayAwake = false,
   timeout,
   installed = false;
 function change(next) {
   mode = next;
   clearTimeout(timeout);
+  if (mode === 'conversation' && stayAwake) return;
   if (mode === 'conversation' || mode === 'once' || mode === 'dictate') {
     timeout = setTimeout(() => {
       engine.reset();
@@ -37,7 +39,7 @@ function onSpeech(text) {
   const result = intent(text, mode, shortName);
   if (!result) return;
   if (result.type === 'wake' || result.type === 'command') change('conversation');
-  if (result.type === 'dictation') change('standby');
+  if (result.type === 'idle' || result.type === 'dictation') change('standby');
   send(result);
 }
 async function load({ dir, install, unified }) {
@@ -64,6 +66,7 @@ port.on('message', async ({ data }) => {
     if (data.type === 'mode') {
       engine.reset();
       early = false;
+      stayAwake = data.stayAwake === true;
       change(data.mode);
       shortName = data.shortName;
     } else if (data.type === 'audio') {

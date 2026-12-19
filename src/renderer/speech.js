@@ -6,6 +6,8 @@ function createSpeech({ changed, command, dictation, fail, idle }, bridge = wind
   let current,
     handsFree = false,
     shortName = false,
+    stayAwake = false,
+    guarded = false,
     phase = 'off',
     generation = 0;
   function display(value) {
@@ -34,7 +36,7 @@ function createSpeech({ changed, command, dictation, fail, idle }, bridge = wind
     if (!current) return;
     current.mode = mode;
     if (!current.ready) return;
-    input('mode', { mode, shortName });
+    input('mode', { mode: guarded ? 'stopOnly' : mode, shortName, stayAwake });
     display(mode);
   }
   function standby() {
@@ -163,6 +165,10 @@ function createSpeech({ changed, command, dictation, fail, idle }, bridge = wind
       handsFree = true;
       start('standby');
     },
+    followUps(on) {
+      stayAwake = !!on;
+      if (current) setMode(current.mode);
+    },
     phrase(short) {
       shortName = short;
       if (current) setMode(current.mode);
@@ -189,6 +195,7 @@ function createSpeech({ changed, command, dictation, fail, idle }, bridge = wind
     },
     // Allow a spoken stop but never feed an assistant's playback back as a new command.
     guard(on) {
+      guarded = on;
       if (!current?.ready) return;
       if (on) input('mode', { mode: 'stopOnly', shortName });
       else setMode(current.mode);

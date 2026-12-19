@@ -105,7 +105,7 @@ function showApprovalCard(descriptor) {
   $('approvalToolId').textContent =
     descriptor.toolId + (descriptor.serverId ? ` · ${descriptor.serverId}` : ` · ${descriptor.source || ''}`);
   $('approvalPreview').textContent =
-    (expiry > Date.now() && ['mcp', 'astra-server'].includes(descriptor.source)
+    (bypassEnabled && ['mcp', 'astra-server'].includes(descriptor.source)
       ? 'An external agent is requesting access outside your session. '
       : '') + (descriptor.previewText || descriptor.description || 'No preview available.');
   try {
@@ -138,6 +138,9 @@ function resolveApproval(decision) {
 function handleToolEvent(payload) {
   if (!payload) return;
   switch (payload.phase) {
+    case 'fallback':
+      setReply('Trying backup · ' + catalog[payload.providerId].name);
+      break;
     case 'thinking':
       setReply('Thinking…');
       break;
@@ -167,7 +170,7 @@ function handleToolEvent(payload) {
 let localCommands = false;
 let catalog = {},
   mode = 'ask',
-  expiry = 0;
+  bypassEnabled = false;
 let epoch = 0,
   job,
   historyTurns = [],
@@ -221,7 +224,10 @@ function selectPage(page) {
     void loadTools();
     void loadAuditLog();
   }
-  if (page === 'mcp') void loadMcpServers();
+  if (page === 'mcp') {
+    void loadMcpServers();
+    void updateConnections();
+  } else $('agentToken').value = '';
   if (page === 'agents') void loadAcpStatus();
   if (page === 'voice' && !wizard())
     api.getElevenLabsKeyPresent().then((k) => {
@@ -243,6 +249,7 @@ function closeSettings() {
   $('settingsPanel').classList.remove('wizard');
   updateMenu();
   guide.watch();
+  $('agentToken').value = '';
   $('providerKey').value = '';
   $('elevenlabsKey').value = '';
   $('acpTokenDisplay').textContent = '••••••••••';
@@ -266,6 +273,7 @@ function applyScreenAwareReplyCap() {
 function configureProvider(id) {
   const spec = catalog[id];
   $('providerSelect').value = id;
+  renderBackup(id);
   describeModel(spec, id);
   $('providerKey').value = '';
   $('modelId').value = spec.model;
@@ -288,6 +296,27 @@ function configureProvider(id) {
         ' on this computer. Choose a vision model with tool support for desktop tasks.'
       : 'Prompts, tool results and shared screen frames go to ' + spec.name + '.';
 }
+function renderBackup(id) {
+  const spec = catalog[id];
+  const hidden = !!(spec.local || spec.cli);
+  $('backupGroup').hidden = $('saveKeyOnly').hidden = hidden;
+  const backups = Object.entries(catalog).filter(
+    ([other, b]) => other !== id && b.hasKey && !b.local && !b.cli && b.model,
+  );
+  setChoices(
+    $('backupProvider'),
+    [
+      choice('', 'Off', 'No retry', 'shield-alert'),
+      ...backups.map(([other, b]) => choice(other, b.name, b.model)),
+    ],
+    spec.backup || '',
+  );
+  $('backupHint').textContent = backups.length
+    ? 'If ' +
+      spec.name +
+      ' is busy or offline, the backup can receive your request, recent history and shared frame. Applies to new chats and follow-ups.'
+    : 'Save a key for another API provider to enable automatic retry.';
+}
 async function refreshState() {
   const s = await api.getState();
   localCommands = s.platform === 'darwin';
@@ -295,6 +324,7 @@ async function refreshState() {
   currentModelId = s.openrouterModel;
   currentVoiceId = s.elevenlabsVoiceId;
   ttsAutoSpeak = s.ttsAutoSpeak;
+  renderReplyOptions(s.replyOptions);
   if (activeProvider !== s.provider) {
     feed.stop();
     historyTurns = [];
@@ -308,8 +338,10 @@ async function refreshState() {
   $('privacyModel').textContent = spec.local
     ? 'Requests go to the local ' + spec.name + ' server.'
     : 'Requests, recent messages, tool results and shared frames go to ' + spec.name + '.';
+  if (spec.backup) $('privacyModel').textContent += ' Backup provider: ' + catalog[spec.backup].name + '.';
   $('providerName').textContent = spec.name;
-  $('providerChip').title = spec.name + ' · ' + spec.model;
+  $('providerChip').title =
+    spec.name + ' · ' + spec.model + (spec.backup ? ' · Backup: ' + catalog[spec.backup].name : '');
   $('liveModel').value = s.liveModel;
   $('ttsAutoSpeak').checked = ttsAutoSpeak;
   $('elevenlabsKey').placeholder = (await api.getElevenLabsKeyPresent()).present
@@ -320,16 +352,16 @@ async function refreshState() {
     $('screen').title = $('screen').ariaLabel =
       'Share display with ' + spec.name + ' on every request and tool turn';
   updateMenu();
-  renderMode(s.bypassUntil);
+  renderMode(s.bypassEnabled);
   if (s.platform !== 'darwin')
     document.querySelectorAll('kbd').forEach((el) => {
       el.textContent = el.textContent.replace('⌘', 'Ctrl');
     });
   scheduleResizeToPill();
 }
-function renderMode(until) {
-  expiry = until;
-  if (until) mode = 'bypass';
+function renderMode(grant) {
+  bypassEnabled = !!grant;
+  if (grant) mode = 'bypass';
   else if (mode === 'bypass') mode = 'ask';
   $('mode').querySelector('span').textContent = 'Permissions';
   for (const btn of document.querySelectorAll('[data-mode]'))
@@ -340,18 +372,10 @@ function renderMode(until) {
     bypass: 'All enabled tools run without approval, including inspection and MCP. Press ⌘ Esc to stop.',
   }[mode];
   $('quickHelp').textContent = $('modeHelp').textContent;
-  $('mode').classList.toggle('bypass', !!until);
-  $('bypassBar').hidden = !until;
-  updateTimer();
+  $('mode').classList.toggle('bypass', !!grant);
+  $('bypassBar').hidden = !grant;
   updateMenu();
 }
-function updateTimer() {
-  if (!expiry) return;
-  const secs = Math.max(0, Math.ceil((expiry - Date.now()) / 1000));
-  $('remaining').textContent = Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
-}
-setInterval(updateTimer, 1000);
-
 let captionSide = '',
   liveTranscript = '';
 const live = createLive({
@@ -459,7 +483,7 @@ async function send(spoken) {
     const r = await job;
     if (ticket !== epoch) return;
     if (!r.ok) throw new Error(r.error || 'Request failed');
-    setReply('');
+    setReply(r.usedBackup ? 'Answered by backup · ' + catalog[r.usedBackup].name : '');
     voiceResult = voice;
     compactView(false);
     $('question').textContent = task;
@@ -543,17 +567,17 @@ function connect() {
         return setReply('Choose Full display under Privacy before enabling desktop control.');
       authorizing = true;
       updateMenu();
-      let until;
+      let grant;
       try {
-        until = await api.setBypass(b.dataset.mode === 'bypass');
+        grant = await api.setBypass(b.dataset.mode === 'bypass');
       } finally {
         authorizing = false;
         updateMenu();
       }
-      if (until === 'picker') return pickWindow();
-      if (b.dataset.mode === 'bypass' && !until) return;
+      if (grant === 'picker') return pickWindow();
+      if (b.dataset.mode === 'bypass' && !grant) return;
       mode = b.dataset.mode === 'guide' ? 'guide' : 'ask';
-      renderMode(until);
+      renderMode(grant);
     };
   wireProviderMenu();
   $('btnSettings').onclick = () =>
@@ -561,6 +585,39 @@ function connect() {
   for (const b of document.querySelectorAll('[data-page]')) b.onclick = () => selectPage(b.dataset.page);
   $('providerSelect').onchange = (e) => configureProvider(e.target.value);
   $('liveModel').onchange = (e) => api.setLiveModel(e.target.value);
+  $('saveKeyOnly').onclick = async () => {
+    const providerId = $('providerSelect').value;
+    const model = $('modelId').value.trim();
+    const key = $('providerKey').value.trim();
+    if (!key || !model) return setReply('Enter a model ID and a key.');
+    await api.setProviderApiKey({ providerId, key });
+    await api.setProviderModel({ providerId, model });
+    await refreshState();
+    setReply('Saved ' + catalog[providerId].name + '. ' + catalog[activeProvider].name + ' remains active.');
+  };
+  $('backupProvider').onchange = async (event) => {
+    const primary = $('providerSelect').value,
+      id = event.target.value;
+    if (
+      id &&
+      !confirm(
+        'Allow ' +
+          catalog[id].name +
+          ' to receive the request, recent context, tool definitions and shared screen frame if ' +
+          catalog[primary].name +
+          ' is unavailable? The backup can request tools under the current permission mode.',
+      )
+    )
+      return renderBackup(primary);
+    if (await api.backup(primary, id)) {
+      catalog[primary].backup = id;
+      if (primary === activeProvider) await refreshState();
+      setReply(id ? 'Backup enabled for ' + catalog[primary].name : 'Backup off');
+    } else {
+      renderBackup(primary);
+      setReply('Stop the current session or check your backup key before changing backups.');
+    }
+  };
   $('saveProvider').onclick = async () => {
     const providerId = $('providerSelect').value;
     const resumeSharing = wizard() && providerId !== activeProvider && feed.active && !feed.viewOnly;
@@ -580,7 +637,7 @@ function connect() {
     const id = $('providerSelect').value;
     if (!confirm('Remove the saved ' + catalog[id].name + ' key?')) return;
     await api.clearProviderKey(id);
-    catalog[id].hasKey = false;
+    await refreshState();
     configureProvider(id);
     setReply('Key removed');
   };
@@ -904,12 +961,49 @@ async function loadVoices(force) {
   renderVoiceMeta(currentVoiceId);
 }
 
-// ——— ElevenLabs: TTS playback ———
+// Spoken replies share one playback lifecycle across both engines.
+let speaking = false;
+let systemVoices = [];
+function renderReplyOptions({ engine, voice, rate }) {
+  setChoices(
+    $('replyEngine'),
+    [
+      choice('system', 'macOS', 'On this Mac', 'audio-lines'),
+      choice('elevenlabs', 'ElevenLabs', 'Cloud', 'audio-lines'),
+    ],
+    engine,
+  );
+  $('systemOptions').hidden = engine !== 'system';
+  $('speakerHint').textContent =
+    engine === 'system' ? 'Read answers on this Mac. No key needed.' : 'Send answer text to ElevenLabs.';
+  setChoices(
+    $('systemVoice'),
+    [
+      choice('', 'System default', 'macOS', 'audio-lines'),
+      ...systemVoices.map((v) => choice(v.name, v.name, v.language, 'audio-lines')),
+    ],
+    voice,
+  );
+  setChoices(
+    $('systemRate'),
+    ['Relaxed', 'Normal', 'Fast'].map((label, i) =>
+      choice([145, 180, 220][i], label, [145, 180, 220][i] + ' wpm', 'audio-lines'),
+    ),
+    String(rate),
+  );
+}
+async function loadSystemVoices() {
+  systemVoices = await api.systemVoices();
+  renderReplyOptions((await api.getState()).replyOptions);
+}
 
 function stopTts() {
   ++speechEpoch;
-  if (currentTtsAudio) {
+  if (speaking) {
+    api.stopReply();
     speech.guard(false);
+  }
+  if (currentTtsAudio) {
     try {
       currentTtsAudio.pause();
     } catch {}
@@ -919,7 +1013,9 @@ function stopTts() {
   updateSpeakBtn(false);
 }
 
-function updateSpeakBtn(speaking) {
+function updateSpeakBtn(on) {
+  speaking = on;
+  $('previewVoice').textContent = on ? 'Stop' : 'Preview voice';
   const btn = $('btnReplySpeak');
   if (!btn) return;
   btn.textContent = speaking ? 'Stop' : 'Speak';
@@ -930,22 +1026,24 @@ async function speakAnswer(text) {
   stopTts();
   if (!text || !text.trim()) return;
   const ticket = speechEpoch;
-  const r = await window.glass.speakText({ text });
+  updateSpeakBtn(true);
+  speech.guard(true);
+  const r = await api.speakText({ text }).catch(() => ({ ok: false, error: 'Unable to play voice.' }));
   if (ticket !== speechEpoch) return;
-  if (!r.ok) {
-    setReply(r.error || 'TTS failed');
+  if (!r.ok || !r.base64) {
+    stopTts();
+    if (!r.ok) setReply(r.error || 'TTS failed');
     return;
   }
   const audio = new Audio(`data:${r.mimeType || 'audio/mpeg'};base64,${r.base64}`);
   currentTtsAudio = audio;
-  speech.guard(true);
   audio.onended = audio.onerror = () => {
     if (audio === currentTtsAudio) stopTts();
   };
-  updateSpeakBtn(true);
   try {
     await audio.play();
   } catch (e) {
+    if (ticket !== speechEpoch) return;
     stopTts();
     setReply(`Playback failed: ${e.message || e}`);
   }
@@ -1090,7 +1188,7 @@ function renderAcpSnippets(port, token) {
   $('acpSnippetClaude').textContent = JSON.stringify(
     {
       mcpServers: {
-        'astraone': {
+        astraone: {
           type: 'http',
           url,
           headers: { Authorization: `Bearer ${t}` },
@@ -1103,8 +1201,8 @@ function renderAcpSnippets(port, token) {
   $('acpSnippetCodex').textContent =
     `[mcp_servers.astraone]\n` +
     `url = "${url}"\n` +
-    `bearer_token_env = "ASTRAONE_TOKEN"\n` +
-    `# then: export ASTRAONE_TOKEN="${t}"\n`;
+    `bearer_token_env_var = "ASTRAONE_TOKEN"\n` +
+    `# Set ASTRAONE_TOKEN in the environment that starts Codex.\n`;
   $('acpSnippetGeneric').textContent =
     `URL:        ${url}\n` +
     `Header:     Authorization: Bearer ${t}\n` +
@@ -1152,6 +1250,8 @@ async function loadAcpStatus() {
     const el = $(id);
     if (el) el.hidden = !r.enabled;
   }
+  $('codexSetup').hidden = !r.running;
+  if (r.running) $('copyCodex').dataset.port = r.port;
   if (r.enabled) {
     $('acpEndpoint').textContent = `http://127.0.0.1:${r.port}/  (loopback only)`;
     renderAcpToolList(r.tools || []);
@@ -1167,9 +1267,10 @@ async function loadMcpServers() {
   if (!host) return;
   const r = await window.glass.listMcpServers();
   const servers = (r?.ok && r.servers) || [];
+  $('addAside').hidden = servers.some((s) => s.id === 'aside');
   if (!servers.length) {
     host.innerHTML =
-      '<p class="model-hint">No MCP servers configured yet. Add one above to connect to Claude Code, a filesystem MCP, or any other stdio MCP server.</p>';
+      '<p class="model-hint">No MCP servers yet. Add Aside or configure a local or remote server.</p>';
     return;
   }
   // Detect the common gotcha: connected servers with zero registered tools.
@@ -1375,6 +1476,7 @@ function wire() {
 
   $('btnSettingsDone').onclick = () => ($('tools').hidden ? closeSettings() : guide.done());
 
+  document.querySelectorAll('#about a').forEach(wireExternalLink);
   wireExternalLink($('linkOpenRouter'));
   wireExternalLink($('linkOpenRouterModels'));
 
@@ -1480,10 +1582,23 @@ function wire() {
     });
   }
 
+  for (const id of ['replyEngine', 'systemVoice', 'systemRate'])
+    $(id).onchange = async () => {
+      stopTts();
+      const opts = await api.replyOptions({
+        engine: $('replyEngine').value,
+        voice: $('systemVoice').value,
+        rate: $('systemRate').value,
+      });
+      renderReplyOptions(opts);
+    };
+  $('previewVoice').onclick = () =>
+    speaking ? stopTts() : speakAnswer('Hi, I’m Astra. What would you like to do next?');
   const ttsToggle = $('ttsAutoSpeak');
   if (ttsToggle) {
     ttsToggle.addEventListener('change', async () => {
       ttsAutoSpeak = ttsToggle.checked;
+      if (!ttsAutoSpeak) stopTts();
       await window.glass.setTtsAutoSpeak(ttsToggle.checked);
     });
   }
@@ -1506,7 +1621,7 @@ function wire() {
   if (btnSpeak) {
     btnSpeak.addEventListener('click', () => {
       if (live.active) return;
-      if (currentTtsAudio) stopTts();
+      if (speaking) stopTts();
       else {
         const text = $('replyBody')?.textContent || '';
         if (text.trim()) void speakAnswer(text);
@@ -1549,6 +1664,7 @@ function wire() {
     await window.glass.setToolPolicy({ toolId: id, policy });
   });
 
+  wireConnections();
   // ——— MCP server settings ———
 
   $('btnMcpAdd')?.addEventListener('click', async () => {
@@ -1782,7 +1898,7 @@ function updateMenu(openSize = null) {
   const hearing = ['once', 'conversation', 'dictate'].includes(voicePhase);
   const running = document.body.classList.contains('busy');
   const awake = voicePhase !== 'off';
-  const bypass = expiry > Date.now();
+  const bypass = bypassEnabled;
   const sharing = feed.active || (live.active && $('liveLabel').textContent.includes('screen'));
   const spec = catalog[activeProvider];
   const needsSetup = spec && !spec.local && !spec.cli && !spec.hasKey;
@@ -1807,6 +1923,7 @@ function updateMenu(openSize = null) {
             : 'Screen shared on request'
         : 'Starting screen share…'
       : 'Screen sharing off';
+  if (spec?.backup && !live.active) $('contextText').textContent += ' · Backup: ' + catalog[spec.backup].name;
   api.activity({
     docked: compact(),
     openSize,
@@ -1836,7 +1953,9 @@ function updateMenu(openSize = null) {
     voicePhase === 'standby'
       ? 'On-device standby · Say “' + labels.standby + '”'
       : voicePhase === 'conversation'
-        ? 'Listening · Follow-ups for 20 seconds'
+        ? $('stayAwake').checked
+          ? 'Listening until stopped · Say “Astra, go to sleep”'
+          : 'Listening · Follow-ups for 20 seconds'
         : 'Parakeet · ' + (labels[voicePhase] || voicePhase);
   $('btnMic').classList.toggle('is-recording', voicePhase === 'dictate' || !!micRecorder);
   $('btnMic').querySelector('span').textContent =
@@ -1897,16 +2016,28 @@ function setupVoice() {
     ],
     'hey',
   );
-  const save = () => api.speechOptions({ shortName: $('wakePhrase').value === 'short', dictation });
+  const save = () =>
+    api.speechOptions({
+      shortName: $('wakePhrase').value === 'short',
+      stayAwake: $('stayAwake').checked,
+      dictation,
+    });
   const ready = api.speechOptions().then((options) => {
     speechModels = options;
     $('wakePhrase').value = options.shortName ? 'short' : 'hey';
     speech.phrase(options.shortName);
+    $('stayAwake').checked = options.stayAwake;
+    speech.followUps(options.stayAwake);
     dictation = options.dictation;
     $('dictationEngine').value = dictation;
     $('btnMic').title = dictation === 'cloud' ? 'Dictate with ElevenLabs' : 'Dictate locally with Parakeet';
     updateMenu();
   });
+  $('stayAwake').onchange = () => {
+    speech.followUps($('stayAwake').checked);
+    save();
+    updateMenu();
+  };
   $('wakePhrase').onchange = () => {
     speech.phrase($('wakePhrase').value === 'short');
     save();

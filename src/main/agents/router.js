@@ -98,13 +98,13 @@ function createRouter(deps) {
     const command = deps.plan?.(opts.prompt);
     if (command && (opts.control === false || opts.screen?.viewOnly))
       throw Error('Desktop actions are off. Leave Guide mode and view-only sharing to control an app.');
-    const providerId = opts.providerId || 'openrouter';
-    const model = opts.model;
-    const provider = providers[providerId];
+    let providerId = opts.providerId || 'openrouter';
+    let model = opts.model;
+    let provider = providers[providerId];
     if (!command && (!provider || typeof provider.chat !== 'function')) {
       throw new Error(`Unknown provider: ${providerId}`);
     }
-    const apiKey = command ? null : getProviderApiKey(providerId);
+    let apiKey = command ? null : getProviderApiKey(providerId);
     if (!command && provider.requiresKey !== false && !apiKey)
       throw new Error(`No API key configured for provider: ${providerId}`);
     if (!command && !model) throw new Error('Missing model id');
@@ -118,7 +118,7 @@ function createRouter(deps) {
       messages.push({
         role: 'system',
         content:
-          'Full Bypass is active for this task. Use enabled tools for the requested task without asking for confirmation. AstraOne enforces session expiration. Only report success after a tool succeeds.',
+          'Full Bypass is active for this task. Use enabled tools for the requested task without asking for confirmation. Only report success after a tool succeeds.',
       });
     }
 
@@ -138,12 +138,6 @@ function createRouter(deps) {
       return opts.control !== false || (t.id !== 'astra.desktop' && t.effect === 'read');
     };
     async function modelTurn(iter) {
-      const tools = registry.toOpenAIToolSpecs
-        ? providerId === 'anthropic'
-          ? registry.toAnthropicToolSpecs(allowed)
-          : registry.toOpenAIToolSpecs(allowed)
-        : [];
-
       // Keep pixels out of history. Each request gets just the current display.
       let turn = messages;
       if (opts.screen) {
@@ -161,18 +155,59 @@ function createRouter(deps) {
         ];
         turn = [...(iter ? messages : messages.slice(0, -1)), { role: 'user', content }];
       }
-      return provider.chat({
-        apiKey,
-        model,
-        messages: turn,
-        tools,
-        signal: controller.signal,
-      });
+      const timeout = !iter && opts.backup ? AbortSignal.timeout(30000) : null;
+      const request = (signal = controller.signal) =>
+        provider.chat({
+          apiKey,
+          model,
+          messages: turn,
+          tools:
+            providerId === 'anthropic'
+              ? registry.toAnthropicToolSpecs(allowed)
+              : registry.toOpenAIToolSpecs?.(allowed) || [],
+          signal,
+        });
+      try {
+        return await request(timeout ? AbortSignal.any([controller.signal, timeout]) : controller.signal);
+      } catch (error) {
+        // Only retry the first inference. Never replay a tool or transfer its results.
+        const backup = opts.backup;
+        const status = error.status ?? error.cause?.status;
+        const transient =
+          timeout?.aborted ||
+          [408, 429, 500, 502, 503, 504, 529].includes(status) ||
+          [
+            'ECONNRESET',
+            'ECONNREFUSED',
+            'ETIMEDOUT',
+            'ENOTFOUND',
+            'EAI_AGAIN',
+            'UND_ERR_CONNECT_TIMEOUT',
+            'UND_ERR_SOCKET',
+          ].includes(error.cause?.code ?? error.code);
+        if (iter || !transient || !backup?.model || backup.id === providerId || !providers[backup.id]?.chat)
+          throw error;
+        controller.signal.throwIfAborted();
+        opts.screen?.signal.throwIfAborted();
+        const key = getProviderApiKey(backup.id);
+        if (!key && providers[backup.id].requiresKey !== false) throw error;
+        providerId = backup.id;
+        provider = providers[providerId];
+        apiKey = key;
+        model = backup.model;
+        emit('tool:event', { runId, phase: 'fallback', providerId });
+        return request();
+      }
     }
 
     function finish(text, iterations) {
       emit('tool:event', { runId, phase: 'final', text });
-      return { runId, text, iterations };
+      return {
+        runId,
+        text,
+        iterations,
+        ...(opts.backup && providerId === opts.backup.id ? { usedBackup: providerId } : {}),
+      };
     }
     let pendingInput = false;
     inFlight = { runId, controller };

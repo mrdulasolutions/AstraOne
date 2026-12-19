@@ -21,6 +21,7 @@ function setupSpeech({ available, getWindow, panic, emit, loadPrefs, savePrefs }
     const prefs = loadPrefs();
     if (options) {
       prefs.shortName = !!options.shortName;
+      prefs.stayAwake = options.stayAwake === true;
       prefs.dictation = ['v3', 'cloud'].includes(options.dictation) ? options.dictation : 'unified';
       savePrefs(prefs);
     }
@@ -34,6 +35,7 @@ function setupSpeech({ available, getWindow, panic, emit, loadPrefs, savePrefs }
       );
     return {
       shortName: !!prefs.shortName,
+      stayAwake: prefs.stayAwake === true,
       dictation: prefs.dictation || 'unified',
       unified: installed('parakeet-unified', unifiedFiles),
       v3: installed('parakeet-v3', files),

@@ -2,6 +2,13 @@
 
 AstraOne can connect to another server as a client. It can also serve selected tools to another agent. Configure these directions separately.
 
+## Quick connections
+
+- **Aside** uses the installed `aside mcp --host local` CLI. Choose **Add Aside**, review discovered tools and register only the ones you need. Browser tools may interact with signed-in sites.
+- **Rex** enables a native read-only session list through the CLI bundled in /Applications/Rex.app. Ask “List my Rex sessions.” Only labels and IDs are returned. “Switch to Rex” also works as a local app command.
+- **Codex** can act as your model via the signed-in CLI. To let Codex call AstraOne, open **MCP setup**, enable the server, set `ASTRAONE_TOKEN` in the environment that starts Codex, then copy and run the setup command. The command never contains the token.
+- **Agent to agent** supports outbound [A2A 1.0](https://a2a-protocol.org/latest/specification/) text tasks. Save a trusted JSON-RPC endpoint and optional bearer token. Ask your tool-capable model to delegate a specific task. AstraOne calls `SendMessage` and returns the immediate response or task status. It does not poll, stream or cancel remote work. Saving the address does not verify the remote agent.
+
 ## Connect a tool to AstraOne
 
 1. In **Settings → Connections**, add a remote endpoint or local stdio process. Give it a unique identifier.

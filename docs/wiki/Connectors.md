@@ -11,11 +11,17 @@ Choose the agent name in the menu bar panel, then **Manage models**. Switching p
 
 Start with a text-only request. For a vision test, share a display containing a non-sensitive window and ask what is visible. For a tool test, try a temporary highlight in Guide only.
 
+## Backup provider
+
+Each hosted API has its own key and model. Choose another API in Models, enter the key and model ID and choose **Save without switching**. Select the original provider and confirm a **Backup provider**. Removing a key clears its backup routes.
+
+On rate limits, temporary service or network failures, or a 30-second initial timeout, AstraOne can send the same prompt, recent context, tool definitions and shared frame to the backup. It handles the rest of that request, including tool results. The next request tries the primary again. There is no fallback after a tool runs, on invalid credentials, or for local, CLI or Live sessions.
+
 ## Voice routes
 
-- **Hey Astra** uses local speech recognition. In Voice, optionally allow the shorter wake phrase **Astra**. During the follow-up window, nearby speech can also issue requests. Say **Astra, stop** or press **⌘ Esc**.
+- **Hey Astra** uses local speech recognition. In Voice, optionally allow the shorter wake phrase **Astra**. Enable **Stay awake** to keep accepting follow-ups beyond 20 seconds after waking. Say **Astra, go to sleep** to return to standby. While awake, nearby speech can issue commands, including in Full Bypass. Say **Astra, stop** or press **⌘ Esc**.
 - **Dictate** inserts text into the composer. English recognition uses Parakeet Unified. Multilingual dictation can use Parakeet TDT v3. Each download takes roughly 670 MB. Selecting ElevenLabs sends recorded audio to its service.
-- **Speak** sends reply text to ElevenLabs. Check automatic speech before working with private data.
+- **Speak** uses the reply engine in Voice. Pick a macOS voice and speed for local playback, or select ElevenLabs to send answer text to its voice service. Try **Preview voice** and enable **Speak replies** for automatic playback.
 - **Gemini Live** requires a Gemini key even with another chat provider selected. Choose voice only or add the screen. Speak over a response or type a correction to interrupt. End Live before switching providers.
 
 [Privacy details](https://github.com/mrdulasolutions/AstraOne/blob/main/PRIVACY.md) · [Tool connections](https://github.com/mrdulasolutions/AstraOne/wiki/MCP-Servers)

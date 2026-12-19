@@ -7,6 +7,9 @@ function listen(channel, fn) {
 }
 
 contextBridge.exposeInMainWorld('glass', {
+  systemVoices: () => ipcRenderer.invoke('speech:voices'),
+  replyOptions: (options) => ipcRenderer.invoke('speech:replyOptions', options),
+  stopReply: () => ipcRenderer.send('speech:stopReply'),
   speechOptions: (options) => ipcRenderer.invoke('speech:options', options),
   speechStart: (id, multilingual) => ipcRenderer.send('speech:start', id, multilingual),
   speechInput: (id, packet) => ipcRenderer.send('speech:input', id, packet),
@@ -56,6 +59,7 @@ contextBridge.exposeInMainWorld('glass', {
   getAuditLog: (limit) => ipcRenderer.invoke('glass:getAuditLog', { limit }),
   listTools: () => ipcRenderer.invoke('glass:listTools'),
   setToolPolicy: ({ toolId, policy }) => ipcRenderer.invoke('glass:setToolPolicy', { toolId, policy }),
+  backup: (primary, id) => ipcRenderer.invoke('glass:backup', { primary, id }),
   setProvider: (providerId) => ipcRenderer.invoke('glass:setProvider', { providerId }),
   setProviderModel: ({ providerId, model }) =>
     ipcRenderer.invoke('glass:setProviderModel', { providerId, model }),
@@ -73,6 +77,7 @@ contextBridge.exposeInMainWorld('glass', {
     return () => ipcRenderer.removeListener('glass:requestApproval', ch);
   },
   // —— MCP server management ——
+  connections: (change) => ipcRenderer.invoke('glass:connections', change),
   listMcpServers: () => ipcRenderer.invoke('glass:listMcpServers'),
   addMcpServer: (config) => ipcRenderer.invoke('glass:addMcpServer', config),
   updateMcpServerAuth: ({ id, headers, bearerToken }) =>

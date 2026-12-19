@@ -27,6 +27,24 @@ The prestart hook compiles `native/access.mm` into `src/main/access.node`. If No
 
 Keep Apple notarization credentials out of the environment during development. The optional `build/notarize.cjs` hook can submit a build when all three Apple variables are present. Local installation explicitly unsets them.
 
+## Preview the installer
+
+The [Finder background](brand/README.md#installer-artwork) is checked in at two resolutions. After changing the landscape, lettering or icon positions, run `npm run art:installer` on macOS. The arrow follows the item coordinates in `build.dmg` in `package.json`. Finder draws the actual app, Applications shortcut and labels.
+
+Build a local unsigned preview on Apple silicon in a separate output folder.
+
+```sh
+node build/access.cjs
+env -u APPLE_ID -u APPLE_APP_SPECIFIC_PASSWORD -u APPLE_TEAM_ID \
+  npm run dist:unsigned -- --mac dmg --arm64 --publish never \
+  --config.directories.output=dist/install-preview/local
+open dist/install-preview/local/*.dmg
+```
+
+Compare the mounted window with the [installer screenshot](docs/installer.png). Check both labels and the arrow at normal size. Eject the volume when finished. Keep your signed copy in Applications.
+
+To refresh the [app screenshots](docs/screenshots.md), run `mkdir -p dist/shots` and `ASTRA_PREVIEW="$PWD/dist/shots" npm run test:desktop`. Review the test captures before copying selected images into `docs/`. The Finder screenshot is captured separately.
+
 ## Stable local installation
 
 Quit AstraOne first. Choose a Developer ID Application identity from `security find-identity -v -p codesigning`. If more than one appears, set `ASTRA_SIGN_IDENTITY` to the chosen certificate fingerprint. Keep the same identity on later builds.

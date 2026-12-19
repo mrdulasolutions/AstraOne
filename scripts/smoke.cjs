@@ -92,7 +92,21 @@ native.libnut = new Proxy(
 // Only the source enumeration is replaced. No Mac display access is requested.
 let card, sources;
 app.whenReady().then(() => {
-  const { systemPreferences, desktopCapturer } = require('electron');
+  const { systemPreferences, desktopCapturer, screen } = require('electron');
+  // Use synthetic names in published screenshots, never local monitor names.
+  if (process.env.ASTRA_PREVIEW) {
+    const primary = { ...screen.getPrimaryDisplay(), label: 'Built-in display' };
+    screen.getAllDisplays = () => [
+      primary,
+      {
+        ...primary,
+        id: -120,
+        label: 'Studio display',
+        size: { width: 2560, height: 1440 },
+        bounds: { x: primary.bounds.width, y: 0, width: 2560, height: 1440 },
+      },
+    ];
+  }
   systemPreferences.getMediaAccessStatus = () => 'denied';
   systemPreferences.isTrustedAccessibilityClient = () => false;
   desktopCapturer.getSources = async () => {
@@ -191,6 +205,7 @@ app
       await ask('Open a new tab in Aside');
       await until('!$("approvalCard").classList.contains("is-hidden")');
       assert.equal(browserCalls.length, 0);
+      await shot('tab-approval');
       await click('btnApprove');
       await until('$("replyBody").textContent==="Opened a new tab in Aside."');
       assert.equal(browserCalls.length, 1);
@@ -203,6 +218,7 @@ app
         await actionWindow.webContents.executeJavaScript('document.querySelector("#name").textContent'),
         'Tab opened · Aside',
       );
+      await shot('tab-result');
       await run('changeOptions({pointer:false})');
       assert.ok(actionWindow.isDestroyed());
       await run('void send("Hey Astra, open a new tab in a side.")');
@@ -300,7 +316,9 @@ app
     await shot('permissions');
     for (const page of ['general', 'privacy', 'voice', 'mcp', 'agents', 'layout', 'about']) {
       await run('document.querySelector("[data-page=' + page + ']").click()');
+      if (page === 'general') await run('changeOptions({pointer:true})');
       await shot(page);
+      if (page === 'general') await run('changeOptions({pointer:false})');
       if (page === 'privacy' || page === 'voice') {
         await run(
           'document.getElementById("' +

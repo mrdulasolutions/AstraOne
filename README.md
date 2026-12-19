@@ -12,6 +12,7 @@
 </p>
 
 <p align="center">
+  <a href="docs/screenshots.md">Screenshots</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="docs/wiki/Getting-Started.md">Setup</a> ·
   <a href="docs/wiki/Connectors.md">Models</a> ·
@@ -47,6 +48,14 @@ npm start
 3. **Voice** — install local speech recognition when prompted, or use the keyboard. Open the menu bar icon to begin.
 
 [First-run guide](docs/wiki/Getting-Started.md) · [Build a signed local copy](BUILDING.md) · [Resolve permission problems](docs/wiki/FAQ.md)
+
+## Installer preview
+
+<p align="center">
+  <a href="docs/screenshots.md"><img src="docs/installer.png" width="680" alt="AstraOne in Finder with a star trail pointing toward the Applications folder"></a>
+</p>
+
+This is the Finder window from a local DMG. The redesigned installer hasn't shipped yet. [Tour setup, screen sharing, approvals and settings](docs/screenshots.md).
 
 ## Try three requests
 

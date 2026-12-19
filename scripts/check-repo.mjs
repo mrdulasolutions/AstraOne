@@ -19,14 +19,32 @@ assert.equal(
   'LICENSE must match https://www.apache.org/licenses/LICENSE-2.0.txt',
 );
 for (const file of ['LICENSE', 'NOTICE', 'NOTICE.md']) {
-  assert.ok(pkg.build.extraResources.some((r) => r.from === file), 'Missing packaged resource ' + file);
+  assert.ok(
+    pkg.build.extraResources.some((r) => r.from === file),
+    'Missing packaged resource ' + file,
+  );
   assert.ok(read(file).length);
+}
+const { background, window: dimensions, contents } = pkg.build.dmg;
+assert.equal(contents[1].type, 'link');
+assert.equal(contents[1].path, '/Applications');
+for (const scale of [1, 2]) {
+  const file = scale === 1 ? background : background.replace(/\.png$/, '@2x.png');
+  const png = readFileSync(join(root, file));
+  assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', file + ' must be a PNG');
+  assert.deepEqual(
+    [png.readUInt32BE(16), png.readUInt32BE(20)],
+    [dimensions.width * scale, dimensions.height * scale],
+    file + ' must match the DMG window. Run npm run art:installer.',
+  );
 }
 const wiki = 'https://github.com/mrdulasolutions/AstraOne/wiki/';
 const main = 'https://github.com/mrdulasolutions/AstraOne/blob/main/';
 const raw = 'https://raw.githubusercontent.com/mrdulasolutions/AstraOne/main/';
-const docs = ['', 'brand', 'docs/wiki', '.github', '.github/ISSUE_TEMPLATE'].flatMap((folder) =>
-  readdirSync(join(root, folder)).filter((f) => f.endsWith('.md')).map((f) => join(folder, f)),
+const docs = ['', 'brand', 'docs', 'docs/wiki', '.github', '.github/ISSUE_TEMPLATE'].flatMap((folder) =>
+  readdirSync(join(root, folder))
+    .filter((f) => f.endsWith('.md'))
+    .map((f) => join(folder, f)),
 );
 for (const file of docs) {
   for (const [, url] of read(file).matchAll(/(?:\]\(|(?:href|src)=")([^")\s]+)/g)) {

@@ -39,7 +39,8 @@
     "icons": "electron build/icons.cjs",
     "test:pointer": "electron scripts/pointer-smoke.cjs",
     "check:repo": "node scripts/check-repo.mjs",
-    "check": "npm run check:repo && npm run check:licenses && npm test"
+    "check": "npm run check:repo && npm run check:licenses && npm test",
+    "art:installer": "electron build/installer.cjs"
   },
   "engines": {
     "node": ">=22.12.0"
@@ -133,25 +134,26 @@
     "dmg": {
       "title": "${productName} ${version}",
       "icon": "build/icon.icns",
-      "iconSize": 96,
+      "iconSize": 108,
       "window": {
-        "width": 540,
-        "height": 380
+        "width": 680,
+        "height": 460
       },
       "contents": [
         {
-          "x": 140,
-          "y": 200
+          "x": 172,
+          "y": 212
         },
         {
-          "x": 400,
-          "y": 200,
+          "x": 508,
+          "y": 212,
           "type": "link",
           "path": "/Applications"
         }
       ],
-      "background": null,
-      "artifactName": "AstraOne-${version}-${arch}.${ext}"
+      "background": "build/installer.png",
+      "artifactName": "AstraOne-${version}-${arch}.${ext}",
+      "iconTextSize": 13
     },
     "afterSign": "build/notarize.cjs",
     "asarUnpack": [

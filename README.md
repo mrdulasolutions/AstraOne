@@ -1,10 +1,6 @@
 <p align="center">
-  <img src="src/renderer/assets/brand/app.png" width="108" alt="">
+  <img src="brand/social-preview.jpg" width="100%" alt="AstraOne — Control your Mac with your voice.">
 </p>
-
-<h1 align="center">AstraOne</h1>
-
-<p align="center"><strong>Control your Mac with your voice.</strong></p>
 <p align="center">
   <a href="https://github.com/mrdulasolutions/AstraOne/actions/workflows/ci.yml"><img src="https://github.com/mrdulasolutions/AstraOne/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI on main"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache_2.0-4645dc" alt="Apache License 2.0"></a>
@@ -12,7 +8,8 @@
 </p>
 
 <p align="center">
-  <a href="#quick-start">Try AstraOne</a> ·
+  <a href="#quick-start">Get started</a> ·
+  <a href="docs/wiki/Use-Cases.md">Use cases</a> ·
   <a href="docs/screenshots.md">See the app</a> ·
   <a href="docs/wiki/Getting-Started.md">Setup</a> ·
   <a href="docs/wiki/Connectors.md">Models</a> ·
@@ -22,15 +19,36 @@
   <a href="SPONSOR.md">Sponsor</a>
 </p>
 
-**AstraOne puts your voice in control of the mouse, keyboard and apps on your Mac.** Say **“Hey Astra”** or press **⌘ Shift Space** from the app you’re in. Astra can see the display you share, switch apps, find files, fill in forms and type into documents.
+**Say “Hey Astra” from any Mac app.** Open a browser tab, find a file, fill a form or dictate into a document. AstraOne lives in your menu bar and controls the mouse and keyboard across displays. Watch the Astra cursor work, interrupt with a correction or press **⌘ Esc** to stop.
 
-You’re writing a proposal in Pages. The client just sent a revised budget. Leave the cursor in your draft and say one command at a time.
+## Give Astra a task
+
+You’re halfway through a proposal in Pages when a revised budget arrives. Leave your cursor in the draft and say one command at a time.
 
 > “Hey Astra, show budget.pdf in Downloads.”<br>
 > “Switch to Pages.”<br>
 > “Type Review the revised budget before Friday in Pages.”
 
-Astra selects the file in Finder, brings your draft back and types where you left off. Those commands run locally. For a task that needs more context, share one display or all of them and tell your model what you want done. Follow the Astra cursor as it clicks and scrolls. Speak a correction mid-task or press **⌘ Esc** to stop.
+Astra selects the file in Finder, brings your draft back and types where you left off. These commands work locally without a model key.
+
+### Fill out a project brief by voice
+
+<p align="center">
+  <a href="docs/wiki/Use-Cases.md#fill-a-form-in-chrome"><img src="docs/screenshots/voice-form.png" width="100%" alt="Three voice commands to fill a project name, enter a city and create a brief in Chrome"></a>
+</p>
+
+After [setup](#quick-start), open the [local demo](docs/wiki/Use-Cases.md#fill-a-form-in-chrome) in Chrome. Say the three commands on the page and check the completed brief. No account or screen sharing is needed.
+
+### Where else can Astra help?
+
+| When you want to… | Try saying… | Setup |
+| --- | --- | --- |
+| [Open a browser tab hands-free](docs/wiki/Use-Cases.md#make-a-reading-list) | “Open a new tab in Aside.” | Local command · Automation |
+| [Find a misplaced document](docs/wiki/Use-Cases.md#find-a-file-while-writing) | “Find files named budget.” | Local command · Spotlight |
+| [Compare two monitors](docs/wiki/Use-Cases.md#compare-two-displays) | “Read both revision dates and circle the newer one.” | Vision and tools · All displays |
+| [Talk through a chart](docs/wiki/Use-Cases.md#talk-through-a-changing-screen) | “What changed when I switched from monthly to weekly?” | Gemini Live · Voice + display |
+| [Hear your writing out loud](docs/wiki/Use-Cases.md#listen-to-a-draft) | “Rewrite that paragraph in two sentences.” | Chat model · Speak replies |
+| [Get a second opinion](docs/wiki/Use-Cases.md#delegate-a-second-opinion) | “Ask the connected agent to shorten our kickoff agenda.” | Tool-capable model · A2A |
 
 <p align="center">
   <img src="docs/astraone.png" width="43%" alt="AstraOne menu with voice, sharing and approval controls">
@@ -87,9 +105,12 @@ For hands-free requests, enable the microphone and set up local **Hey Astra** re
 | Hosted models | OpenAI, Anthropic, Gemini, Grok and OpenRouter |
 | Signed-in CLIs | Codex CLI and Claude Code |
 | Local models | Ollama and LM Studio |
-| Voice | Local Parakeet recognition, macOS voices, optional ElevenLabs dictation and speech, Gemini Live conversations |
+| Voice | Local Parakeet recognition, macOS Premium and Enhanced voices, optional ElevenLabs dictation and speech, Gemini Live conversations |
 | Screens | One display, all connected displays, or a view-only system picker on supported Macs |
 | Tools | Connect local or remote MCP servers, or expose selected AstraOne tools on loopback |
+| Agents | Exchange A2A 1.0 text tasks, follow live progress, send follow-ups and cancel work |
+
+Pick an installed **Premium** or **Enhanced** Mac voice in [Voice settings](docs/wiki/Connectors.md#premium-mac-voices). Preview it, adjust the speed and turn on **Speak replies** to hear answers locally.
 
 In **Models**, save a second API key with **Save without switching**. Choose a backup for the primary provider to retry temporary outages. In **Connections**, add Aside, list Rex sessions, set up Codex or exchange text tasks with another agent. Watch [A2A tasks](docs/wiki/MCP-Servers.md#exchange-tasks-with-an-agent) live, send follow-ups and approve incoming requests on this Mac.
 
@@ -123,7 +144,7 @@ npm run test:pointer
 npm run test:desktop
 ```
 
-[Developer guide](DEVELOPER.md) · [Contributing](CONTRIBUTING.md) · [Unreleased changes](CHANGELOG.md) · [Security reports](SECURITY.md) · [Wiki](https://github.com/mrdulasolutions/AstraOne/wiki)
+[Report a bug or suggest a workflow](https://github.com/mrdulasolutions/AstraOne/issues/new/choose) · [Developer guide](DEVELOPER.md) · [Contributing](CONTRIBUTING.md) · [Unreleased changes](CHANGELOG.md) · [Security reports](SECURITY.md) · [Wiki](https://github.com/mrdulasolutions/AstraOne/wiki)
 
 ## Sponsor AstraOne
 

@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"
+    />
+    <title>Try voice control · AstraOne</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #eff1fa;
+        color: #14172d;
+        font:
+          16px/1.45 system-ui,
+          sans-serif;
+        display: grid;
+        min-height: 100vh;
+        place-items: center;
+        padding: 5vw 4vw;
+      }
+      main {
+        width: min(100%, 1080px);
+        display: grid;
+        grid-template-columns: 1.15fr 1fr;
+        border-radius: 28px;
+        overflow: hidden;
+        box-shadow: 0 18px 60px #11174c19;
+        background: white;
+      }
+      section,
+      header {
+        padding: clamp(26px, 4.4vw, 56px);
+        min-width: 0;
+      }
+      header {
+        color: white;
+        background:
+          linear-gradient(#05083330, #05082290 74%, #05082215 88%),
+          url(../brand/VoiceLandscape.jpg) 35% 50% / cover #060b30;
+        padding-bottom: 124px;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 20px;
+        font-weight: 670;
+        letter-spacing: -0.6px;
+      }
+      h1 {
+        font-size: clamp(30px, 3.5vw, 46px);
+        line-height: 1.1;
+        letter-spacing: -0.05em;
+        margin: 36px 0 14px;
+      }
+      header p {
+        color: #d4deff;
+        margin: 0;
+        max-width: 410px;
+      }
+      ol {
+        padding: 0;
+        list-style: none;
+        counter-reset: steps;
+        margin-top: 26px;
+      }
+      li {
+        display: flex;
+        gap: 13px;
+        margin-top: 16px;
+        letter-spacing: -0.2px;
+        font-weight: 520;
+        font-size: clamp(16px, 1.65vw, 19px);
+      }
+      li::before {
+        counter-increment: steps;
+        content: counter(steps);
+        display: grid;
+        place-items: center;
+        background: #dae5ff1f;
+        border: 1px solid #dae5ff45;
+        color: #e2eaff;
+        font-size: 13px;
+        width: 25px;
+        height: 25px;
+        border-radius: 50%;
+        flex: none;
+      }
+      section {
+        align-self: center;
+      }
+      h2 {
+        font-size: 32px;
+        margin: 6px 0 26px;
+        letter-spacing: -1px;
+      }
+      small {
+        color: #5141d4;
+        font-weight: 680;
+        letter-spacing: 1.7px;
+        font-size: 11px;
+      }
+      label,
+      dt {
+        display: block;
+        font-size: 14px;
+        font-weight: 600;
+        margin: 18px 0 7px;
+      }
+      input,
+      button {
+        width: 100%;
+        font: inherit;
+        padding: 12px 14px;
+        border: 1px solid #c7cde0;
+        border-radius: 11px;
+        color: inherit;
+      }
+      input:focus-visible,
+      button:focus-visible {
+        outline: 3px solid #aca9ff;
+        outline-offset: 2px;
+      }
+      button {
+        background: #493de6;
+        color: white;
+        font-weight: 600;
+        margin-top: 26px;
+        border-color: transparent;
+        cursor: pointer;
+      }
+      button:hover {
+        background: #352abc;
+      }
+      section p {
+        font-size: 14px;
+        color: #58617b;
+        margin: 18px 0 0;
+      }
+      dd {
+        margin: 0;
+        font-size: 24px;
+        overflow-wrap: anywhere;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="brand">
+          <img src="../src/renderer/assets/brand/app.png" alt="" width="38" height="38" />AstraOne
+        </div>
+        <h1>Fill a form by voice.</h1>
+        <p>Open this page in Chrome. Say “Hey Astra” before each request, or type it in the AstraOne menu.</p>
+        <ol>
+          <li>Fill the Project name field in Chrome with Blue Ridge.</li>
+          <li>Fill the City field in Chrome with Asheville.</li>
+          <li>Press the Create brief button in Chrome.</li>
+        </ol>
+      </header>
+      <section>
+        <small>LOCAL DEMO</small>
+        <form id="demo" autocomplete="off">
+          <h2>New project</h2>
+          <label for="project">Project name</label>
+          <input id="project" maxlength="80" required placeholder="Enter a name" />
+          <label for="city">City</label>
+          <input id="city" maxlength="80" required placeholder="Enter a city" />
+          <button type="submit">Create brief</button>
+        </form>
+        <div id="brief" hidden>
+          <h2 tabindex="-1" id="success">Brief created</h2>
+          <dl>
+            <dt>Project</dt>
+            <dd id="nameResult"></dd>
+            <dt>Location</dt>
+            <dd id="cityResult"></dd>
+          </dl>
+          <button id="reset" type="button">Start over</button>
+        </div>
+        <p>
+          This page uses sample data. It saves and sends nothing. AstraOne’s own sharing settings still apply.
+        </p>
+      </section>
+    </main>
+    <script>
+      const el = (id) => document.getElementById(id);
+      el('demo').onsubmit = (event) => {
+        event.preventDefault();
+        el('nameResult').textContent = el('project').value;
+        el('cityResult').textContent = el('city').value;
+        el('demo').hidden = true;
+        el('brief').hidden = false;
+        el('success').focus();
+      };
+      el('reset').onclick = () => {
+        el('demo').reset();
+        el('nameResult').textContent = el('cityResult').textContent = '';
+        el('brief').hidden = true;
+        el('demo').hidden = false;
+        el('project').focus();
+      };
+    </script>
+  </body>
+</html>

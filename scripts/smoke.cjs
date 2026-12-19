@@ -324,10 +324,22 @@ app
     for (const page of ['general', 'privacy', 'voice', 'mcp', 'agents', 'layout', 'about']) {
       await run('document.querySelector("[data-page=' + page + ']").click()');
       if (page === 'general') await run('changeOptions({pointer:true})');
+      if (page === 'voice') await until('systemVoices.length>0');
       await shot(page);
       if (page === 'voice') {
-        await until('systemVoices.length>0');
         assert.equal(await run('$("replyEngine").value'), 'system');
+        const first = await run('systemVoices[0]');
+        const firstValue = await run('$("systemVoice").options[1].value');
+        assert.equal(firstValue, first.name);
+        await run('$("systemVoice").selectedIndex=1; $("systemVoice").dispatchEvent(new Event("change"))');
+        await until('api.getState().then(s=>s.replyOptions.voice===systemVoices[0].name)');
+        await click('refreshMacVoices');
+        await until('!$("refreshMacVoices").disabled');
+        assert.equal(await run('$("systemVoice").value'), firstValue);
+        await run('$("systemVoice").showPicker()');
+        await shot('mac-voices');
+        await press('Escape');
+        await until('!document.querySelector("select:open")');
         await run('$("systemRate").value="220"; $("systemRate").dispatchEvent(new Event("change"))');
         await until('api.getState().then(s=>s.replyOptions.rate===220)');
         await run('$("stayAwake").click()');

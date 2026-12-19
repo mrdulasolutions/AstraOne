@@ -1,0 +1,67 @@
+# What can I do with AstraOne?
+
+Start with **Ask first** so you can see what Astra plans to do. Use **⌘ Shift Space**, say “Hey Astra” or type in the menu bar. Give one command at a time. Press **⌘ Esc** to end the session.
+
+| Task | What you need |
+| --- | --- |
+| [Fill a form in Chrome](#fill-a-form-in-chrome) | Accessibility and the local example |
+| [Find a file while writing](#find-a-file-while-writing) | Finder, Spotlight and an open document |
+| [Make a reading list](#make-a-reading-list) | A supported browser and Automation access |
+| [Compare two displays](#compare-two-displays) | Screen Recording and a vision model |
+| [Talk through a changing screen](#talk-through-a-changing-screen) | Gemini Live, microphone and display sharing |
+| [Listen to a draft](#listen-to-a-draft) | A chat model and an installed Mac voice |
+| [Delegate a second opinion](#delegate-a-second-opinion) | A trusted A2A 1.0 peer |
+
+## Fill a form in Chrome
+
+The [sample project form](https://github.com/mrdulasolutions/AstraOne/blob/main/examples/voice-control.html) runs locally. Start AstraOne, allow Accessibility and open the file in Chrome from the repository folder.
+
+```sh
+open -a "Google Chrome" examples/voice-control.html
+```
+
+![Local project form with three commands](https://raw.githubusercontent.com/mrdulasolutions/AstraOne/main/docs/screenshots/voice-form.png)
+
+1. “Fill the Project name field in Chrome with Blue Ridge.”
+2. “Fill the City field in Chrome with Asheville.”
+3. “Press the Create brief button in Chrome.”
+
+Chrome should display **Brief created** with both values. Say “Press the Start over button in Chrome” to try again. You can run these commands without an API key or screen sharing outside Live. The page itself sends no network requests. For other sites, use the exact field label. If multiple fields share a name, focus the one you want before dictating.
+
+## Find a file while writing
+
+Leave the insertion point in an open Pages document. Try “Find files named budget.” Spotlight returns up to eight matching paths from your home folder. When you know the filename, say “Show budget.pdf in Downloads” using a file you actually have. Finder selects the item without opening it.
+
+Return with “Switch to Pages.” Then say “Type Review the revised budget before Friday in Pages.” Check the inserted text. A selected passage can be replaced. To work in a different editor, focus its document and use that app’s name.
+
+## Make a reading list
+
+Say “Open a new tab in Aside.” Check for a new tab and a confirmation from the browser. Safari, Chrome, Edge and Brave also support this command. If macOS asks for Automation permission, approve the intended browser.
+
+![Astra confirms a new Aside tab](https://raw.githubusercontent.com/mrdulasolutions/AstraOne/main/docs/action-pointer.png)
+
+For a longer task, share the display with a model that supports vision and tools. Try “Read the titles of the three visible articles and type a numbered reading list into my open TextEdit document.” Check each proposed action. A **Click sent** label confirms dispatch only.
+
+## Compare two displays
+
+Open two versions of a public document, one on each monitor. Make both revision dates readable. In **Settings → Privacy**, select **All displays**. Hide unrelated windows and notifications first. Use **Guide only** with a model that supports vision and tools.
+
+> “Which version has the later revision date? Read both dates and circle the newer one.”
+
+Check the annotation against the dates on screen. Switch back to one display when you finish.
+
+## Talk through a changing screen
+
+Start **Gemini Live** with **Voice + display** and review the sharing notice. Google receives live microphone audio and display frames. Open a sample chart and ask “What changed when I switched from monthly to weekly?” Change the chart, then interrupt with “Focus on the last two weeks.” End Live when finished.
+
+## Listen to a draft
+
+Choose **Settings → Voice → macOS** and preview a [Premium or Enhanced voice](https://github.com/mrdulasolutions/AstraOne/wiki/Connectors#premium-mac-voices). Enable **Speak replies** and ask your chat model to rewrite a short sample paragraph. Listen for awkward phrasing, then dictate a correction. For local processing, use Parakeet with an installed local model and leave cloud tools off.
+
+## Delegate a second opinion
+
+Connect an [A2A agent](https://github.com/mrdulasolutions/AstraOne/wiki/MCP-Servers#exchange-tasks-with-an-agent) and check its agent card. Under **Send directly to this agent**, try “Suggest two ways to shorten our project kickoff agenda.” Use **Follow up** to ask for a 20-minute version. If the peer supports streaming, watch the task status as it works.
+
+To reverse direction, enable **Accept requests on this Mac** and connect a trusted local client. Approve the text before the selected model answers. Incoming A2A tasks have no access to your desktop or chat history. Use the separate MCP server to expose selected tools.
+
+[Get started](https://github.com/mrdulasolutions/AstraOne/wiki/Getting-Started) · [Explore settings](https://github.com/mrdulasolutions/AstraOne/blob/main/docs/screenshots.md) · [Review privacy](https://github.com/mrdulasolutions/AstraOne/blob/main/PRIVACY.md)

@@ -956,6 +956,25 @@ footer .primary {
   min-width: 154px;
   max-width: 195px;
 }
+#systemOptions {
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+}
+#systemVoice::picker(select) {
+  min-width: min(350px, 88vw);
+}
+#systemVoice option[data-quality='Premium'] svg {
+  color: #6741ce;
+}
+#macVoiceHint {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--muted);
+  flex: 1;
+}
+#macVoices .macVoiceActions {
+  margin: 9px 0 14px;
+  align-items: center;
+}
 #systemOptions label {
   min-width: 0;
 }

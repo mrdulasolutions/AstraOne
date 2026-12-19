@@ -20,10 +20,12 @@ const run = promisify(execFile);
 async function verify() {
   await access(chrome);
   const root = await mkdtemp(path.join(tmpdir(), 'AstraForm-'));
-  const fixture = path.join(root, 'form.html');
-  await writeFile(
-    fixture,
-    `<!doctype html><meta charset="utf-8">
+  const demo = process.argv.includes('--demo');
+  const fixture = demo ? path.join(__dirname, '../examples/voice-control.html') : path.join(root, 'form.html');
+  if (!demo)
+    await writeFile(
+      fixture,
+      `<!doctype html><meta charset="utf-8">
     <title>AstraOne test form</title>
     <label for="project">Project name</label><input id="project">
     <label for="secret">Secret</label><input type="password" id="secret">
@@ -34,7 +36,7 @@ async function verify() {
         event.target.textContent = valid ? 'Form passed' : 'Form failed';
       };
     </script>`,
-  );
+    );
   const child = spawn(
     chrome,
     [
@@ -74,6 +76,20 @@ async function verify() {
     await checkFocus();
     const fields = JSON.parse(native.inspect(bundle)).controls;
     assert.ok(fields.some((c) => c.label === 'Project name'));
+    if (demo) {
+      const { readFile } = require('node:fs/promises');
+      const commands = [...(await readFile(fixture, 'utf8')).matchAll(/<li>([^<]+)<\/li>/g)].map((m) => m[1]);
+      assert.equal(commands.length, 3);
+      for (const command of commands) {
+        const result = await act(command);
+        if (result.dispatched === 'fillField') assert.equal(result.verified, true);
+      }
+      await wait(500);
+      await checkFocus();
+      assert.ok(JSON.parse(native.inspect(bundle)).controls.some((c) => c.label === 'Start over'));
+      console.log('Chrome verified both example fields and created the project brief.');
+      return;
+    }
     assert.ok(!fields.some((c) => c.label === 'Secret'));
     assert.equal((await act('Fill the Project name field in Chrome with Blue Ridge')).verified, true);
     // Preserve a leading space in the literal and insert at the caret.

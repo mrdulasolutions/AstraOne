@@ -80,7 +80,7 @@ function setupPage(page) {
   $('scope' + (wizard() ? 'Setup' : 'Home')).append($('scopePanel'));
   displayOptions();
   if (page === 'voice') {
-    if (!wizard() && !systemVoices.length) void loadSystemVoices();
+    if (!wizard()) void loadSystemVoices();
     engines();
     api.speechOptions().then((s) => {
       speechModels = s;

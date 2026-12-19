@@ -1,0 +1,56 @@
+name: "Mac app or desktop control"
+description: "Report a missed click, wrong window, Finder action or typing problem."
+title: "[Mac] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue will be public. Use sample data and remove keys, tokens, personal paths and private screenshots. [Report vulnerabilities privately](https://github.com/mrdulasolutions/AstraOne/blob/main/SECURITY.md).
+  - type: input
+    id: environment
+    attributes:
+      label: "AstraOne build and Mac"
+      placeholder: "Version or commit, installed app or source, macOS version, Apple silicon or Intel"
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: "Target app and control"
+      placeholder: "Pages document, Chrome text field or Finder window"
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: "Control mode"
+      options: ["Ask first","Full Bypass","Guide only","Not sure"]
+    validations:
+      required: true
+  - type: dropdown
+    id: action
+    attributes:
+      label: "Action"
+      options: ["Launch or switch apps","Finder or Spotlight","Click, scroll or move","Type or use a shortcut","Named field or button","Cursor or annotation","Other"]
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: "Steps to reproduce"
+      description: "Include the exact command with sample data and anything you approved. If intermittent, tell us how often it happens."
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: "What did you expect and what happened instead?"
+      description: "Include the last visible status or a redacted error message. Leave out raw logs."
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: "How did Astra report the action?"
+      description: "Include the cursor label, whether the target changed and whether Stop worked."

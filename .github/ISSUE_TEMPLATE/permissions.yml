@@ -1,0 +1,49 @@
+name: "Permissions and display sharing"
+description: "Report repeated macOS prompts, missing frames or multi-monitor issues."
+title: "[Sharing] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue will be public. Use sample data and remove keys, tokens, personal paths and private screenshots. [Report vulnerabilities privately](https://github.com/mrdulasolutions/AstraOne/blob/main/SECURITY.md).
+  - type: input
+    id: environment
+    attributes:
+      label: "AstraOne build and Mac"
+      placeholder: "Version or commit, installed app or source, macOS version, Apple silicon or Intel"
+    validations:
+      required: true
+  - type: dropdown
+    id: grant
+    attributes:
+      label: "Which permission or feature?"
+      options: ["Screen Recording","Accessibility","Microphone","Automation","Display selection or layout","Multiple permissions","Other"]
+    validations:
+      required: true
+  - type: dropdown
+    id: scope
+    attributes:
+      label: "Sharing selection"
+      options: ["One display","All displays","System picker","Sharing off or setup incomplete","Not sure"]
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: "Steps to reproduce"
+      description: "Include the exact command with sample data and anything you approved. If intermittent, tell us how often it happens."
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: "What did you expect and what happened instead?"
+      description: "Include the last visible status or a redacted error message. Leave out raw logs."
+    validations:
+      required: true
+  - type: textarea
+    id: grant-state
+    attributes:
+      label: "What do macOS and AstraOne each show?"
+      description: "Mention whether you saw Electron or AstraOne, tried Quit & Reopen or changed monitors. Omit display serial numbers."

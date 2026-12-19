@@ -1406,6 +1406,20 @@ function setupIpc() {
     }
   });
 
+  ipcMain.handle('speech:openMacVoices', async (event) => {
+    if (
+      process.platform !== 'darwin' ||
+      event.sender !== mainWindow?.webContents ||
+      event.senderFrame !== event.sender.mainFrame
+    )
+      return false;
+    return shell
+      .openExternal('x-apple.systempreferences:com.apple.Accessibility-Settings.extension?SpokenContent')
+      .then(
+        () => true,
+        () => false,
+      );
+  });
   ipcMain.handle('speech:voices', () => output.installedVoices().catch(() => []));
   ipcMain.on('speech:stopReply', () => spokenReply.stop());
   ipcMain.handle('speech:replyOptions', (_, options) => {

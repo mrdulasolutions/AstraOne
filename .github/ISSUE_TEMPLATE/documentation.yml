@@ -1,0 +1,28 @@
+name: "Documentation correction"
+description: "Flag an outdated screenshot, unclear command or missing step."
+title: "[Docs] "
+labels: ["documentation"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue will be public. Use sample data and remove keys, tokens, personal paths and private screenshots. [Report vulnerabilities privately](https://github.com/mrdulasolutions/AstraOne/blob/main/SECURITY.md).
+  - type: input
+    id: page
+    attributes:
+      label: "Page and section"
+      placeholder: "Link to the README, wiki, setup guide or example"
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: "What was confusing or outdated?"
+      description: "Describe what the guide says and what you saw. Include your app version if relevant."
+    validations:
+      required: true
+  - type: textarea
+    id: change
+    attributes:
+      label: "Suggested correction"
+      description: "A replacement sentence, command or step is welcome."

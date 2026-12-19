@@ -17,6 +17,7 @@ Changes on `main` since the [Astra Dock v0.1.0 snapshot](https://github.com/mrdu
 
 - Wake AstraOne with local Parakeet speech recognition. Use Gemini Live for two-way conversations and optional display streaming.
 - Keep follow-ups active until told to sleep, and choose macOS or ElevenLabs for spoken replies.
+- Preview installed Premium and Enhanced Mac voices first. Open system voice downloads and refresh the list without restarting AstraOne.
 - Add a backup API provider for initial model outages. Tool actions are never replayed on a backup.
 - Set up Aside, Rex and Codex. Exchange A2A 1.0 text tasks in both directions, stream progress, follow up and cancel work. Approve incoming requests separately.
 - Choose hosted providers, local servers or signed-in CLI clients. Check connections and discover models from Settings.

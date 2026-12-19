@@ -55,6 +55,7 @@ For a provider, keep credentials in the main process, propagate abort signals, a
 | --- | --- |
 | `npm run check` | Repository metadata and links, direct dependency licenses, Node unit tests |
 | `node scripts/chrome-smoke.cjs` | Optional macOS test with a temporary local Chrome profile. Exercises labeled fields, Unicode typing, password field exclusion and a button press. Requires Accessibility. |
+| `node scripts/chrome-smoke.cjs --demo` | Runs the three commands displayed in the local voice demo against an isolated Chrome profile. Checks both fields and the result screen. |
 | `npm run test:finder` | Opens a temporary Finder window and verifies selection of a scratch file on macOS. Requires Automation access to Finder. |
 | `npm run test:aside` | Optional real Aside CLI tool discovery through an independent A2A SDK server and MCP. Requires Aside on PATH. No browser actions. |
 | `npm run test:pointer` | Isolated cursor renderer, display edges, labels and cancellation |

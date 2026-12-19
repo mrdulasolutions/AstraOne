@@ -2,6 +2,10 @@
 
 Bug reports, documentation fixes and pull requests are welcome. Please follow the [community code of conduct](CODE_OF_CONDUCT.md). For a new capability that changes permissions, data sharing or the tool protocol, open an issue describing the user workflow first. Report vulnerabilities [privately](SECURITY.md).
 
+## Report a problem
+
+[Choose an issue form](https://github.com/mrdulasolutions/AstraOne/issues/new/choose) for desktop control, voice, permissions and sharing, model or agent connections, or a general bug. Include your build, the command you tried with sample data and the result you saw. For a feature request, describe the task and what you would say to Astra. Use the documentation form for an outdated example or missing setup step.
+
 ## Set up a checkout
 
 Use a Mac with Xcode Command Line Tools and Node.js 24. Fork the repository and create a topic branch from `main`.

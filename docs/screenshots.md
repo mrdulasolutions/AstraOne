@@ -66,6 +66,12 @@ Adjust pointer movement and drawings in **General**. Choose a Mac voice or Eleve
   <a href="screenshots/mcp.png"><img src="screenshots/mcp.png" width="48%" alt="Connections settings with Aside, Rex, Codex, A2A and MCP"></a>
 </p>
 
+For local spoken replies, [choose a Premium or Enhanced voice](wiki/Connectors.md#premium-mac-voices), preview the sound and select your preferred speed.
+
+<p align="center">
+  <a href="screenshots/mac-voices.png"><img src="screenshots/mac-voices.png" width="640" alt="Mac voice picker with installed Premium and Enhanced voices first"></a>
+</p>
+
 In **Agent to agent**, send work to an A2A peer or accept requests on this Mac. The example below uses a placeholder address. [Set up a connection](wiki/MCP-Servers.md#exchange-tasks-with-an-agent).
 
 <p align="center">

@@ -3,23 +3,29 @@ const { execFile, spawn } = require('node:child_process');
 const { promisify } = require('node:util');
 
 const say = '/usr/bin/say';
-let voices;
-async function installedVoices() {
-  if (!voices) {
-    const { stdout } = await promisify(execFile)(say, ['-v', '?'], { timeout: 5000 });
-    voices = stdout
-      .split('\n')
-      .flatMap((line) => {
-        const m = line.match(/^(.+?)\s+([\w-]+)\s+#/);
-        return m ? [{ name: m[1], language: m[2] }] : [];
-      })
-      .sort(
-        (a, b) =>
-          Number(b.language.startsWith('en')) - Number(a.language.startsWith('en')) ||
-          a.name.localeCompare(b.name),
-      );
-  }
-  return voices;
+function parseVoices(list) {
+  const rank = { Premium: 0, Enhanced: 1, Standard: 2 };
+  return list
+    .split(/\r?\n/)
+    .flatMap((line) => {
+      const match = line.trim().match(/^(.+?)\s+([\w-]+)\s+#/);
+      if (!match) return [];
+      const [, name, language] = match;
+      // Keep the complete voice name for say -v, including the quality suffix.
+      const quality = name.match(/\((Premium|Enhanced)\)$/)?.[1] || 'Standard';
+      return [{ name, language, quality }];
+    })
+    .sort(
+      (a, b) =>
+        rank[a.quality] - rank[b.quality] ||
+        Number(b.language.startsWith('en')) - Number(a.language.startsWith('en')) ||
+        a.name.localeCompare(b.name),
+    );
+}
+
+async function installedVoices(list = promisify(execFile)) {
+  const { stdout } = await list(say, ['-v', '?'], { timeout: 5000 });
+  return parseVoices(stdout);
 }
 
 function settings(prefs) {
@@ -64,4 +70,4 @@ function createOutput(launch = spawn) {
   }
   return { speak, stop };
 }
-module.exports = { createOutput, settings, installedVoices };
+module.exports = { createOutput, settings, installedVoices, parseVoices };

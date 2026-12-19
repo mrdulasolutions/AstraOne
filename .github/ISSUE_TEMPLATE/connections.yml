@@ -1,0 +1,49 @@
+name: "Models and agent connections"
+description: "Report provider, CLI, fallback, MCP or A2A connection failures."
+title: "[Connection] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue will be public. Use sample data and remove keys, tokens, personal paths and private screenshots. [Report vulnerabilities privately](https://github.com/mrdulasolutions/AstraOne/blob/main/SECURITY.md).
+  - type: input
+    id: environment
+    attributes:
+      label: "AstraOne build and Mac"
+      placeholder: "Version or commit, installed app or source, macOS version, Apple silicon or Intel"
+    validations:
+      required: true
+  - type: dropdown
+    id: route
+    attributes:
+      label: "Connection type"
+      options: ["Hosted model API","Backup provider","Ollama or LM Studio","Codex or Claude Code CLI","Aside or Rex","MCP client","MCP server","A2A outgoing","A2A incoming","Other"]
+    validations:
+      required: true
+  - type: input
+    id: provider
+    attributes:
+      label: "Provider, model or tool name"
+      placeholder: "Use public names only. No URLs, account IDs or credentials."
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: "Steps to reproduce"
+      description: "Include the exact command with sample data and anything you approved. If intermittent, tell us how often it happens."
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: "What did you expect and what happened instead?"
+      description: "Include the last visible status or a redacted error message. Leave out raw logs."
+    validations:
+      required: true
+  - type: input
+    id: status
+    attributes:
+      label: "Last status or HTTP code"
+      placeholder: "For example, HTTP 429 or TASK_STATE_WORKING"

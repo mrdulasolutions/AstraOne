@@ -965,6 +965,12 @@ async function loadVoices(force) {
 // Spoken replies share one playback lifecycle across both engines.
 let speaking = false;
 let systemVoices = [];
+let voicesLoaded = false;
+function macVoiceChoice(voice) {
+  const item = choice(voice.name, voice.name, voice.language.replaceAll('_', '-'), 'audio-lines');
+  item.dataset.quality = voice.quality;
+  return item;
+}
 function renderReplyOptions({ engine, voice, rate }) {
   setChoices(
     $('replyEngine'),
@@ -974,14 +980,27 @@ function renderReplyOptions({ engine, voice, rate }) {
     ],
     engine,
   );
-  $('systemOptions').hidden = engine !== 'system';
+  $('macVoices').hidden = engine !== 'system';
+  const missing = voice && !systemVoices.some((v) => v.name === voice);
+  const count = systemVoices.filter((v) => v.quality === 'Premium').length;
+  $('macVoiceHint').textContent = !voicesLoaded
+    ? 'Looking for installed voices…'
+    : missing
+      ? 'Voice unavailable. Download it again or choose another Mac voice.'
+      : count
+        ? count +
+          ' Premium ' +
+          (count === 1 ? 'voice' : 'voices') +
+          ' installed. Premium and Enhanced voices appear first.'
+        : 'Add a Premium or Enhanced voice in Accessibility → Read & Speak, then refresh.';
   $('speakerHint').textContent =
     engine === 'system' ? 'Read answers on this Mac. No key needed.' : 'Send answer text to ElevenLabs.';
   setChoices(
     $('systemVoice'),
     [
       choice('', 'System default', 'macOS', 'audio-lines'),
-      ...systemVoices.map((v) => choice(v.name, v.name, v.language, 'audio-lines')),
+      ...(missing ? [choice(voice, voice, voicesLoaded ? 'Unavailable' : 'Loading', 'audio-lines')] : []),
+      ...systemVoices.map(macVoiceChoice),
     ],
     voice,
   );
@@ -994,8 +1013,20 @@ function renderReplyOptions({ engine, voice, rate }) {
   );
 }
 async function loadSystemVoices() {
-  systemVoices = await api.systemVoices();
-  renderReplyOptions((await api.getState()).replyOptions);
+  const refresh = $('refreshMacVoices');
+  if (refresh.disabled) return;
+  refresh.disabled = true;
+  try {
+    systemVoices = await api.systemVoices();
+    voicesLoaded = true;
+    renderReplyOptions((await api.getState()).replyOptions);
+    if (!systemVoices.length)
+      $('macVoiceHint').textContent = 'No voices found. Check Read & Speak and refresh.';
+  } catch {
+    $('macVoiceHint').textContent = 'Could not load Mac voices. Try refreshing.';
+  } finally {
+    refresh.disabled = false;
+  }
 }
 
 function stopTts() {
@@ -1593,6 +1624,14 @@ function wire() {
       });
       renderReplyOptions(opts);
     };
+  $('refreshMacVoices').onclick = loadSystemVoices;
+  $('manageMacVoices').onclick = async () => {
+    stopTts();
+    const opened = await api.openMacVoices().catch(() => false);
+    $('macVoiceHint').textContent = opened
+      ? 'Open System voice details, download a voice, then refresh here.'
+      : 'Open System Settings → Accessibility → Read & Speak → System voice, then refresh here.';
+  };
   $('previewVoice').onclick = () =>
     speaking ? stopTts() : speakAnswer('Hi, I’m Astra. What would you like to do next?');
   const ttsToggle = $('ttsAutoSpeak');

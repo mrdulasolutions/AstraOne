@@ -1,36 +1,37 @@
-name: Bug report
-description: Report a reproducible problem with AstraOne
+name: "General bug report"
+description: "Report installation, update, menu bar, startup or other app problems."
 title: "[Bug] "
+labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        Please use [private reporting](https://github.com/mrdulasolutions/AstraOne/blob/main/SECURITY.md) for security issues. Remove keys, private prompts, logs and personal data.
-  - type: input
-    id: version
-    attributes:
-      label: App version or commit
-      description: Include whether you ran from source or used an installed copy.
-    validations:
-      required: true
+        This issue will be public. Use sample data and remove keys, tokens, personal paths and private screenshots. [Report vulnerabilities privately](https://github.com/mrdulasolutions/AstraOne/blob/main/SECURITY.md).
   - type: input
     id: environment
     attributes:
-      label: Mac and macOS version
-      placeholder: Apple silicon, macOS version, one or multiple displays
+      label: "AstraOne build and Mac"
+      placeholder: "Version or commit, installed app or source, macOS version, Apple silicon or Intel"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: "Affected area"
+      options: ["Build or installation","Software updates","Startup or onboarding","Menu bar or settings","Shortcuts","Performance or crash","Other"]
     validations:
       required: true
   - type: textarea
     id: steps
     attributes:
-      label: How to reproduce
-      description: Use dummy data. Include control mode, provider type and sharing scope if relevant.
+      label: "Steps to reproduce"
+      description: "Include the exact command with sample data and anything you approved. If intermittent, tell us how often it happens."
     validations:
       required: true
   - type: textarea
-    id: outcome
+    id: result
     attributes:
-      label: Expected and observed behavior
-      description: Include any redacted error text and whether Stop worked.
+      label: "What did you expect and what happened instead?"
+      description: "Include the last visible status or a redacted error message. Leave out raw logs."
     validations:
       required: true

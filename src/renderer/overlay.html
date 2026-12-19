@@ -452,9 +452,16 @@
                 <label class="growField">Reply voice<select id="replyEngine"></select></label>
                 <button id="previewVoice">Preview voice</button>
               </div>
-              <div class="pair" id="systemOptions">
-                <label>Mac voice<select id="systemVoice"></select></label>
-                <label>Speed<select id="systemRate"></select></label>
+              <div id="macVoices">
+                <div class="pair" id="systemOptions">
+                  <label>Mac voice<select id="systemVoice"></select></label>
+                  <label>Speed<select id="systemRate"></select></label>
+                </div>
+                <div class="row macVoiceActions">
+                  <span id="macVoiceHint" role="status"></span>
+                  <button id="manageMacVoices">Add voices…</button>
+                  <button id="refreshMacVoices" aria-label="Refresh installed Mac voices">Refresh</button>
+                </div>
               </div>
             </div>
             <p id="voiceNote"></p>

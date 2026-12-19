@@ -24,4 +24,12 @@ On rate limits, temporary service or network failures, or a 30-second initial ti
 - **Speak** uses the reply engine in Voice. Pick a macOS voice and speed for local playback, or select ElevenLabs to send answer text to its voice service. Try **Preview voice** and enable **Speak replies** for automatic playback.
 - **Gemini Live** requires a Gemini key even with another chat provider selected. Choose voice only or add the screen. Speak over a response or type a correction to interrupt. End Live before switching providers.
 
+## Premium Mac voices
+
+Open **Settings → Voice** and set **Reply voice** to **macOS**. Choose a voice under **Mac voice**. Installed Premium and Enhanced voices appear first after System default. Choose **Preview voice** to sample it, change the speed and turn on **Speak replies** for automatic playback. Playback is local and requires no API key.
+
+For more voices, choose **Add voices…**. In System Settings, open the details next to **System voice** under **Accessibility → Read & Speak** (Spoken Content on older Macs). Download a voice, return to AstraOne and choose **Refresh**. [Apple’s voice guide](https://support.apple.com/guide/mac-help/mchlp2290/mac) explains the downloads. The available voices vary by language. This changes normal replies. Gemini Live has its own audio.
+
+![Premium and Enhanced voices on a Mac](https://raw.githubusercontent.com/mrdulasolutions/AstraOne/main/docs/screenshots/mac-voices.png)
+
 [Privacy details](https://github.com/mrdulasolutions/AstraOne/blob/main/PRIVACY.md) · [Tool connections](https://github.com/mrdulasolutions/AstraOne/wiki/MCP-Servers)

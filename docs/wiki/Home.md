@@ -8,6 +8,7 @@ Control your Mac by voice. Say “Hey Astra” to open apps, navigate Finder, ty
 
 | I want to… | Read |
 | --- | --- |
+| Try seven hands-on examples | [Use cases](https://github.com/mrdulasolutions/AstraOne/wiki/Use-Cases) |
 | Set up a microphone and choose a display | [Getting started](https://github.com/mrdulasolutions/AstraOne/wiki/Getting-Started) |
 | Compare local, CLI and hosted models | [Providers and voice](https://github.com/mrdulasolutions/AstraOne/wiki/Connectors) |
 | Understand approvals and the cursor | [Desktop actions](https://github.com/mrdulasolutions/AstraOne/wiki/Agent-Mode) |

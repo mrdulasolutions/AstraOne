@@ -319,6 +319,7 @@ function renderBackup(id) {
 }
 async function refreshState() {
   const s = await api.getState();
+  desktopCommands.setInstalledApps(s.installedApps || []);
   localCommands = s.platform === 'darwin';
   catalog = s.catalog;
   currentModelId = s.openrouterModel;

@@ -35,6 +35,7 @@ const {
 
 /** @type {BrowserWindow | null} */
 let mainWindow = null;
+let installingUpdate = false;
 const { catalog, compatible, localModels } = require('./providers/catalog');
 const { cli } = require('./providers/cli');
 const { startLive } = require('./providers/live');
@@ -65,7 +66,9 @@ let displayRequest = false;
 const supportsPicker = process.platform === 'darwin' && parseInt(process.getSystemVersion(), 10) >= 15;
 const macAccess = require('./access');
 const nativeAccess = process.platform === 'darwin' ? macAccess.loadNative() : null;
-const plan = nativeAccess ? require('../shared/commands').plan : null;
+const desktopCommands = require('../shared/commands');
+const plan = nativeAccess ? desktopCommands.plan : null;
+let installedApps = [];
 const access =
   process.platform === 'darwin'
     ? macAccess.createAccess({
@@ -112,6 +115,16 @@ function backupFor(prefs, primary) {
   return { id, model: getModel(prefs, id) };
 }
 const getModel = (prefs, id) => prefs[id + 'Model'] || catalog[id]?.model || '';
+const a2a = require('./a2a').createBridge({
+  loadPrefs,
+  decryptKey,
+  providers,
+  catalog,
+  getModel,
+  getApiKey,
+  approve: awaitApprovalFromRenderer,
+  emit: emitToRenderer,
+});
 function serverAllowed(name, prefs = loadPrefs()) {
   const def = ASTRA_SERVER_TOOLS.find((d) => d.name === name);
   return !!def && (prefs.astraServerToolToggles?.[name] ?? !def.optIn);
@@ -418,6 +431,7 @@ function sanitizeApiKey(raw) {
 function setApiKey(provider, key) {
   const prefs = loadPrefs();
   const clean = sanitizeApiKey(key);
+  if (provider === prefs.provider) void a2a.stop();
   // Saving a cloud dictation key must never silently move local playback off device.
   if (provider === 'elevenlabs') prefs.replyEngine = output.settings(prefs).engine;
   prefs[`apiKey_${provider}`] = encryptKey(clean);
@@ -624,7 +638,7 @@ function createWindow() {
   });
 
   mainWindow.on('close', (e) => {
-    if (process.platform === 'darwin') {
+    if (process.platform === 'darwin' && !installingUpdate) {
       e.preventDefault();
       emitToRenderer('glass:menu', 'dismiss');
     }
@@ -681,6 +695,7 @@ function cancelRun() {
 }
 
 function doPanic() {
+  void a2a.stop();
   spokenReply.stop();
   speech?.stop();
   generation++;
@@ -911,7 +926,7 @@ async function useDesktop(id, args, signal, origin) {
 const connections = require('./tools/connections');
 function initAgentStack() {
   toolRegistry = createRegistry();
-  connections.configure(toolRegistry, loadPrefs(), decryptKey);
+  connections.configure(toolRegistry, loadPrefs(), decryptKey, a2a);
   toolPermissions = createPermissions({
     getToolPolicy: (toolId) => loadPrefs().toolPolicies?.[toolId] || null,
     getServerPolicy: (serverId) => loadPrefs().serverPolicies?.[serverId] || null,
@@ -1267,6 +1282,7 @@ function setupIpc() {
         ]),
       ),
       liveModel: prefs.liveModel || liveModel,
+      installedApps,
       bypassEnabled: inputSession.active(),
       platform: process.platform,
       openrouterModel: prefs.openrouterModel || DEFAULT_OPENROUTER_MODEL,
@@ -1334,6 +1350,7 @@ function setupIpc() {
       return { ok: false, error: 'invalid provider' };
     }
     const prefs = loadPrefs();
+    if (providerId === prefs.provider) void a2a.stop();
     delete prefs[`apiKey_${providerId}`];
     for (const [primary, id] of Object.entries(prefs.backups || {}))
       if (id === providerId || primary === providerId) delete prefs.backups[primary];
@@ -1546,6 +1563,7 @@ function setupIpc() {
     }
     const model = String(payload.model || '').trim();
     const prefs = loadPrefs();
+    if (prefs.provider === providerId && getModel(prefs, providerId) !== model) void a2a.stop();
     prefs[providerId + 'Model'] = model;
     savePrefs(prefs);
     return { ok: true };
@@ -1558,6 +1576,7 @@ function setupIpc() {
       return { ok: false, error: 'invalid provider' };
     }
     if (prefs.provider !== providerId) {
+      void a2a.stop();
       generation++;
       inputSession.set(false);
       lastAssistantText = '';
@@ -1586,6 +1605,11 @@ function setupIpc() {
 
   // ——— MCP server management ———
 
+  ipcMain.handle('glass:a2a', (event, change) => {
+    if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame)
+      return { error: 'Invalid window.' };
+    return a2a.handle(change);
+  });
   ipcMain.handle('glass:connections', (_, change) => {
     const prefs = loadPrefs();
     const installed = fs.existsSync(connections.rex);
@@ -1598,6 +1622,7 @@ function setupIpc() {
           if (change.token && !safeStorage.isEncryptionAvailable())
             return { error: 'Unlock Keychain before saving a token.' };
           prefs.agentToken = address && change.token ? encryptKey(sanitizeApiKey(change.token)) : '';
+          a2a.disconnect();
           prefs.agentEndpoint = address;
         } catch {
           return { error: 'Enter an HTTPS or loopback HTTP endpoint without credentials, query or fragment.' };
@@ -1605,7 +1630,7 @@ function setupIpc() {
       } else return { error: 'Unknown connection.' };
       inputSession.set(false);
       savePrefs(prefs);
-      connections.configure(toolRegistry, prefs, decryptKey);
+      connections.configure(toolRegistry, prefs, decryptKey, a2a);
     }
     return { installed, rex: !!prefs.rexSessions, url: prefs.agentEndpoint || '' };
   });
@@ -1821,6 +1846,8 @@ else
     screen.on('display-removed', displaysChanged);
     screen.on('display-added', (event, display) => displaysChanged(event, display, []));
     screen.on('display-metrics-changed', displaysChanged);
+    installedApps = nativeAccess?.installedApps?.() || [];
+    desktopCommands.setInstalledApps(installedApps);
     options = desktopOptions(loadPrefs());
     if (process.platform === 'darwin' && app.isPackaged) app.dock.hide();
     speech = require('./speech/controller').setupSpeech({
@@ -1833,6 +1860,16 @@ else
     });
     initAgentStack();
     createWindow();
+    require('./updates').setupUpdates({
+      loadPrefs,
+      savePrefs,
+      emit: emitToRenderer,
+      getWindow: () => mainWindow,
+      beforeInstall: () => {
+        installingUpdate = true;
+        doPanic();
+      },
+    });
     setupIpc();
     registerShortcuts();
     // Auto-start the Astra MCP server if the user previously enabled it.
@@ -1858,6 +1895,7 @@ else
   });
 
 app.on('before-quit', () => {
+  void a2a.stop();
   spokenReply.stop();
   endFeed();
   speech?.stop();

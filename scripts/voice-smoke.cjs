@@ -17,10 +17,15 @@ require(
 });
 // Never automate a real app, including when exercising the local voice route.
 const tabs = [];
+const folders = [];
 require(
   path.join(process.env.ASTRA_ASAR || path.join(__dirname, '..'), 'src/main/tools/builtins/applications.js'),
 ).createApplications = () => ({
   activate: assert.fail,
+  finder: async (args) => {
+    folders.push(args);
+    return { verified: true, message: 'Folder verified.' };
+  },
   newTab: async (app) => {
     tabs.push(app);
     return { verified: true, message: 'Tab verified.' };
@@ -170,6 +175,16 @@ app
     await run('document.querySelector("#btnApprove").click()');
     await until('$("replyBody").textContent==="Tab verified."');
     assert.deepEqual(tabs, ['Aside']);
+    await run('document.querySelector("#collapse").click(); menuAction("talk")');
+    await until('voicePhase==="once"');
+    await wait(400);
+    await say('Open Downloads in Finder', true);
+    await until('!!pendingApproval');
+    assert.deepEqual(folders, []);
+    await run('document.querySelector("#btnApprove").click()');
+    await until('$("replyBody").textContent==="Folder verified."');
+    assert.deepEqual(folders, [{ action: 'openFolder', path: '~/Downloads' }]);
+    assert.equal(requests.length, 3);
     await run('synthetic.close()');
     console.log('Local speech smoke passed');
   })

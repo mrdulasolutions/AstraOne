@@ -1,0 +1,58 @@
+#settingsPanel #about {
+  padding: 4px 14px 0;
+}
+#about .aboutMark img {
+  width: 68px;
+  height: 68px;
+  margin-bottom: 3px;
+}
+#about h2:first-of-type {
+  margin-bottom: 0;
+}
+#about #version {
+  margin: 3px 0 14px;
+}
+#updates {
+  text-align: left;
+  margin-bottom: 15px;
+}
+#updates button {
+  margin: 0;
+  flex: none;
+}
+#updates label {
+  flex: 1;
+  margin: 0;
+}
+#updates select {
+  max-width: 235px;
+}
+#updates .setting {
+  padding: 8px 0;
+}
+#about .resourceLinks {
+  margin: 13px 0;
+}
+#about .resourceLinks a {
+  padding: 9px 10px;
+}
+#about #runSetup {
+  margin: 10px auto;
+}
+.updateNotice {
+  position: relative;
+}
+.updateNotice::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--mint);
+  box-shadow: 0 0 0 1px white;
+  margin-left: auto;
+}
+#btnSettings.updateNotice::after {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+}

@@ -40,9 +40,16 @@ require(
     emit({ type: 'end' });
   },
 });
+const localFetch = global.fetch;
+const a2a = require(path.join(process.env.ASTRA_ASAR || path.join(__dirname, '..'), 'src/main/a2a'));
+const newBridge = a2a.createBridge;
+a2a.createBridge = (options) => newBridge({ ...options, port: 0 });
 const errors = [];
 const requests = [];
 global.fetch = async (url, opts) => {
+  if (url === 'https://api.github.com/repos/mrdulasolutions/AstraOne/releases/latest') {
+    return Response.json({ tag_name: 'v0.1.0', prerelease: false, draft: false, assets: [] });
+  }
   if (url.endsWith('/models')) return Response.json({ data: [{ id: 'test-vision' }] });
   assert.equal(url, 'http://127.0.0.1:11434/v1/chat/completions');
   const body = JSON.parse(opts.body);
@@ -335,11 +342,23 @@ app
         await click('codexTools');
         assert.equal(await run('$("agents").hidden'), false);
         assert.ok((await run('api.connections({type:"agent",url:"http://example.org/rpc"})')).error);
-        await run('api.connections({type:"agent",url:"https://agent.example.com/rpc"})');
+        await run('selectPage("mcp"); updateConnections()');
+        await run('$("delegateForm").open=true; $("agentEndpoint").value="https://agent.example.com/rpc"');
+        await click('connectAgent');
+        await until('!$("a2aOutgoing").hidden');
+        await run('setReply(""); $("delegateForm").scrollIntoView({block:"start"})');
+        await shot('a2a');
         assert.equal(await run('api.connections().then(s=>s.url)'), 'https://agent.example.com/rpc');
-        await run('api.connections({type:"agent",url:""})');
+        await click('removeAgent');
+        await until('$("a2aOutgoing").hidden');
       }
       if (page === 'about') {
+        await until('$("updateStatus").textContent.length > 0');
+        assert.equal(await run('$("updateMode").value'), 'manual');
+        assert.equal(await run('api.updates("status").then(s=>s.phase)'), 'idle');
+        await click('updateAction');
+        await until('$("updateStatus").textContent.includes("Latest release 0.1.0")');
+        assert.equal(await run('api.updates("state").then(s=>s.phase)'), 'current');
         assert.equal(await run('$("about").querySelectorAll("a").length'), 7);
         assert.equal(await run('$("version").textContent'), 'Version ' + require('../package.json').version);
         await run('api.setProviderApiKey({providerId:"xai", key:"offline-placeholder"})');
@@ -479,6 +498,56 @@ app
       'window.liveMessage({type:"audio",data:"AQI="});window.liveMessage({type:"interrupt"});window.testLive.stop()',
     );
     assert.ok(await run('window.testTracks.every(t=>t.readyState==="ended")'));
+    // A real SDK client reaches the Electron approval path on an ephemeral port.
+    // The simulated chat provider must receive only the authorized agent text.
+    const { ClientFactory, JsonRpcTransportFactory } = require('@a2a-js/sdk/client');
+    const { SendMessageRequest, TaskState } = require('@a2a-js/sdk');
+    const before = requests.length;
+    await run('document.querySelector("[data-mode=bypass]").click()');
+    await until('bypassEnabled');
+    const { url } = await run('api.a2a({action:"enable"})');
+    assert.match(url, /^http:\/\/127\.0\.0\.1:\d+$/);
+    const { token } = await run('api.a2a({action:"token"})');
+    const cardReply = await localFetch(url + '/.well-known/agent-card.json');
+    const client = await new ClientFactory({
+      transports: [
+        new JsonRpcTransportFactory({
+          fetchImpl: (address, opts) => {
+            assert.equal(new URL(address).origin, url);
+            const headers = new Headers(opts.headers);
+            headers.set('Authorization', 'Bearer ' + token);
+            return localFetch(address, { ...opts, headers, signal: AbortSignal.timeout(6000) });
+          },
+        }),
+      ],
+    }).createFromAgentCard(await cardReply.json());
+    for (const allow of [false, true]) {
+      const result = client.sendMessage(
+        SendMessageRequest.fromJSON({
+          message: {
+            messageId: require('node:crypto').randomUUID(),
+            role: 'ROLE_USER',
+            parts: [{ text: 'External test message' }],
+          },
+        }),
+      );
+      await until('pendingApproval?.toolId==="astra.a2a"');
+      assert.equal(requests.length, before);
+      assert.equal(await run('bypassEnabled'), true);
+      await click(allow ? 'btnApprove' : 'btnDeny');
+      const response = await result;
+      assert.equal(
+        response.status.state,
+        allow ? TaskState.TASK_STATE_COMPLETED : TaskState.TASK_STATE_REJECTED,
+      );
+    }
+    assert.equal(requests.length, before + 1);
+    assert.equal(requests.at(-1).messages.length, 2);
+    assert.equal(requests.at(-1).messages.at(-1).content, 'External test message');
+    assert.equal(requests.at(-1).tools, undefined);
+    await click('btnPanic');
+    await until('!bypassEnabled');
+    assert.equal((await run('api.a2a()')).url, '');
     assert.deepEqual(errors, []);
     console.log('Electron smoke passed');
   })

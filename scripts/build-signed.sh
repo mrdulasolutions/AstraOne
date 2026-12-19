@@ -140,7 +140,7 @@ for arch in $ARCHES; do
   notarize_and_staple "$dmg"
 done
 
-# ── 4. (Optional) Zip update bundles for electron-updater ───────────────────
+# ── 4. (Optional) Zip update bundles for Squirrel.Mac ───────────────────
 
 if [ "${ASTRA_SKIP_ZIPS:-}" != "1" ]; then
   echo ""

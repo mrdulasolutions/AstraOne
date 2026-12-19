@@ -66,7 +66,13 @@ Adjust pointer movement and drawings in **General**. Choose a Mac voice or Eleve
   <a href="screenshots/mcp.png"><img src="screenshots/mcp.png" width="48%" alt="Connections settings with Aside, Rex, Codex, A2A and MCP"></a>
 </p>
 
-In **Models**, save a second provider without switching. Select it as a backup to allow retries. **About** links to the developer, guides and project on GitHub.
+In **Agent to agent**, send work to an A2A peer or accept requests on this Mac. The example below uses a placeholder address. [Set up a connection](wiki/MCP-Servers.md#exchange-tasks-with-an-agent).
+
+<p align="center">
+  <a href="screenshots/a2a.png"><img src="screenshots/a2a.png" width="640" alt="A2A controls to check an agent card, send a task and enable incoming requests"></a>
+</p>
+
+In **Models**, save a second provider without switching. Select it as a backup to allow retries. **About** links to the developer, guides and project on GitHub. This development session shows manual update checks. Signed installations also offer automatic downloads.
 
 <p align="center">
   <a href="screenshots/models.png"><img src="screenshots/models.png" width="48%" alt="Models settings showing an optional backup provider"></a>

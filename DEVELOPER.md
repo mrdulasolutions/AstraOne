@@ -39,6 +39,9 @@ flowchart TD
 | Speech | `src/main/speech/` contains model manifests, validation, a utility process and intent parsing. `src/renderer/pcm.js` and `speech.js` manage audio and local transcription. |
 | Live | `src/main/providers/live.js` handles Gemini audio, frames, interruptions and function calls separately from the chat loop. Live and inbound MCP share the main process desktop dispatch path. |
 | Integrations | `src/main/tools/mcpClient.js` handles outbound connections. `src/main/server/astraMcpServer.js` provides the opt-in authenticated loopback endpoint. |
+| Mac controls | `src/shared/commands.js` routes local instructions. The Finder adapter uses Spotlight and Apple events. A worker calls `native/controls.inc` for AX controls and focused text insertion. |
+| A2A | `src/main/a2a/` contains the JSON-RPC client, loopback server and task lifecycle. The incoming approval path is separate from the desktop router. |
+| Updates | `src/main/updates.js` compares stable GitHub tags, chooses a matching asset and feeds Electron’s macOS updater. |
 
 ## Change a tool
 
@@ -51,6 +54,9 @@ For a provider, keep credentials in the main process, propagate abort signals, a
 | Command | Coverage |
 | --- | --- |
 | `npm run check` | Repository metadata and links, direct dependency licenses, Node unit tests |
+| `node scripts/chrome-smoke.cjs` | Optional macOS test with a temporary local Chrome profile. Exercises labeled fields, Unicode typing, password field exclusion and a button press. Requires Accessibility. |
+| `npm run test:finder` | Opens a temporary Finder window and verifies selection of a scratch file on macOS. Requires Automation access to Finder. |
+| `npm run test:aside` | Optional real Aside CLI tool discovery through an independent A2A SDK server and MCP. Requires Aside on PATH. No browser actions. |
 | `npm run test:pointer` | Isolated cursor renderer, display edges, labels and cancellation |
 | `npm run test:desktop` | Temporary profile, simulated providers and permissions, onboarding, approval and screen flows |
 | `npm run test:startup` | Menu lifecycle, sharing and wake startup with simulated grants and local speech files |

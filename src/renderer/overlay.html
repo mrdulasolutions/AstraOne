@@ -10,6 +10,7 @@
 
     <link rel="stylesheet" href="overlay.css" />
     <link rel="stylesheet" href="settings.css" />
+    <link rel="stylesheet" href="updates.css" />
     <link rel="stylesheet" href="choices.css" />
   </head>
   <body class="compact">
@@ -293,9 +294,10 @@
             </div>
             <h2>AstraOne</h2>
             <p id="version"></p>
+            <div id="updates"></div>
             <p>
               Built by <a href="https://mrdula.solutions">MR Dula Solutions ↗</a> under Carolina Super
-              Intelligence. AstraOne brings voice, screen guidance and desktop control to your Mac.
+              Intelligence. AstraOne lets you control your Mac by voice.
             </p>
             <p>
               © 2027 Carolina Super Intelligence, a DBA of MR Dula Enterprise, LLC.<br />Apache License 2.0 ·
@@ -645,8 +647,8 @@
             <details class="mcp-add-form" id="delegateForm">
               <summary>Agent to agent · A2A 1.0</summary>
               <p>
-                Delegate a text task to a trusted JSON-RPC agent. The agent may act remotely. Stop cannot recall
-                a submitted task. Full Bypass skips confirmation.
+                Send a text task to a trusted A2A 1.0 agent or accept requests on this Mac. Remote actions can
+                outlast cancellation. Full Bypass applies only to outgoing tools.
               </p>
               <label
                 >Agent endpoint<input
@@ -660,6 +662,7 @@
                 <button id="connectAgent">Connect agent</button
                 ><button id="removeAgent" hidden>Disconnect</button>
               </div>
+              <div id="a2aControls"></div>
             </details>
             <details class="mcp-add-form" id="mcpAddRemoteForm">
               <summary>Remote server</summary>
@@ -871,5 +874,6 @@
     <script src="settings.js"></script>
     <script src="../shared/commands.js"></script>
     <script src="overlay.js"></script>
+    <script src="updates.js"></script>
   </body>
 </html>

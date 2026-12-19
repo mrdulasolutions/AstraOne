@@ -6,7 +6,12 @@ const { Worker } = require('node:worker_threads');
 const { containingDisplay } = require('../../displayLayout');
 const { resolve: resolveApp } = require('../../../shared/commands');
 const marks = ['circle', 'highlight', 'point'];
+const finderActions = ['openFolder', 'revealItem', 'findFiles'];
+const targeted = ['type', 'key', 'inspect', 'fillField', 'pressControl'];
 const actions = [
+  ...finderActions,
+  'fillField',
+  'pressControl',
   'move',
   'click',
   'doubleClick',
@@ -60,14 +65,24 @@ const definitions = [
   ),
   spec(
     'desktop',
-    'One user-approved action. Mouse and scroll require x,y. Scroll amount is positive up, negative down. On macOS prefer newTab with app (Aside, Chrome, Safari, Edge or Brave) over clicks or shortcuts. Use activateApp to bring an app forward. Set app for targeted type, key or inspect. Without app the user must focus the target. Inspect reads visible macOS Accessibility controls.',
+    'One user-approved action. Mouse and scroll require x,y. Scroll amount is positive up, negative down. On macOS prefer newTab with app (Aside, Chrome, Safari, Edge or Brave) over clicks or shortcuts. Use activateApp to bring an app forward. Use openFolder or revealItem with path in Finder, findFiles with text for a filename search. Set app for targeted type, key, inspect, pressControl or fillField. Press a uniquely labeled control with pressControl and label. fillField replaces the uniquely labeled field with text, or inserts at the active caret if label is omitted. Do not submit or type credentials. Without app the user must focus the target. Inspect reads visible macOS Accessibility controls.',
     {
       action: { type: 'string', enum: actions },
       ...coords,
       app: {
         type: 'string',
         maxLength: 64,
-        description: 'Exact application name for activateApp, newTab, key, type or inspect.',
+        description: 'Exact installed app name, e.g. Pages, Word, Chrome or Safari.',
+      },
+      path: {
+        type: 'string',
+        maxLength: 1024,
+        description: 'Absolute or ~/ path for openFolder or revealItem.',
+      },
+      label: {
+        type: 'string',
+        maxLength: 120,
+        description: 'Exact accessibility label for pressControl or fillField.',
       },
       amount: { type: 'integer', minimum: -20, maximum: 20 },
       text: { type: 'string', maxLength: 300 },
@@ -94,15 +109,32 @@ function validate(id, args) {
   const mark = id === 'astra.annotate';
   const a = args?.action;
   if (!(mark ? marks : actions).includes(a)) throw new Error('Unknown action');
+  if (finderActions.includes(a)) {
+    if (args.app !== undefined && resolveApp(args.app)?.name !== 'Finder')
+      throw Error('Finder actions can target only Finder.');
+    if (a !== 'findFiles') require('./finder').finderPath(args.path);
+    else if (typeof args.text !== 'string' || !/^[^-\s\x00-\x1f\x7f][^\x00-\x1f\x7f]{0,119}$/.test(args.text))
+      throw Error('Choose a file name to search for.');
+    return;
+  }
+  if (!mark && (a === 'pressControl' || args.label !== undefined)) {
+    if (
+      !['pressControl', 'fillField'].includes(a) ||
+      typeof args.label !== 'string' ||
+      !args.label.trim() ||
+      args.label.length > 120 ||
+      /[\x00-\x1f\x7f]/.test(args.label)
+    )
+      throw Error('Provide one exact accessible control label.');
+  }
   const named = a === 'activateApp' || a === 'newTab';
   if (named || args.app !== undefined) {
-    if (!named && !['type', 'key', 'inspect'].includes(a))
-      throw Error('This action cannot target an app by name.');
+    if (!named && !targeted.includes(a)) throw Error('This action cannot target an app by name.');
     const target = resolveApp(args.app);
     if (!target) throw Error('Choose a supported app by name.');
     if (a === 'newTab' && !target.browser) throw Error('Choose a supported browser for the new tab.');
   }
-  if (!named && !['type', 'key', 'inspect'].includes(a)) position(args, { x: 0, y: 0, width: 1, height: 1 });
+  if (!named && !targeted.includes(a)) position(args, { x: 0, y: 0, width: 1, height: 1 });
   if (a === 'key' && !keys.includes(args.key)) throw new Error('Unsupported key');
   if (
     a === 'key' &&
@@ -113,7 +145,7 @@ function validate(id, args) {
   )
     throw new Error('Unsupported modifiers');
   if (
-    a === 'type' &&
+    (a === 'type' || a === 'fillField') &&
     (typeof args.text !== 'string' ||
       !args.text.length ||
       args.text.length > 300 ||
@@ -145,11 +177,22 @@ function opensTab(args) {
 
 function preview(args) {
   validate('astra.desktop', args);
+  if (args.action === 'openFolder') return 'Open folder ' + args.path + ' in Finder.';
+  if (args.action === 'revealItem') return 'Select ' + args.path + ' in Finder.';
+  if (args.action === 'findFiles')
+    return (
+      'Search the Spotlight index in your home folder for “' +
+      args.text +
+      '” and return up to eight matching paths.'
+    );
   const name = resolveApp(args.app)?.name;
   if (opensTab(args)) return 'Open and verify a new tab in ' + name + '. macOS may ask for Automation access.';
   if (args.action === 'activateApp') return 'Bring ' + name + ' to the foreground.';
   const destination = name ? ' in ' + name + '.' : ' · Focus the destination within 3 seconds after approval.';
-  if (args.action === 'type') return 'Type “' + args.text + '”' + destination;
+  if (args.action === 'pressControl') return 'Press “' + args.label + '”' + destination;
+  if (args.action === 'fillField' && args.label)
+    return 'Replace “' + args.label + '” with “' + args.text + '”' + destination;
+  if (args.action === 'type' || args.action === 'fillField') return 'Type “' + args.text + '”' + destination;
   if (args.action === 'key') return 'Press ' + [...(args.modifiers || []), args.key].join(' + ') + destination;
   if (args.action === 'inspect') return 'Read interface labels and positions' + destination;
   return (
@@ -165,7 +208,7 @@ function preview(args) {
 
 async function inspect(signal, bundleId) {
   if (process.platform !== 'darwin') throw new Error('Accessibility inspection requires macOS.');
-  const stop = AbortSignal.any([signal, AbortSignal.timeout(6000)]);
+  const stop = AbortSignal.any([signal, AbortSignal.timeout(8500)]);
   stop.throwIfAborted();
   const worker = new Worker(
     "const {parentPort,workerData}=require('node:worker_threads'); parentPort.postMessage(require(workerData.path).inspect(workerData.bundleId));",
@@ -194,10 +237,11 @@ async function execute(args, env, signal, bypass = false) {
   validate('astra.desktop', args);
   if (bypass && env.grantSignal) signal = AbortSignal.any([signal, env.grantSignal()]);
   signal.throwIfAborted();
-  if (args.app && !env.applications) throw Error('Named application control requires macOS.');
+  if ((args.app || finderActions.includes(args.action)) && !env.applications)
+    throw Error('Named application control requires macOS.');
   const spatial = ['move', 'click', 'doubleClick', 'rightClick', 'scroll'].includes(args.action);
   const point = spatial ? position(args, env.bounds()) : null;
-  const app = resolveApp(args.app);
+  const app = resolveApp(finderActions.includes(args.action) ? 'Finder' : args.app);
   // Never pass keystrokes, typed content or inspection results to the overlay.
   const visual = env.actionPointer?.begin(
     {
@@ -223,12 +267,13 @@ async function execute(args, env, signal, bypass = false) {
 }
 
 async function dispatch(args, env, signal, bypass, point) {
+  if (finderActions.includes(args.action)) return env.applications.finder(args, signal);
   if (opensTab(args)) return env.applications.newTab(args.app, signal);
   if (args.action === 'activateApp') return env.applications.activate(args.app, signal);
   const lostFocus = () => args.app && !env.applications.isFront(args.app);
   if (!env.access())
     throw new Error('Allow Accessibility in System Settings → Privacy & Security, then retry.');
-  if (['type', 'key', 'inspect'].includes(args.action)) {
+  if (targeted.includes(args.action)) {
     if (args.app) await env.applications.activate(args.app, signal);
     else if (!bypass || env.focused()) {
       env.notify('Focus the destination app now · 3 seconds');
@@ -238,6 +283,14 @@ async function dispatch(args, env, signal, bypass, point) {
     if (lostFocus()) throw Error('The target app lost focus. No input was sent.');
     if (env.focused()) throw new Error('No destination selected. Switch apps after approving.');
     if (args.action === 'inspect') return inspect(signal, resolveApp(args.app)?.id);
+    if (
+      args.action === 'fillField' ||
+      args.action === 'pressControl' ||
+      (args.action === 'type' && env.applications?.control)
+    ) {
+      if (!env.applications?.control) throw Error('Accessibility controls require macOS.');
+      return env.applications.control(args, signal);
+    }
   }
   const driver = env.driver();
   signal.throwIfAborted();

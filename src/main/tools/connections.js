@@ -1,66 +1,13 @@
 'use strict';
-const { randomUUID } = require('node:crypto');
+const { endpoint, call, message, summarize } = require('../a2a/client');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const rex = '/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex';
 
-function endpoint(value) {
-  let url;
-  try {
-    url = new URL(value);
-  } catch {
-    throw Error('Enter an A2A JSON-RPC URL.');
-  }
-  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
-  if (
-    url.username ||
-    url.password ||
-    url.search ||
-    url.hash ||
-    !(url.protocol === 'https:' || (local && url.protocol === 'http:'))
-  )
-    throw Error('Use HTTPS or loopback HTTP, without credentials, query or fragment.');
-  return url.href;
-}
-
-// One text-only A2A 1.0 request. An accepted task may still be running remotely.
-async function delegate(url, token, text, signal, request = fetch) {
-  if (typeof text !== 'string' || !text.trim() || text.length > 4000)
-    throw Error('Provide a short text request.');
-  const id = randomUUID();
-  const response = await request(endpoint(url), {
-    method: 'POST',
-    redirect: 'error',
-    headers: {
-      'content-type': 'application/json',
-      'A2A-Version': '1.0',
-      ...(token ? { authorization: 'Bearer ' + token } : {}),
-    },
-    body: JSON.stringify({
-      jsonrpc: '2.0',
-      id,
-      method: 'SendMessage',
-      params: {
-        message: { messageId: randomUUID(), role: 'ROLE_USER', parts: [{ text }] },
-      },
-    }),
-    signal: AbortSignal.any([signal, AbortSignal.timeout(45000)]),
-  });
-  if (!response.ok) throw Error('Agent returned HTTP ' + response.status + '. Check its address and access.');
-  const envelope = await response.json();
-  if (envelope?.jsonrpc !== '2.0' || envelope.id !== id || !envelope.result || envelope.error)
-    throw Error('Agent did not return a valid A2A 1.0 response.');
-  const { message, task } = envelope.result;
-  const parts = [message, task?.status?.message, ...(task?.artifacts || [])].flatMap(
-    (item) => item?.parts || [],
+async function delegate(url, token, text, signal, request) {
+  return summarize(
+    await call({ url, token, signal, method: 'SendMessage', params: { message: message(text) }, request }),
   );
-  const reply = parts
-    .map((p) => (typeof p?.text === 'string' ? p.text : ''))
-    .filter(Boolean)
-    .join('\n')
-    .slice(0, 12000);
-  if (!reply && !task?.id) throw Error('Agent returned no text or task ID.');
-  return { text: reply, taskId: task?.id, state: task?.status?.state };
 }
 
 async function sessions(signal, run = promisify(execFile)) {
@@ -74,7 +21,8 @@ async function sessions(signal, run = promisify(execFile)) {
     .map(({ session_id, label }) => ({ id: session_id, label }));
 }
 
-function configure(registry, prefs, decode) {
+function configure(registry, prefs, decode, a2a) {
+  registry.unregister('astra.agentTask');
   registry.unregister('astra.rexSessions');
   registry.unregister('astra.delegate');
   if (prefs.rexSessions)
@@ -94,15 +42,48 @@ function configure(registry, prefs, decode) {
       effect: 'exec',
       alwaysConfirm: true,
       description:
-        'Send a standalone text task to the connected A2A agent only when asked to delegate. Report a pending task as pending. Never include secrets.',
+        'Send a new text task to the connected A2A agent only when asked to delegate. Use followUp for the last conversation. Report pending as pending. Never include secrets.',
       jsonSchema: {
         type: 'object',
-        properties: { text: { type: 'string', maxLength: 4000 } },
+        properties: {
+          text: { type: 'string', maxLength: 4000 },
+          followUp: { type: 'boolean' },
+          stream: { type: 'boolean', description: 'Use only for a streaming-capable agent.' },
+        },
         required: ['text'],
         additionalProperties: false,
       },
-      renderPreview: ({ text }) => 'Send to ' + prefs.agentEndpoint + ' — ' + text,
-      handler: ({ text }, ctx) => delegate(prefs.agentEndpoint, decode(prefs.agentToken), text, ctx.signal),
+      renderPreview: ({ text, followUp }) =>
+        (followUp ? 'Continue with ' : 'Send to ') + prefs.agentEndpoint + ' — ' + text,
+      handler: ({ text, followUp, stream }, ctx) =>
+        a2a
+          ? a2a.outbound(
+              { action: followUp === true ? 'follow' : 'send', text, stream: stream === true },
+              ctx.signal,
+            )
+          : delegate(prefs.agentEndpoint, decode(prefs.agentToken), text, ctx.signal),
+    });
+  if (prefs.agentEndpoint && a2a)
+    registry.register({
+      id: 'astra.agentTask',
+      source: 'builtin',
+      effect: 'exec',
+      alwaysConfirm: true,
+      description:
+        'Check or cancel the most recent remote A2A task only when the user asks. Cancellation can leave remote side effects.',
+      jsonSchema: {
+        type: 'object',
+        properties: { action: { type: 'string', enum: ['status', 'cancel'] } },
+        required: ['action'],
+        additionalProperties: false,
+      },
+      renderPreview: ({ action }) =>
+        (action === 'cancel' ? 'Cancel the latest task at ' : 'Check the latest task at ') +
+        prefs.agentEndpoint,
+      handler: ({ action }, ctx) => {
+        if (!['status', 'cancel'].includes(action)) throw Error('Choose status or cancel.');
+        return a2a.outbound({ action }, ctx.signal);
+      },
     });
 }
 module.exports = { configure, endpoint, delegate, rex, sessions };

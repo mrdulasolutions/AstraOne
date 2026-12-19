@@ -95,6 +95,8 @@ function createApplications(native, run = promisify(execFile)) {
       throw Error('Could not verify a new tab in ' + name + '. Check the browser before retrying.');
     return { verified: true, message: 'Opened a new tab in ' + name + '.' };
   }
-  return { activate, newTab, isFront };
+  const finder = (args, signal) => require('./finder').finder(args, signal, run);
+  const control = (args, signal) => require('./controls').control(args, resolve(args.app)?.id, signal);
+  return { activate, newTab, isFront, finder, control };
 }
 module.exports = { createApplications, tabScript };

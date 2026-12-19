@@ -17,18 +17,22 @@ Each row has a shortcut to its macOS settings. Return to AstraOne after granting
 | Screen Recording | Read the display you choose | Start sharing and look for **Sharing** after a frame arrives. |
 | Microphone | Voice requests and hands-free listening | Download the selected speech model and look for listening status. |
 | Accessibility | Pointer, keyboard and inspection | Enable the running copy and return to setup. |
-| Automation | Verify browser actions | Approve the named browser when first requested. This is separate from setup. |
+| Automation | Verify browser and Finder actions | Approve the named app when first requested. This is separate from setup. |
 
 Automatic sharing and wake listening are enabled by default when ready. Uncheck **Start sharing and listening on launch** to opt out. **Stop** ends the current session.
 
 ## 3. Set up voice
 
-Use Parakeet for local recognition. Download only the model you need. You can also skip voice and type. Finish setup, then try “Hey Astra, open a new tab in Aside” with Aside installed. Approve the action and look for the result beside the cursor.
+Use Parakeet for local recognition. Download only the model you need. You can also skip voice and type. Finish setup, then try “Hey Astra, open Downloads in Finder.” Approve the action and look for the result beside the cursor.
 
 ## Choose a screen
 
 Open the display selector or **Settings → Privacy**. **All displays** combines your monitors, including any notifications. If the layout changes, confirm the new set before resuming. The system window picker is view-only.
 
 ![Display and privacy settings](https://raw.githubusercontent.com/mrdulasolutions/AstraOne/main/docs/privacy.png)
+
+## Software updates
+
+In **Settings → About** choose **Check now** to compare your installed version with the latest stable release on GitHub. Packaged builds can **Check automatically** on startup and every six hours. On a signed Mac installation, **Download automatically** also stages a compatible update. Quit to apply it or choose **Restart now**. To leave background checks off, keep **Manual** selected.
 
 [Fix a setup problem](https://github.com/mrdulasolutions/AstraOne/wiki/FAQ) · [Understand privacy](https://github.com/mrdulasolutions/AstraOne/blob/main/PRIVACY.md)

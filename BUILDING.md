@@ -68,3 +68,9 @@ The app includes `LICENSE.txt`, `NOTICE` and `NOTICE.md` in its resources. Speec
 The separate `npm run dist:signed` workflow clears `dist/`, stages each architecture, signs, submits to Apple for notarization, staples and verifies artifacts. It requires `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` and `ASTRA_SIGN_IDENTITY` supplied privately. Never put their values in a tracked file or build log.
 
 The default architecture list is `arm64 x64`. Use `ASTRA_ARCHES` to select one and `ASTRA_SKIP_ZIPS=1` to omit ZIPs. An architecture target alone does not establish tested support. Check native bindings, first-run grants and Stop on each target before distribution. GitHub publication and tagging are separate maintainer decisions.
+
+### In-app updates
+
+The updater compares the installed version with the latest published stable GitHub release. For automatic installation, include the signed, notarized app ZIPs in the release. Keep the default names such as `AstraOne-1.2.3-arm64-mac.zip` and `AstraOne-1.2.3-mac.zip` (Intel) for tag `v1.2.3`. The matching asset must have a GitHub SHA-256 digest and size. A DMG alone supports manual download.
+
+The installed app must be Developer ID signed. [Electron’s macOS updater](https://www.electronjs.org/docs/latest/api/auto-updater) uses Squirrel.Mac to stage the update and check signing continuity. Test an upgrade on a disposable signed installation before distribution. Development runs allow manual version checks only.

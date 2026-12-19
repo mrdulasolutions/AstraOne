@@ -6,7 +6,7 @@ Opening the menu, sharing a screen, sending a request and joining a Live session
 
 | Feature | On this Mac | May leave the Mac |
 | --- | --- | --- |
-| Local app commands | Supported app launches and blank-tab commands use macOS APIs. Browser verification checks window and tab state. | No model call for a recognized standalone command outside Live. The requested app may use its own network connection. |
+| Local app commands | AstraOne reads installed app names and identifiers, uses Spotlight to find paths and inspects accessible labels and fields for desktop actions. Finder and browsers can confirm actions through Automation. | No model call for a recognized standalone command outside Live. The requested app may use its own network connection. |
 | Standard chat | AstraOne assembles the prompt, up to eight recent messages and tool results. | The selected provider or CLI receives that context, plus a fresh frame on each model turn while sharing. |
 | Backup provider | Off by default and configured separately per hosted API. | A retry can send the same prompt, recent context, tool definitions and shared frame to the chosen backup. That provider handles subsequent tool results for this request. |
 | Screen sharing | The display stream stays active until stopped. Idle frames are dropped. All displays combines the selected layout, including notifications. | A vision request can include everything visible in that frame. A tool that reads the interface can also return labels and positions. |
@@ -15,9 +15,11 @@ Opening the menu, sharing a screen, sending a request and joining a Live session
 | macOS voices | Installed voices read answer text on the Mac. | No AstraOne cloud speech request. |
 | ElevenLabs | Dictation and spoken replies are optional. | Cloud dictation sends recorded audio. Speech synthesis sends answer text, including replies from a local model if enabled. |
 | Connections | Rex returns session names and IDs to the selected model. Aside MCP tools can interact with your browser. | A2A sends delegated text to the configured agent, which may act on it. The model creates this text from context. The agent’s answer goes back to the model. Stop cannot undo remote work. |
+| Incoming A2A | The opt-in loopback server keeps a temporary token and recent tasks in memory. One trusted client can read these tasks. Stop or rotate to clear them. | Each approved request shares text and recent same-context turns with the selected API or local model and returns the answer to the caller. No desktop tools, screen frames or personal chat history accompany it. |
+| Software updates | Manual by default. Packaged builds offer scheduled checks and optional downloads on macOS. | Checking contacts GitHub for public release metadata. Downloading retrieves a compatible ZIP from GitHub. Neither request includes your chat or API keys. |
 | MCP | Local tools run with the access of their process. The inbound server is off by default. | Connected services can receive tool arguments. Enabled external agents can read the most recent answer and request additional capabilities. |
 
-A local model does not make a connected tool or signed-in CLI local. For local processing, choose a local server and Parakeet, leave cloud voice off, and review every connected tool. Earlier local commands can appear in later conversational context.
+A local model does not make a connected tool or signed-in CLI local. For local processing, choose a local server and Parakeet, leave cloud voice off, and review every connected tool. Earlier local commands and results, including file paths or text you asked Astra to type, can appear in later conversational context. Stop before switching to sensitive work.
 
 ## Local state
 

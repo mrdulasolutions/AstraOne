@@ -18,19 +18,113 @@ const desktopCommands = (() => {
     ['Music', 'com.apple.Music'],
     ['Reminders', 'com.apple.reminders'],
     ['System Settings', 'com.apple.systempreferences'],
+    ['Pages', 'com.apple.iWork.Pages', null, 'apple pages'],
+    ['Numbers', 'com.apple.iWork.Numbers', null, 'apple numbers'],
+    ['Keynote', 'com.apple.iWork.Keynote', null, 'apple keynote'],
+    ['Microsoft Word', 'com.microsoft.Word', null, 'word', 'ms word'],
+    ['Microsoft Excel', 'com.microsoft.Excel', null, 'excel'],
+    ['Microsoft PowerPoint', 'com.microsoft.Powerpoint', null, 'powerpoint', 'power point'],
     ['TextEdit', 'com.apple.TextEdit', null, 'text edit'],
     ['Visual Studio Code', 'com.microsoft.VSCode', null, 'vs code', 'vscode'],
     ['Slack', 'com.tinyspeck.slackmacgap'],
     ['Terminal', 'com.apple.Terminal'],
   ];
   const aliases = new Map();
-  for (const [name, id, browser, ...others] of apps) {
-    const target = Object.freeze({ name, id, browser });
-    for (const alias of [name, ...others]) aliases.set(alias.toLowerCase(), target);
+  const installed = new Map();
+  // Catalog aliases always take priority over untrusted app display names.
+  function setInstalledApps(entries) {
+    installed.clear();
+    const ids = new Set(entries.map((entry) => entry.id));
+    for (const { name, id } of entries) {
+      if (
+        typeof name !== 'string' ||
+        !name.trim() ||
+        name.length > 64 ||
+        /[\x00-\x1f\x7f/:]/.test(name) ||
+        !/^[A-Za-z0-9][A-Za-z0-9._-]{1,254}$/.test(id)
+      )
+        continue;
+      const key = name.trim().toLowerCase();
+      const ambiguous = installed.has(key) && installed.get(key)?.id !== id;
+      installed.set(key, ambiguous ? null : Object.freeze({ name, id }));
+    }
+    for (const [name, id, browser, ...others] of apps) {
+      // Apple Creator Studio changed the iWork bundle IDs.
+      const studioId = id.replace('.iWork.', '.');
+      const target = Object.freeze({ name, id: !ids.has(id) && ids.has(studioId) ? studioId : id, browser });
+      for (const alias of [name, ...others]) aliases.set(alias.toLowerCase(), target);
+    }
   }
-  const resolve = (name) => typeof name === 'string' && aliases.get(name.trim().toLowerCase());
+  setInstalledApps([]);
+  function resolve(name) {
+    if (typeof name !== 'string') return;
+    const key = name.trim().toLowerCase();
+    return aliases.get(key) || installed.get(key);
+  }
+  const folders = {
+    desktop: '~/Desktop',
+    downloads: '~/Downloads',
+    documents: '~/Documents',
+    pictures: '~/Pictures',
+    movies: '~/Movies',
+    music: '~/Music',
+    home: '~',
+    applications: '/Applications',
+    utilities: '/System/Applications/Utilities',
+  };
+  function folder(value) {
+    const name = value
+      .toLowerCase()
+      .replace(/^(?:the |my )/, '')
+      .replace(/ folder$/, '');
+    return Object.hasOwn(folders, name) ? folders[name] : null;
+  }
+  function literal(value) {
+    return value.trim().replace(/^(?:"(.+)"|“(.+)”)$/, (_, straight, curved) => straight || curved);
+  }
+  function direct(line) {
+    const inFinder = line.replace(/ in (?:the )?finder$/i, '');
+    const reveal = inFinder.match(/^(?:reveal|show|select|open) (.+)$/i);
+    if (reveal) {
+      const item = literal(reveal[1]);
+      const nested = item.match(/^(.+) in (.+)$/i);
+      if (nested) {
+        const base = folder(nested[2]);
+        const name = literal(nested[1]);
+        if (base && !/[/:]/.test(name) && !/^\.{1,2}$/.test(name))
+          return { action: /^open /i.test(line) ? 'openFolder' : 'revealItem', path: base + '/' + name };
+      }
+      const path = folder(item);
+      if (path && (line !== inFinder || / folder$/i.test(item) || !resolve(item)))
+        return { action: 'openFolder', path };
+      if (line !== inFinder && /^(?:~)?\//.test(item))
+        return { action: /^open /i.test(line) ? 'openFolder' : 'revealItem', path: item };
+    }
+    const search =
+      inFinder.match(/^(?:search finder for|find files? (?:named|called)) (.+)$/i) ||
+      (line !== inFinder && inFinder.match(/^(?:find|search for) (.+)$/i));
+    if (search) return { action: 'findFiles', text: literal(search[1]) };
+    const fill = line.match(/^fill (?:in )?(?:the )?(.+?) (?:field|box) in (.+?) with (.+)$/i);
+    const press = line.match(/^(?:press|click|tap) (?:the )?(.+?) (?:button|link|control) in (.+)$/i);
+    const type = line.match(/^(?:type|insert) (.+) (?:in|into) (.+)$/i);
+    const match = fill || press || type;
+    if (!match) return null;
+    const app = resolve(match[2]);
+    if (!app) return null;
+    if (press) return { action: 'pressControl', label: literal(match[1]), app: app.name };
+    if (fill) return { action: 'fillField', label: literal(match[1]), text: literal(match[3]), app: app.name };
+    return { action: 'fillField', text: literal(match[1]), app: app.name };
+  }
   function plan(prompt) {
-    if (typeof prompt !== 'string' || prompt.length > 180 || /[\r\n]/.test(prompt)) return null;
+    if (typeof prompt !== 'string' || prompt.length > 600 || /[\r\n]/.test(prompt)) return null;
+    const local = direct(
+      prompt
+        .trim()
+        .replace(/^(?:hey )?astra[,!.]? /i, '')
+        .replace(/^(?:(?:can|could|would) you )?(?:please )?/i, '')
+        .replace(/[?!.]$/, ''),
+    );
+    if (local) return local;
     const command = prompt
       .trim()
       .toLowerCase()
@@ -49,6 +143,6 @@ const desktopCommands = (() => {
     if (!target || (tab && !target.browser)) return null;
     return { action: tab ? 'newTab' : 'activateApp', app: target.name };
   }
-  return { resolve, plan };
+  return { resolve, plan, setInstalledApps };
 })();
 if (typeof module !== 'undefined') module.exports = desktopCommands;

@@ -8,6 +8,8 @@ Changes on `main` since the [Astra Dock v0.1.0 snapshot](https://github.com/mrdu
 
 - Open AstraOne from the macOS menu bar. Set up an agent, permissions and voice, then manage them in Settings.
 - Share one or multiple displays, draw temporary guides and follow the action cursor. The cursor distinguishes dispatched input from a verified result.
+- Open installed apps, navigate Finder, search with Spotlight, press named controls and fill fields or type into focused editors by voice.
+- Check for stable GitHub releases in About. Opt in to scheduled checks or automatic signed updates on quit.
 - Target supported apps by name and verify new tabs in Aside, Chrome, Safari, Edge and Brave.
 - Interrupt a task with a new instruction or press **⌘ Esc** to stop it. Review the scope of the optional Full Bypass session, which has no time limit, before using it.
 
@@ -16,7 +18,7 @@ Changes on `main` since the [Astra Dock v0.1.0 snapshot](https://github.com/mrdu
 - Wake AstraOne with local Parakeet speech recognition. Use Gemini Live for two-way conversations and optional display streaming.
 - Keep follow-ups active until told to sleep, and choose macOS or ElevenLabs for spoken replies.
 - Add a backup API provider for initial model outages. Tool actions are never replayed on a backup.
-- Set up Aside, Rex, Codex or an outbound A2A 1.0 text handoff in Connections.
+- Set up Aside, Rex and Codex. Exchange A2A 1.0 text tasks in both directions, stream progress, follow up and cancel work. Approve incoming requests separately.
 - Choose hosted providers, local servers or signed-in CLI clients. Check connections and discover models from Settings.
 - Connect MCP tools or expose selected capabilities through the opt-in loopback server.
 

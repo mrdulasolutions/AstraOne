@@ -4,7 +4,7 @@
 
 <h1 align="center">AstraOne</h1>
 
-<p align="center"><strong>“Hey Astra, show me where to click.”</strong></p>
+<p align="center"><strong>Control your Mac with your voice.</strong></p>
 <p align="center">
   <a href="https://github.com/mrdulasolutions/AstraOne/actions/workflows/ci.yml"><img src="https://github.com/mrdulasolutions/AstraOne/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI on main"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache_2.0-4645dc" alt="Apache License 2.0"></a>
@@ -21,11 +21,15 @@
   <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
-**You don’t have to know what the button is called. Just tell Astra what you want to do.**
+**AstraOne puts your voice in control of the mouse, keyboard and apps on your Mac.** Say **“Hey Astra”** or press **⌘ Shift Space** from the app you’re in. Astra can see the display you share, switch apps, find files, fill in forms and type into documents.
 
-You’re sending a proposal to a client. The sharing dialog has a dozen options. You ask, **“How do I let them read this without changing it?”**
+You’re writing a proposal in Pages. The client just sent a revised budget. Leave the cursor in your draft and say one command at a time.
 
-AstraOne can circle the permissions dropdown on the display you’ve shared. Say **“Select Viewer”** and watch the Astra cursor move after you approve the click. You stay in the document the whole time.
+> “Hey Astra, show budget.pdf in Downloads.”<br>
+> “Switch to Pages.”<br>
+> “Type Review the revised budget before Friday in Pages.”
+
+Astra selects the file in Finder, brings your draft back and types where you left off. Those commands run locally. For a task that needs more context, share one display or all of them and tell your model what you want done. Follow the Astra cursor as it clicks and scrolls. Speak a correction mid-task or press **⌘ Esc** to stop.
 
 <p align="center">
   <img src="docs/astraone.png" width="43%" alt="AstraOne menu with voice, sharing and approval controls">
@@ -33,9 +37,9 @@ AstraOne can circle the permissions dropdown on the display you’ve shared. Say
   <img src="docs/providers.png" width="43%" alt="Model menu with hosted, local and CLI options">
 </p>
 
-**AstraOne is an open-source AI assistant for macOS.** Press **⌘ Shift Space** to talk from any app. Ask Astra to guide you, or let it click, scroll and type for you. Change your mind mid-task? Speak a correction or press **⌘ Esc** to stop.
+**Choose how much control to hand over.** Start in **Ask first** and review each desktop action. Use **Full Bypass** for an uninterrupted session or **Guide only** when you want Astra to point things out while you drive.
 
-Choose a cloud model, connect Codex or Claude Code, or run a model locally with Ollama. Screen guidance requires vision and tool support.
+**Bring your own AI.** AstraOne is open source. Connect OpenAI, Claude, Gemini or Grok, use your signed-in Codex or Claude Code CLI, or run a model locally with Ollama. Connect tools with MCP and exchange tasks with other agents over A2A.
 
 [See the approval flow](docs/screenshots.md#desktop-actions) · [Compare models](docs/wiki/Connectors.md) · [What leaves your Mac?](PRIVACY.md)
 
@@ -53,9 +57,9 @@ npm ci
 npm start
 ```
 
-### Try it without an API key
+### Your first voice command
 
-Skip model and voice setup, open AstraOne in the menu bar and type **“Open a new tab in Safari.”** Approve the action. macOS may also ask for Automation permission. AstraOne runs the command locally and checks with Safari that the new tab opened. You can leave screen sharing off.
+You can try a direct command without an API key. Skip model setup, allow microphone access and download Parakeet Unified in **Voice**. Enable wake listening and say **“Hey Astra, open a new tab in Safari.”** You can also type the request from the menu bar. Approve the action. macOS may also ask for Automation permission. AstraOne runs the command locally and checks with Safari that the new tab opened. You can leave screen sharing off.
 
 <p align="center"><img src="docs/action-pointer.png" width="405" alt="The Astra cursor confirming a new tab in Aside"></p>
 
@@ -67,9 +71,9 @@ Choose a [model that supports vision and tools](docs/wiki/Connectors.md), allow 
 
 | What you want to do | What to ask |
 | --- | --- |
-| Learn a new app in **Guide only** | “Circle the export button and tell me what it does.” |
+| Work in a browser | “Click the search box and type ‘quarterly report’.” |
 | Work across two monitors with **All displays** | “Which of these two documents has the later revision date? Circle it.” |
-| Delegate a step in **Ask first** | “Click the search field and type ‘quarterly report’.” |
+| Work in a document | “Switch to Word.” Then, with the document focused, “Type Meeting notes in Word.” |
 
 For hands-free requests, enable the microphone and set up local **Hey Astra** recognition in Voice. Sharing and wake listening can start automatically once enabled and ready. Turn on **Stay awake** for follow-ups without a timer. Say **“Astra, go to sleep”** to return to wake-word listening. Nearby speech can trigger requests while awake.
 
@@ -86,9 +90,9 @@ For hands-free requests, enable the microphone and set up local **Hey Astra** re
 | Screens | One display, all connected displays, or a view-only system picker on supported Macs |
 | Tools | Connect local or remote MCP servers, or expose selected AstraOne tools on loopback |
 
-In **Models**, save a second API key with **Save without switching**. Choose a backup for the primary provider to retry temporary outages. In **Connections**, add Aside, list Rex sessions, set up Codex or delegate a text task to an A2A agent.
+In **Models**, save a second API key with **Save without switching**. Choose a backup for the primary provider to retry temporary outages. In **Connections**, add Aside, list Rex sessions, set up Codex or exchange text tasks with another agent. Watch [A2A tasks](docs/wiki/MCP-Servers.md#exchange-tasks-with-an-agent) live, send follow-ups and approve incoming requests on this Mac.
 
-Model support for images and tools varies. [Compare providers](docs/wiki/Connectors.md) · [Configure MCP](docs/wiki/MCP-Servers.md)
+Model support for images and tools varies. [Compare providers](docs/wiki/Connectors.md) · [Configure MCP and A2A](docs/wiki/MCP-Servers.md)
 
 ## Stay in control
 
@@ -97,6 +101,10 @@ Press **⌘ Esc** to stop work, end sharing and listening, and revoke temporary 
 **Ask first** is the default for desktop actions. **Full Bypass** lets a user-initiated task use enabled tools without a time limit for this session, including tools that send or delete data. Choose **Require approval** to turn it off. Quitting clears the grant. macOS permissions and separate requests from external agents still apply. Stop cannot undo completed actions.
 
 A standard chat request can send a fresh frame of the selected display to your model on each turn. Gemini Live can stream microphone audio and display frames continuously. [Review data flows](PRIVACY.md) before sharing sensitive material.
+
+## Keep AstraOne up to date
+
+Open **Settings → About → Software updates** to check the latest stable GitHub release. Signed Mac builds can check automatically or download a verified update and install it when you quit. Manual checks are the default.
 
 ## Installer preview
 

@@ -33,13 +33,15 @@ static id attribute(AXUIElementRef element, CFStringRef name) {
   if (AXUIElementCopyAttributeValue(element, name, &value) != kAXErrorSuccess) return nil;
   return CFBridgingRelease(value);
 }
+#include "controls.inc"
 static void walk(AXUIElementRef element, int depth, int &budget, double deadline, NSMutableArray *nodes) {
-  if (depth>6 || --budget<0 || NSProcessInfo.processInfo.systemUptime>deadline) return;
+  if (depth>20 || --budget<0 || NSProcessInfo.processInfo.systemUptime>deadline) return;
   AXUIElementSetMessagingTimeout(element, 0.15);
   NSString *role = attribute(element, kAXRoleAttribute);
-  if (!role || [@[@"AXTextField",@"AXTextArea",@"AXSecureTextField"] containsObject:role]) return;
-  if ([@[@"AXButton",@"AXCheckBox",@"AXRadioButton",@"AXPopUpButton",@"AXMenuButton",@"AXTab",@"AXLink"] containsObject:role]) {
-    NSString *label = attribute(element,kAXTitleAttribute) ?: attribute(element,kAXDescriptionAttribute);
+  if (!role || [role isEqual:@"AXSecureTextField"]) return;
+  if (fieldRole(role) || buttonRole(role)) {
+    if(secure(element)) return;
+    NSString *label = controlLabel(element);
     if (![label isKindOfClass:NSString.class]) label = @"";
     id p=attribute(element,kAXPositionAttribute), s=attribute(element,kAXSizeAttribute);
     CGPoint point; CGSize size;
@@ -51,7 +53,7 @@ static void walk(AXUIElementRef element, int depth, int &budget, double deadline
         @"position":@[@(point.x),@(point.y)],@"size":@[@(size.width),@(size.height)]}];
     }
   }
-  if(depth>=6 || budget<=0)return;
+  if(depth>=20 || budget<=0 || fieldRole(role))return;
   NSArray *children = attribute(element,kAXChildrenAttribute);
   for (id child in children) {
     if(budget<=0 || NSProcessInfo.processInfo.systemUptime>deadline)break;
@@ -78,13 +80,14 @@ static napi_value inspect(napi_env env,napi_callback_info info) {
     }
     AXUIElementRef app=AXUIElementCreateApplication(front.processIdentifier);
     AXUIElementSetMessagingTimeout(app,0.3);
+    prepareAccessibility(app,front.bundleIdentifier);
     id window=attribute(app,kAXFocusedWindowAttribute);
     CFRelease(app);
     if(!window) {
       napi_throw_error(env,nullptr,"The focused app has no accessible window.");
       return nullptr;
     }
-    int budget=100;
+    int budget=350;
     NSMutableArray *nodes=[NSMutableArray array];
     walk((__bridge AXUIElementRef)window,0,budget,NSProcessInfo.processInfo.systemUptime+4,nodes);
     NSData *json=[NSJSONSerialization dataWithJSONObject:@{@"app":front.localizedName?:@"",@"units":@"screen points",@"controls":nodes} options:0 error:nil];
@@ -155,6 +158,8 @@ static napi_value init(napi_env env,napi_value exports) {
     {"requestPost",0,requestPost,0,0,0,napi_default,0},
     {"windowAnchor",0,windowAnchor,0,0,0,napi_default,0},
     {"frontBundle",0,frontBundle,0,0,0,napi_default,0},
+    {"installedApps",0,installedApps,0,0,0,napi_default,0},
+    {"control",0,control,0,0,0,napi_default,0},
     {"inspect",0,inspect,0,0,0,napi_default,0}
   };
   napi_define_properties(env,exports,sizeof(methods)/sizeof(methods[0]),methods);

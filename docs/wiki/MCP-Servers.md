@@ -7,7 +7,32 @@ AstraOne can connect to another server as a client. It can also serve selected t
 - **Aside** uses the installed `aside mcp --host local` CLI. Choose **Add Aside**, review discovered tools and register only the ones you need. Browser tools may interact with signed-in sites.
 - **Rex** enables a native read-only session list through the CLI bundled in /Applications/Rex.app. Ask “List my Rex sessions.” Only labels and IDs are returned. “Switch to Rex” also works as a local app command.
 - **Codex** can act as your model via the signed-in CLI. To let Codex call AstraOne, open **MCP setup**, enable the server, set `ASTRAONE_TOKEN` in the environment that starts Codex, then copy and run the setup command. The command never contains the token.
-- **Agent to agent** supports outbound [A2A 1.0](https://a2a-protocol.org/latest/specification/) text tasks. Save a trusted JSON-RPC endpoint and optional bearer token. Ask your tool-capable model to delegate a specific task. AstraOne calls `SendMessage` and returns the immediate response or task status. It does not poll, stream or cancel remote work. Saving the address does not verify the remote agent.
+- **Agent to agent** exchanges text tasks over [A2A 1.0](https://a2a-protocol.org/latest/specification/). You can send a task directly, delegate through a tool-capable model or let another local agent request an answer.
+
+## Exchange tasks with an agent
+
+Open **Settings → Connections → Agent to agent**. The two directions work independently.
+
+### Send work
+
+1. Enter the agent’s JSON-RPC endpoint and optional bearer token. Use HTTPS for remote agents. Choose **Connect agent**, then **Check agent card** to confirm the endpoint and discover live streaming support.
+2. Enter a self-contained request and choose **Send new task**. This sends the text directly. If you delegate through your model instead, review what the model proposes to share.
+3. Follow status and answers as they arrive. AstraOne polls pending tasks briefly when needed. Use **Refresh** to check again, **Watch live** to reconnect to an active stream, or **Follow up** to continue in the same context.
+4. **Cancel task** asks the peer to stop. If a connection drops, check status before resending. A local stop cannot undo remote work.
+
+### Receive work on this Mac
+
+Select a local or hosted API model, then **Enable** under **Accept requests on this Mac**. Give a single trusted local client the token from **Copy token**. Use the following settings.
+
+| Setting | Value |
+| --- | --- |
+| Agent card | `http://127.0.0.1:4318/.well-known/agent-card.json` |
+| JSON-RPC | `http://127.0.0.1:4318/rpc` |
+| Request headers | `Authorization: Bearer <session token>` and `A2A-Version: 1.0` |
+
+Approve each incoming task, including in Full Bypass. The selected model receives the text and up to four prior completed tasks from the same context. It has no screen, desktop tools, CLI or personal chat history. The caller receives status events and a completed text answer. The server accepts one active request at a time, with a two-minute limit. It keeps up to 64 tasks in memory. The token grants access to this session’s tasks. Rotate it or stop the server to clear them.
+
+Inbound connections stay on this Mac. File transfer and push notifications are unsupported. For tools exposed to local agents, use the separate MCP server below.
 
 ## Connect a tool to AstraOne
 

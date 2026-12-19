@@ -16,6 +16,11 @@ function caption({ action, app, direction }, phase) {
     inspect: ['Inspecting', 'Inspected'],
     newTab: ['Opening tab', 'Tab opened'],
     activateApp: ['Switching apps', 'In front'],
+    fillField: ['Filling field', 'Text sent'],
+    pressControl: ['Pressing control', 'Press sent'],
+    openFolder: ['Opening folder', 'Folder opened'],
+    revealItem: ['Showing item', 'Revealed'],
+    findFiles: ['Searching', 'Search started'],
   };
   const text = phase === 'failed' ? 'Couldn’t confirm' : labels[action][phase === 'acting' ? 0 : 1];
   return text + (app ? ' · ' + app : '');

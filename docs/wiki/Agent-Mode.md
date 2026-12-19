@@ -8,7 +8,7 @@
 | Ask first | Review each desktop action. Other tools follow the policy in Settings. |
 | Full Bypass | After confirmation, enabled tools in user-initiated tasks can run without another in-app approval. There is no countdown. |
 
-Bypass can include typing, sending data, modifying files or deleting data via a connected tool. macOS permission prompts still apply. External MCP requests never inherit the grant. Choose **Require approval** to turn it off. Changing providers, ending a display session or quitting also clears it. The separate per-server approval in Ask first still lasts 15 minutes. **⌘ Esc** also ends live media and cancels the task.
+Bypass can include typing, sending data, modifying files or deleting data via a connected tool. macOS permission prompts still apply. External MCP and A2A requests never inherit the grant. Choose **Require approval** to turn it off. Changing providers, ending a display session or quitting also clears it. The separate per-server approval in Ask first still lasts 15 minutes. **⌘ Esc** also ends live media and cancels the task.
 
 ## Follow the cursor
 
@@ -20,6 +20,21 @@ Change its speed, disable idle following or hide it entirely under **Settings �
 
 ## Direct commands and model tasks
 
-“Open a new tab in Safari” and “Switch to Notes” are examples of local commands. The tab action supports Aside, Chrome, Safari, Edge and Brave on macOS. Other requests use your [selected provider](https://github.com/mrdulasolutions/AstraOne/wiki/Connectors). Pointer input requires a shared display.
+Try these one at a time by voice or from the menu bar. Recognized commands can run locally without screen sharing or a model key outside Live.
+
+| Say | What happens |
+| --- | --- |
+| “Open Downloads in Finder.” | Finder opens the folder. macOS can ask for Automation permission the first time. |
+| “Show budget.pdf in Downloads.” | Select the named file in Finder without opening it. |
+| “Find files named project plan.” | Spotlight searches your home folder for indexed names and returns up to eight paths. |
+| “Switch to Pages.” | Astra looks up the app by name. Relaunch AstraOne to detect newly installed apps. |
+| “Type Project kickoff in Word.” | With a document open, insert text at the current selection in Microsoft Word. |
+| “Fill the City field in Chrome with Asheville.” | Replace the contents of a uniquely labeled, editable City field in the active browser window. |
+| “Press the Save button in TextEdit.” | Target a named control the app exposes through Accessibility. |
+| “Open a new tab in Safari.” | Ask the browser to create a tab and confirm the change. |
+
+For typing, place the insertion point where the text should go. An existing selection can be replaced. Named controls depend on accessible labels. If there are several matches or a field is protected, check the target yourself. When possible, Astra reads back only the inserted range to verify typing. Some editors accept input without confirming it. Check the result before repeating the command.
+
+The tab action supports Aside, Chrome, Safari, Edge and Brave on macOS. Other requests use your [selected provider](https://github.com/mrdulasolutions/AstraOne/wiki/Connectors). Pointer input requires a shared display.
 
 Send a new instruction to interrupt a running chat task. Stop cannot reverse work an app has already accepted. [Read about session data](https://github.com/mrdulasolutions/AstraOne/blob/main/PRIVACY.md).

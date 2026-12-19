@@ -18,7 +18,8 @@
   <a href="docs/wiki/Connectors.md">Models</a> ·
   <a href="PRIVACY.md">Privacy</a> ·
   <a href="DEVELOPER.md">Architecture</a> ·
-  <a href="CONTRIBUTING.md">Contribute</a>
+  <a href="CONTRIBUTING.md">Contribute</a> ·
+  <a href="SPONSOR.md">Sponsor</a>
 </p>
 
 **AstraOne puts your voice in control of the mouse, keyboard and apps on your Mac.** Say **“Hey Astra”** or press **⌘ Shift Space** from the app you’re in. Astra can see the display you share, switch apps, find files, fill in forms and type into documents.
@@ -123,6 +124,10 @@ npm run test:desktop
 ```
 
 [Developer guide](DEVELOPER.md) · [Contributing](CONTRIBUTING.md) · [Unreleased changes](CHANGELOG.md) · [Security reports](SECURITY.md) · [Wiki](https://github.com/mrdulasolutions/AstraOne/wiki)
+
+## Sponsor AstraOne
+
+Help fund local speech recognition and testing across Mac apps. [Support AstraOne with USDC on Base or Bitcoin](SPONSOR.md).
 
 ## License
 

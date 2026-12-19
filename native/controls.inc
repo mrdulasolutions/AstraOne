@@ -87,7 +87,8 @@ static bool fieldRole(NSString *role) {
 }
 static bool buttonRole(NSString *role) {
   return [@[
-    @"AXButton", @"AXCheckBox", @"AXRadioButton", @"AXPopUpButton", @"AXMenuButton", @"AXTab", @"AXLink"
+    @"AXButton", @"AXCheckBox", @"AXRadioButton", @"AXPopUpButton", @"AXMenuButton", @"AXTab", @"AXLink",
+    @"AXMenuItem", @"AXDisclosureTriangle"
   ] containsObject:role];
 }
 static NSString *cleanLabel(NSString *text) {
@@ -108,6 +109,17 @@ static NSString *controlLabel(AXUIElementRef element) {
   id title = attribute(element, kAXTitleUIElementAttribute);
   return title ? stringValue(attribute((__bridge AXUIElementRef)title, kAXValueAttribute)) : @"";
 }
+// Chromium clips off-screen descendants to a zero- or one-point line.
+// Keep inspection and pressing on the same bounded, visible hierarchy.
+static constexpr int maxControlDepth = 64;
+static constexpr int maxControlNodes = 4500;
+static bool clippedWebControl(AXUIElementRef item) {
+  id value = attribute(item,kAXSizeAttribute);
+  CGSize size;
+  return value && CFGetTypeID((__bridge CFTypeRef)value)==AXValueGetTypeID() &&
+      AXValueGetValue((__bridge AXValueRef)value,kAXValueTypeCGSize,&size) &&
+      (size.width <= 1 || size.height <= 1);
+}
 struct AXSearch {
   __unsafe_unretained NSString *label;
   __unsafe_unretained NSMutableArray *matches;
@@ -116,6 +128,7 @@ struct AXSearch {
   double deadline;
   int32_t *cancelled;
   bool incomplete;
+  bool browser;
 };
 static bool cancelled(AXSearch &query) {
   return __atomic_load_n(query.cancelled, __ATOMIC_SEQ_CST) != 0 ||
@@ -124,7 +137,7 @@ static bool cancelled(AXSearch &query) {
 static void matchControls(AXUIElementRef element, int depth, AXSearch &query) {
   if (query.incomplete || query.matches.count > 1)
     return;
-  if (cancelled(query) || --query.remaining < 0 || depth > 24) {
+  if (cancelled(query) || --query.remaining < 0 || depth > maxControlDepth) {
     query.incomplete = true;
     return;
   }
@@ -135,7 +148,8 @@ static void matchControls(AXUIElementRef element, int depth, AXSearch &query) {
   if ((query.fields ? fieldRole(role) : buttonRole(role)) && !secure(element)) {
     NSString *name = [controlLabel(element)
         stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    if (cleanLabel(name).length && [cleanLabel(name) caseInsensitiveCompare:cleanLabel(query.label)] == NSOrderedSame)
+    if (cleanLabel(name).length && [cleanLabel(name) caseInsensitiveCompare:cleanLabel(query.label)] == NSOrderedSame &&
+        !(query.browser && clippedWebControl(element)))
       [query.matches addObject:(__bridge id)element];
   }
   if (fieldRole(role) || [role isEqual:@"AXSecureTextField"])
@@ -222,7 +236,7 @@ static napi_value control(napi_env env, napi_callback_info info) {
       return failure(env, "Open a document or app window first.");
     bool press = [action isEqual:@"pressControl"];
     NSMutableArray *matches = [NSMutableArray array];
-    AXSearch query = {label, matches, !press, 900, NSProcessInfo.processInfo.systemUptime + 4.5, flag, false};
+    AXSearch query = {label, matches, !press, maxControlNodes, NSProcessInfo.processInfo.systemUptime + 4.5, flag, false, chromium(front.bundleIdentifier)};
     id target;
     if (label.length) {
       matchControls((__bridge AXUIElementRef)window, 0, query);
@@ -273,7 +287,7 @@ static napi_value control(napi_env env, napi_callback_info info) {
           bool landed = false;
           if (napi_call_function(env,receiver,argv[5],2,coords,&ok) != napi_ok ||
               napi_get_value_bool(env,ok,&landed) != napi_ok || !landed || !current() ||
-              !CGPointEqualToPoint(before,center()) || [attribute(node,kAXEnabledAttribute) isEqual:@NO] ||
+              (query.browser && clippedWebControl(node)) || !CGPointEqualToPoint(before,center()) || [attribute(node,kAXEnabledAttribute) isEqual:@NO] ||
               [cleanLabel(controlLabel(node)) caseInsensitiveCompare:cleanLabel(label)] != NSOrderedSame)
             return failure(env,"The button changed before the press. No input was sent.");
         }

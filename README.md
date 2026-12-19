@@ -131,7 +131,7 @@ Press **⌘ Esc** to stop work, end sharing and listening, and revoke temporary 
 
 **Ask first** is the default for desktop actions. **Full Bypass** lets a user-initiated task use enabled tools without a time limit for this session, including tools that send or delete data. Choose **Require approval** to turn it off. Quitting clears the grant. macOS permissions and separate requests from external agents still apply. Stop cannot undo completed actions.
 
-A standard chat request can send a fresh frame of the selected display to your model on each turn. Gemini Live can stream microphone audio and display frames continuously. [Review data flows](PRIVACY.md) before sharing sensitive material.
+A standard chat request can send a fresh frame of the selected display to your model on each turn. Gemini Live can stream microphone audio and display frames continuously. When sharing with Full Bypass, Astra can also give the model a fresh list of controls in the foreground app after it opens a window or presses a button. [Review data flows](PRIVACY.md) before sharing sensitive material.
 
 ## Keep AstraOne up to date
 

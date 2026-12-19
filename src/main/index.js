@@ -914,7 +914,12 @@ async function useDesktop(id, args, signal, origin) {
     }
     signal.throwIfAborted();
     if (origin === 'mcp' && !serverAllowed(id.replace('.', '_'))) throw new Error('Tool disabled');
-    const result = await tool.handler(args, { signal, bypass, hasScreen: !!feed || origin === 'live' });
+    const result = await tool.handler(args, {
+      signal,
+      bypass,
+      hasScreen: !!feed || origin === 'live',
+      contextual: origin === 'live',
+    });
     if (id === 'astra.desktop') verified = result?.verified;
     status = 'ok';
     return result;

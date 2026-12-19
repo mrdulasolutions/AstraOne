@@ -312,3 +312,58 @@ test('Aside closes one active tab by ID and verifies surviving IDs without inspe
     assert.equal(attempt.calls.length, 1);
   }
 });
+
+test('Model context follows a verified app activation only with shared local bypass and focus', async () => {
+  const registry = createRegistry();
+  let reads = 0,
+    active = true;
+  register(registry, {
+    access: () => true,
+    applications: { activate: async () => ({ verified: true }), isFront: () => active },
+    bounds: () => ({ x: 0, y: 0, width: 1000, height: 1000 }),
+    readControls: async (_, id) => {
+      assert.equal(id, aside);
+      if (++reads === 2) active = false;
+      return {
+        controls: [
+          {
+            role: 'AXButton',
+            label: 'Tools',
+            position: [100, 200],
+            size: [80, 30],
+            enabled: true,
+            expanded: false,
+            value: 'ignored',
+          },
+          { role: 'AXLink', label: 'Off-display', position: [1200, 100], size: [200, 50] },
+          { role: 'AXLink', label: 'Clipped', position: [130, 200], size: [200, 1] },
+        ],
+      };
+    },
+  });
+  const activate = (opts = {}) =>
+    registry.get('astra.desktop').handler(
+      { action: 'activateApp', app: 'Aside' },
+      {
+        signal,
+        hasScreen: true,
+        bypass: true,
+        contextual: true,
+        ...opts,
+      },
+    );
+  for (const opts of [{ bypass: false }, { hasScreen: false }, { contextual: false }])
+    assert.deepEqual(await activate(opts), { verified: true });
+  assert.equal(reads, 0);
+  const result = await activate();
+  assert.equal(result.context.app, 'Aside');
+  assert.equal(result.context.controls.length, 1);
+  const control = result.context.controls[0];
+  assert.equal(control.label, 'Tools');
+  assert.equal(control.expanded, false);
+  assert.equal(control.enabled, true);
+  assert.equal(control.value, undefined);
+  assert.ok(control.target);
+  assert.deepEqual(await activate(), { verified: true });
+  assert.equal(reads, 2);
+});

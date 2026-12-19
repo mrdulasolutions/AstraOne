@@ -40,6 +40,8 @@ For typing, place the insertion point where the text should go. An existing sele
 
 Astra can open tabs in Aside, Chrome, Safari, Edge and Brave on macOS. The verified close command supports Aside, Chrome, Edge and Brave.
 
+When a model opens an app or presses a named control during screen sharing with Full Bypass, Astra checks which app is still in front and reads its controls again. This helps with tasks like opening a menu and choosing an item from it. Some apps expose only part of their interface to macOS. In Ask first, Astra can request permission to inspect the controls.
+
 Gemini Live can press a named control directly. Astra checks for a change in the control and waits for a later frame before continuing. A later frame alone cannot confirm that the action worked.
 
 Other requests use your [selected provider](https://github.com/mrdulasolutions/AstraOne/wiki/Connectors). Pointer input requires a shared display. The Astra cursor sends events to the target window without moving the system pointer. Follow-cursor behavior applies only while idle. Some apps ignore events while inactive, and typing can still switch focus. If a target window moves during an action, Astra stops the click. Check the result before repeating it.

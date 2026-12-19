@@ -35,13 +35,13 @@ static id attribute(AXUIElementRef element, CFStringRef name) {
 }
 #include "controls.inc"
 #include "pointer.inc"
-static void walk(AXUIElementRef element, int depth, int &budget, double deadline, NSMutableArray *nodes) {
-  if (depth>20 || --budget<0 || NSProcessInfo.processInfo.systemUptime>deadline) return;
+static void walk(AXUIElementRef element, int depth, int &budget, double deadline, NSMutableArray *nodes, bool browser, bool &partial) {
+  if (depth>maxControlDepth || --budget<0 || NSProcessInfo.processInfo.systemUptime>deadline) { partial=true; return; }
   AXUIElementSetMessagingTimeout(element, 0.15);
   NSString *role = attribute(element, kAXRoleAttribute);
   if (!role || [role isEqual:@"AXSecureTextField"]) return;
   if (fieldRole(role) || buttonRole(role)) {
-    if(secure(element)) return;
+    if(secure(element) || (browser && clippedWebControl(element))) return;
     NSString *label = controlLabel(element);
     if (![label isKindOfClass:NSString.class]) label = @"";
     id p=attribute(element,kAXPositionAttribute), s=attribute(element,kAXSizeAttribute);
@@ -50,15 +50,21 @@ static void walk(AXUIElementRef element, int depth, int &budget, double deadline
         CFGetTypeID((__bridge CFTypeRef)s)==AXValueGetTypeID() &&
         AXValueGetValue((__bridge AXValueRef)p,kAXValueTypeCGPoint,&point) &&
         AXValueGetValue((__bridge AXValueRef)s,kAXValueTypeCGSize,&size)) {
-      [nodes addObject:@{@"role":role,@"label":[label substringToIndex:MIN(100,label.length)],
-        @"position":@[@(point.x),@(point.y)],@"size":@[@(size.width),@(size.height)]}];
+      NSMutableDictionary *entry = [@{@"role":role,@"label":[label substringToIndex:MIN(100,label.length)],
+        @"position":@[@(point.x),@(point.y)],@"size":@[@(size.width),@(size.height)]} mutableCopy];
+      // Only expose boolean control state, never text or field values.
+      for (NSString *key in @[@"Enabled", @"Expanded", @"Selected"]) {
+        id state=attribute(element,(__bridge CFStringRef)[@"AX" stringByAppendingString:key]);
+        if ([state isKindOfClass:NSNumber.class]) entry[key.lowercaseString]=@([state boolValue]);
+      }
+      [nodes addObject:entry];
     }
   }
-  if(depth>=20 || budget<=0 || fieldRole(role))return;
+  if(fieldRole(role))return;
   NSArray *children = attribute(element,kAXChildrenAttribute);
   for (id child in children) {
-    if(budget<=0 || NSProcessInfo.processInfo.systemUptime>deadline)break;
-    walk((__bridge AXUIElementRef)child, depth+1, budget, deadline, nodes);
+    if(budget<=0 || NSProcessInfo.processInfo.systemUptime>deadline){partial=true;break;}
+    walk((__bridge AXUIElementRef)child, depth+1, budget, deadline, nodes,browser,partial);
   }
 }
 
@@ -88,10 +94,11 @@ static napi_value inspect(napi_env env,napi_callback_info info) {
       napi_throw_error(env,nullptr,"The focused app has no accessible window.");
       return nullptr;
     }
-    int budget=350;
+    int budget=maxControlNodes;
+    bool partial=false;
     NSMutableArray *nodes=[NSMutableArray array];
-    walk((__bridge AXUIElementRef)window,0,budget,NSProcessInfo.processInfo.systemUptime+4,nodes);
-    NSData *json=[NSJSONSerialization dataWithJSONObject:@{@"app":front.localizedName?:@"",@"units":@"screen points",@"controls":nodes} options:0 error:nil];
+    walk((__bridge AXUIElementRef)window,0,budget,NSProcessInfo.processInfo.systemUptime+4,nodes,chromium(front.bundleIdentifier),partial);
+    NSData *json=[NSJSONSerialization dataWithJSONObject:@{@"app":front.localizedName?:@"",@"units":@"screen points",@"controls":nodes,@"partial":@(partial)} options:0 error:nil];
     if(!json){napi_throw_error(env,nullptr,"Could not read window controls.");return nullptr;}
     napi_value out;
     napi_create_string_utf8(env,(const char*)json.bytes,json.length,&out);

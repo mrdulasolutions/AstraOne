@@ -269,3 +269,32 @@ test('Live protects the next tab after an uncertain close until a new turn', asy
   assert.equal(actions.length, 2);
   live.stop();
 });
+
+test('A failed named control stops guessed Live coordinates and repeat presses for that turn', async () => {
+  const actions = [];
+  const { live, packets, receive } = harness({
+    currentApp: () => 'com.google.Chrome',
+    useTool: async (_, args) => {
+      actions.push(args);
+      if (args.action === 'inspect') return { controls: [] };
+      throw Error('Could not confirm the target');
+    },
+  });
+  const invoke = async (id, name, args) => {
+    receive({ toolCall: { functionCalls: [{ name, id, args }] } });
+    await tick();
+    return packets.at(-1).toolResponse.functionResponses[0].response;
+  };
+  assert.match((await invoke('a', 'astra_press_button', { label: 'Images' })).error, /confirm/);
+  assert.match((await invoke('b', 'astra_desktop', { action: 'click', x: 198, y: 142 })).error, /guessed/);
+  assert.match((await invoke('c', 'astra_press_button', { label: 'images' })).error, /Already/);
+  await invoke('d', 'astra_desktop', { action: 'inspect' });
+  assert.deepEqual(actions, [
+    { action: 'pressControl', label: 'Images', app: 'Google Chrome' },
+    { action: 'inspect', app: 'Google Chrome' },
+  ]);
+  receive({ serverContent: { turnComplete: true } });
+  assert.match((await invoke('e', 'astra_press_button', { label: 'Images' })).error, /confirm/);
+  assert.equal(actions.length, 3);
+  live.stop();
+});

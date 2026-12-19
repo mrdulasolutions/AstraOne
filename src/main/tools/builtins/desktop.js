@@ -372,6 +372,49 @@ async function dispatch(args, env, signal, bypass, point, target, beforePress) {
   return { dispatched: args.action, verified: false };
 }
 
+// A model working in a shared session can orient itself after opening an app.
+// Never activate an app to fetch context. Drop the entire result on focus loss.
+async function withAppContext(args, result, env, signal) {
+  const name = finderActions.includes(args.action) ? 'Finder' : args.app;
+  const app = resolveApp(name);
+  if (
+    !app ||
+    !['activateApp', 'openFolder', 'revealItem', 'newDocument', 'newTab', 'closeTab', 'pressControl'].includes(
+      args.action,
+    )
+  )
+    return result;
+  const current = () => !signal.aborted && env.access() && env.applications.isFront(name);
+  try {
+    if (!current()) return result;
+    await pause(160, null, { signal });
+    if (!current()) return result;
+    const read = env.readControls || inspect;
+    const snapshot = await read(signal, app.id);
+    if (!current()) return result;
+    const visible = inspectionTargets(snapshot, env.bounds()).controls.filter(
+      (c) => c.target && c.label && c.size[0] > 1 && c.size[1] > 1,
+    );
+    const controls = visible
+      .slice(0, 48)
+      .map(({ role, label, target, enabled, expanded, selected }) => ({
+        role,
+        label,
+        target,
+        enabled,
+        expanded,
+        selected,
+      }));
+    return {
+      ...result,
+      context: { app: app.name, partial: !!snapshot.partial || visible.length > controls.length, controls },
+    };
+  } catch {
+    // A missing snapshot must never cause the initiating action to be replayed.
+    return result;
+  }
+}
+
 function register(registry, env) {
   registry.register({
     ...definitions[0],
@@ -385,10 +428,12 @@ function register(registry, env) {
     ...definitions[1],
     alwaysConfirm: true,
     renderPreview: preview,
-    handler: (args, { signal, bypass, hasScreen }) => {
+    handler: (args, { signal, bypass, hasScreen, contextual }) => {
       if (!hasScreen && ['move', 'click', 'rightClick', 'doubleClick', 'scroll'].includes(args?.action))
         throw Error('Start screen sharing before sending pointer input. No action was taken.');
-      return execute(args, env, signal, bypass);
+      if (!contextual || !bypass || !hasScreen) return execute(args, env, signal, bypass);
+      const grant = env.grantSignal ? AbortSignal.any([signal, env.grantSignal()]) : signal;
+      return execute(args, env, grant, bypass).then((result) => withAppContext(args, result, env, grant));
     },
   });
 }

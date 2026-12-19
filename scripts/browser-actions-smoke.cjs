@@ -23,7 +23,8 @@ const root = process.env.ASTRA_TEST_ROOT || path.join(__dirname, '..');
 const load = (name) => require(path.join(root, 'src', name));
 const { plan, resolve } = load('shared/commands.js');
 const { displayLayout, position } = load('main/displayLayout.js');
-const { execute } = load('main/tools/builtins/desktop.js');
+const { execute, register } = load('main/tools/builtins/desktop.js');
+const { createRegistry } = load('main/tools/registry.js');
 const { createApplications } = load('main/tools/builtins/applications.js');
 const binding = require(path.join(root, 'src/main/access.node').replace('/app.asar/', '/app.asar.unpacked/'));
 const app = process.argv[2] || 'Aside';
@@ -62,6 +63,24 @@ const fixture = `<!doctype html><meta charset="utf-8"><title>Astra button lab TO
 <p><a href="#destination">Open details</a></p><p id="destination">Test destination</p>
 <script>
 const $=id=>document.getElementById(id),counts={};
+// Dense web apps put action controls below navigation trees and nested groups.
+const navigation=document.createElement('div');
+for(let n=0;n<950;n++){
+  const entry=document.createElement('span');
+  entry.setAttribute('role','group');
+  entry.setAttribute('aria-label','Entry '+n);
+  navigation.append(entry);
+}
+document.body.prepend(navigation);
+let wrapper=$('more');
+for(let n=0;n<27;n++){
+  const group=document.createElement('span');
+  group.setAttribute('role','group');
+  group.setAttribute('aria-label','Section '+n);
+  wrapper.replaceWith(group);
+  group.append(wrapper);
+  wrapper=group;
+}
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(b)counts[b.id]=(counts[b.id]||0)+1});
 $('more').onclick=()=>{$('details').hidden=false;$('more').setAttribute('aria-expanded','true');$('more').textContent='Show less'};
 for (const [id,op,value] of [['big','fontSize','6'],['mark','hiliteColor','#ffff00'],['line','underline',null]]){
@@ -213,7 +232,20 @@ async function suite(display, layout) {
       () => state.screenX >= x && state.screenX < x + width && state.screenY >= y && state.screenY < y + height,
       'display assignment',
     );
-    await test('activate browser', async () => assert.ok((await act('Open ' + app)).verified));
+    await test('activate browser and read visible controls', async () => {
+      await checkTarget();
+      const registry = createRegistry();
+      register(registry, env);
+      const activated = await registry.get('astra.desktop').handler(plan('Open ' + app, bundle), {
+        signal: AbortSignal.timeout(12000),
+        contextual: true,
+        bypass: true,
+        hasScreen: true,
+      });
+      assert.ok(activated.verified);
+      assert.equal(activated.context?.app, resolve(app).name);
+      assert.ok(activated.context.controls.some((c) => c.label === 'Show more' && c.enabled && c.target));
+    });
     let inspected = await act({ action: 'inspect', app });
     const target = (name) => {
       const c = inspected.controls.find((c) => c.label === name);

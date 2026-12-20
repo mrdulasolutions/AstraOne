@@ -18,9 +18,23 @@ Starting point is v0.6.0 (bac87c7). The goal is reliable control of a Mac by voi
 - Compare labeled and small targets, ambiguous cases, display leakage, false success, interruption and latency with the research goals. Report gaps before promotion.
 - Evaluate optional icon detection, browser integration and decision services against local baselines. Keep model selection independent and avoid permanent background screen or microphone collection.
 
+## Stable · 1.0.0
+
+[Download v1.0.0](https://github.com/mrdulasolutions/AstraOne/releases/tag/v1.0.0) or see [compatibility guidance](wiki/FAQ.md#why-does-macos-say-an-update-is-required).
+
+| Check | Scope and results |
+| --- | --- |
+| CPU compatibility | All 20 Mach-O files in each bundle include the target architecture. Each ZIP matches its mounted DMG app. Intel validation on the development Mac used static checks only. |
+| Updates | Tested selection of Apple silicon downloads for translated Intel processes and rejection of Intel-only fallback assets. The installed Intel copy can be replaced manually at the same version. |
+| Source checks | [CI](https://github.com/mrdulasolutions/AstraOne/actions/runs/50577845509) ran the native module checks and source suite on Apple silicon and Intel macOS runners. The local suite passed 312 tests with synthetic speech enabled on rerun. A cold Apple Vision request timed out on the first run. |
+| Packaged code | 92 source files matched the release commit on both CPUs. 88 offline tests passed against code extracted from the Apple silicon build. |
+| Target ranking | All 576 simulated cases ranked the expected target first. The test measures ranking on generated layouts. |
+
+These checks do not establish full macOS 28 compatibility. Real-world voice commands, permission prompts and desktop actions on a physical Intel Mac still need separate evaluation.
+
 ## Public prerelease · 1.0.0-rc.5
 
-The [RC5 prerelease](https://github.com/mrdulasolutions/AstraOne/releases/tag/v1.0.0-rc.5) matches the [screenshot tour](screenshots.md). The stable download remains v0.6.0. Both apps and DMGs are signed and notarized.
+The [RC5 prerelease](https://github.com/mrdulasolutions/AstraOne/releases/tag/v1.0.0-rc.5) matches the [screenshot tour](screenshots.md). The stable release at the time was v0.6.0. Both apps and DMGs are signed and notarized.
 
 | Check | Scope and results |
 | --- | --- |
@@ -48,11 +62,11 @@ RC1 through RC4 were local trials. RC5 is the first public v1 candidate.
 
 A Chrome fixture initially timed out opening a window. The individual runs passed. A cursor check detected mouse movement on one run and passed on both displays when repeated. A static-stream OCR timeout exposed a resolution change during decoding. The renderer now reads the current track after checking its dimensions and flags when a newer frame cannot be confirmed.
 
-## Before stable promotion
+## Ongoing validation
 
 1. Try the candidate with everyday speech, background noise and corrections. Check that cancelling a task stops further input. Verify the user's preferred provider on public content with explicit permission for live traffic.
 2. Review misses on changing web pages, modal dialogs and real editor documents in Pages and Word. Log only the command category, expected outcome and failure class. Treat any wrong-display action, duplicate write or false confirmation as a blocker.
-3. Test fresh permission grants and an upgrade on another Mac. Test desktop control and voice on Intel hardware before promoting the Intel build to stable. Verify stable update discovery, signing and notarization for each shipping artifact.
+3. Test fresh permission grants and an upgrade on another Mac. Test desktop control and voice on a physical Intel Mac. Verify stable update discovery, signing and notarization for each shipping artifact.
 4. Compare remaining unlabeled-control failures with a browser-specific integration or local icon model only if they justify new permissions, model size or latency. The candidate uses macOS Accessibility and Apple Vision. It adds no browser extension or external decision service.
 
-For a missed action, stop with **⌘ Esc**, check the selected display and app, and review the current state before trying again. To revert the prerelease, quit AstraOne and reinstall the [stable build](https://github.com/mrdulasolutions/AstraOne/releases/latest). Keep the same Applications location.
+For a missed action, stop with **⌘ Esc**, check the selected display and app, and review the current state before trying again. To leave a prerelease, quit AstraOne and reinstall the [stable build](https://github.com/mrdulasolutions/AstraOne/releases/latest). Keep the same Applications location.

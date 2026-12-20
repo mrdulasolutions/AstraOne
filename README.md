@@ -29,14 +29,9 @@ Everyday commands can run locally. For tasks that need a model, choose OpenAI, C
 
 ### Download for macOS
 
-Choose **RC5** to try the numbered controls, Aside routines, Cerebras and benchmarks shown below. Choose **Stable** for the version offered by in-app updates.
+**[Download v1.0.0 for Apple silicon](https://github.com/mrdulasolutions/AstraOne/releases/download/v1.0.0/AstraOne-1.0.0-arm64.dmg)** · [Download for Intel Macs](https://github.com/mrdulasolutions/AstraOne/releases/download/v1.0.0/AstraOne-1.0.0-x64.dmg) · [Release notes and checksums](https://github.com/mrdulasolutions/AstraOne/releases/tag/v1.0.0)
 
-| Channel | Release notes | Apple silicon DMG | Intel DMG |
-| --- | --- | --- | --- |
-| **RC5 · Prerelease** | [v1.0.0-rc.5](https://github.com/mrdulasolutions/AstraOne/releases/tag/v1.0.0-rc.5) | [Apple silicon](https://github.com/mrdulasolutions/AstraOne/releases/download/v1.0.0-rc.5/AstraOne-1.0.0-rc.5-arm64.dmg) | [Intel](https://github.com/mrdulasolutions/AstraOne/releases/download/v1.0.0-rc.5/AstraOne-1.0.0-rc.5-x64.dmg) |
-| **Stable** | [v0.6.0](https://github.com/mrdulasolutions/AstraOne/releases/tag/v0.6.0) | [Apple silicon](https://github.com/mrdulasolutions/AstraOne/releases/download/v0.6.0/AstraOne-0.6.0-arm64.dmg) | [Intel](https://github.com/mrdulasolutions/AstraOne/releases/download/v0.6.0/AstraOne-0.6.0-x64.dmg) |
-
-Both versions are signed and notarized. The Intel RC5 build passed native module checks under Rosetta. Testing on Intel hardware is still pending.
+Both installers are signed and notarized. Open **Apple menu → About This Mac** and look for **Chip** or **Processor**. Choose Apple silicon for any Apple M-series chip. [Seeing a macOS 28 compatibility warning?](docs/wiki/FAQ.md#why-does-macos-say-an-update-is-required)
 
 ## One command, two matching buttons
 

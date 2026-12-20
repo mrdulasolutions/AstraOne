@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.0.0](https://github.com/mrdulasolutions/AstraOne/releases/tag/v1.0.0) · Stable
+
+- Control your Mac by voice or text. Find controls by name and section, resolve duplicate matches with numbered choices, and follow short navigation commands with “A little more.”
+- Keep results in History, follow Astra’s cursor on the selected displays and interrupt an action by voice or with **⌘ Esc**.
+- Save a two-step Aside routine, connect Cerebras for chat or backup, inspect request timing and run eight offline practice scenarios.
+- Choose the Apple silicon update on M-series Macs even when the installed Intel copy is running through Rosetta. Settings points to the native installer, and local installs detect the Mac’s processor.
+- Check every packaged Mach-O file for the intended CPU before signing. Run native module checks and the test suite on Apple silicon and Intel macOS runners.
+
+[Get started](docs/wiki/Getting-Started.md) · [See the app](docs/screenshots.md) · [Compatibility help](docs/wiki/FAQ.md#why-does-macos-say-an-update-is-required)
+
 ## [1.0.0-rc.5](https://github.com/mrdulasolutions/AstraOne/releases/tag/v1.0.0-rc.5) · Prerelease
 
 The first public v1 candidate includes the changes from local trials 1–4 below. [Download for Mac](https://github.com/mrdulasolutions/AstraOne/releases/tag/v1.0.0-rc.5) or [browse the screenshots](docs/screenshots.md).

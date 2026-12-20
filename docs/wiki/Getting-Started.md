@@ -2,7 +2,7 @@
 
 [Download AstraOne for macOS 13 or later](https://github.com/mrdulasolutions/AstraOne/releases/latest). In **Apple menu → About This Mac**, look for **Chip** (Apple silicon, `arm64`) or **Processor** (Intel, `x64`). Open the matching DMG, drag AstraOne to Applications and launch it from there. You can also [build from source](https://github.com/mrdulasolutions/AstraOne/wiki/Building).
 
-To follow the screenshots, download the [RC5 prerelease](https://github.com/mrdulasolutions/AstraOne/releases/tag/v1.0.0-rc.5) for your Mac. The stable v0.6.0 installer has fewer options. [Compare the screens and features](https://github.com/mrdulasolutions/AstraOne/blob/main/docs/screenshots.md).
+If macOS warns about an Intel component on an M-series Mac, quit AstraOne and replace it with the [Apple silicon build](https://github.com/mrdulasolutions/AstraOne/releases/download/v1.0.0/AstraOne-1.0.0-arm64.dmg). [See the setup screens](https://github.com/mrdulasolutions/AstraOne/blob/main/docs/screenshots.md).
 
 ## 1. Choose your agent
 

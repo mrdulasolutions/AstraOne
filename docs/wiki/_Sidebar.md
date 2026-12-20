@@ -1,7 +1,7 @@
 **[AstraOne](https://github.com/mrdulasolutions/AstraOne/wiki)**
 
 - [Get started](https://github.com/mrdulasolutions/AstraOne/wiki/Getting-Started)
-- [RC5 screenshots](https://github.com/mrdulasolutions/AstraOne/blob/main/docs/screenshots.md)
+- [App screenshots](https://github.com/mrdulasolutions/AstraOne/blob/main/docs/screenshots.md)
 - [Use cases](https://github.com/mrdulasolutions/AstraOne/wiki/Use-Cases)
 - [Models and voice](https://github.com/mrdulasolutions/AstraOne/wiki/Connectors)
 - [Desktop actions](https://github.com/mrdulasolutions/AstraOne/wiki/Agent-Mode)

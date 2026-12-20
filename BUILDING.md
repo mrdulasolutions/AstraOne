@@ -69,12 +69,14 @@ Run `npm run dist:signed` from a clean Git checkout with npm 11. Set `ASTRA_SIGN
 
 The script builds the current commit in a new `dist/release-v<version>.<id>/` directory. It installs locked dependencies separately for each CPU, checks native libraries, signs and notarizes the apps and disk images, staples the tickets and checks Gatekeeper. Publish only the files in `assets/` after both builds pass. The parent directory records the commit in `commit.txt`.
 
-Use **AstraOne v0.6.0** as the release title format and **v0.6.0** as the tag format. Keep the full version and CPU in filenames such as `AstraOne-0.6.0-arm64.dmg` and `AstraOne-0.6.0-x64.dmg`.
+Use **AstraOne v1.0.0** for the title, **v1.0.0** for the tag and the full version and CPU in filenames such as `AstraOne-1.0.0-arm64.dmg` and `AstraOne-1.0.0-x64.dmg`.
 
 The default architecture list is `arm64 x64`. Use `ASTRA_ARCHES` to select one and `ASTRA_SKIP_ZIPS=1` to omit ZIPs. An architecture target alone does not establish tested support. Check native bindings, first-run grants and Stop on each target before distribution. GitHub publication and tagging are separate maintainer decisions.
 
+Run `node scripts/check-mac-architecture.cjs /path/to/AstraOne.app arm64` or use `x64` to audit a packaged app without executing it. The signed build checks the required modules and each Mach-O file, including nested helpers. Use a matching Mac for runtime checks. An Intel test launch under Rosetta on an Apple silicon Mac can trigger a macOS 28 warning for AstraOne. CI runs the module checks on separate native runners.
+
 ### In-app updates
 
-The updater compares the installed version with the latest published stable GitHub release. For automatic installation, include the signed, notarized app ZIPs in the release. Keep the default names such as `AstraOne-1.2.3-arm64-mac.zip` and `AstraOne-1.2.3-x64-mac.zip` (Intel) for tag `v1.2.3`. The matching asset must have a GitHub SHA-256 digest and size. A DMG alone supports manual download.
+The updater compares the installed version with the latest published stable GitHub release. An Intel process running through Rosetta selects the Apple silicon feed. For same-version replacement, use the native DMG. For automatic installation, include the signed, notarized app ZIPs in the release. Keep the default names such as `AstraOne-1.2.3-arm64-mac.zip` and `AstraOne-1.2.3-x64-mac.zip` (Intel) for tag `v1.2.3`. The matching asset must have a GitHub SHA-256 digest and size. A DMG alone supports manual download.
 
 The installed app must be Developer ID signed. [Electron’s macOS updater](https://www.electronjs.org/docs/latest/api/auto-updater) uses Squirrel.Mac to stage the update and check signing continuity. Test an upgrade on a disposable signed installation before distribution. Development runs allow manual version checks only.

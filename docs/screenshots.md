@@ -2,7 +2,7 @@
 
 [Menu bar](#menu-bar) · [Setup](#setup) · [Sharing](#sharing) · [Desktop actions](#desktop-actions) · [Aside routine](#aside-routine) · [Benchmark](#benchmark) · [Settings](#settings) · [Installer](#installer)
 
-This tour shows [AstraOne v1.0.0-rc.5](https://github.com/mrdulasolutions/AstraOne/releases/tag/v1.0.0-rc.5), available as a prerelease for Apple silicon and Intel. [Stable downloads](https://github.com/mrdulasolutions/AstraOne/releases/latest) are still **v0.6.0**.
+[Download AstraOne v1.0.0](https://github.com/mrdulasolutions/AstraOne/releases/tag/v1.0.0) for Apple silicon or Intel. These screenshots were captured with the RC5 build of the v1 interface. The version number in About reflects that build.
 
 Select any image to enlarge it. The RC5 screens use the app’s renderer with example requests, accounts, permission states, displays and media. Taller captures show settings that normally scroll. The practice results come from a local Chromium run. The installer and action cursor images illustrate the existing Mac experience.
 
@@ -166,7 +166,7 @@ Find the developer, repository and release notes. **Manual** is the default. Sup
 
 ## Installer
 
-Open the [RC5 DMG for your Mac](https://github.com/mrdulasolutions/AstraOne/releases/tag/v1.0.0-rc.5), drag AstraOne onto Applications, then open it from there.
+Open the [DMG for your Mac](https://github.com/mrdulasolutions/AstraOne/releases/tag/v1.0.0), drag AstraOne onto Applications, then open it from there.
 
 <p align="center">
   <a href="installer.png"><img src="installer.png" width="680" alt="Finder window with AstraOne and the Applications shortcut"></a>

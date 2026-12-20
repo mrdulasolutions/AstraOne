@@ -92,7 +92,29 @@ function inspectionTargets(result, bounds) {
       'target.x and target.y are 0–1000 across the shared frame. Never use raw position as click coordinates.',
   };
 }
+// Keep a value snapshot. A work area change (Dock, menu or focus) does
+// not affect capture coordinates. A true scale, origin or size change does.
+function geometrySnapshot(displays) {
+  return new Map(
+    displays.map(({ id, bounds: { x, y, width, height }, rotation, scaleFactor }) => [
+      id,
+      [x, y, width, height, rotation ?? 0, scaleFactor ?? 1],
+    ]),
+  );
+}
+function captureChanged(previous, next, { scope, displayId }) {
+  const changed = (id) => {
+    const before = previous.get(id),
+      after = next.get(id);
+    if (!before || !after) return before !== after;
+    return before.some((value, i) => value !== after[i]);
+  };
+  if (scope === 'all') return previous.size !== next.size || [...previous.keys()].some(changed);
+  return changed(displayId);
+}
 module.exports = {
+  geometrySnapshot,
+  captureChanged,
   displayLayout,
   sameDisplays,
   containingDisplay,

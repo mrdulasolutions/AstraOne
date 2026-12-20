@@ -411,7 +411,9 @@ function renderBackup(id) {
       ' is busy or offline, the backup can receive your request, recent history and shared frame. Applies to new chats and follow-ups.'
     : 'Save a key for another API provider to enable automatic retry.';
 }
+let bypassVersion = 0;
 async function refreshState() {
+  const version = bypassVersion;
   const s = await api.getState();
   desktopCommands.setInstalledApps(s.installedApps || []);
   localCommands = s.platform === 'darwin';
@@ -447,8 +449,9 @@ async function refreshState() {
   if (!feed.active)
     $('screen').title = $('screen').ariaLabel =
       'Share display with ' + spec.name + ' on every request and tool turn';
-  updateMenu();
-  renderMode(s.bypassEnabled);
+  // A grant or revoke can arrive while the voice settings are loading.
+  if (version === bypassVersion) renderMode(s.bypassEnabled);
+  else updateMenu();
   if (s.platform !== 'darwin')
     document.querySelectorAll('kbd').forEach((el) => {
       el.textContent = el.textContent.replace('⌘', 'Ctrl');
@@ -471,6 +474,7 @@ function renderMode(grant) {
   $('mode').classList.toggle('bypass', !!grant);
   $('bypassBar').hidden = !grant;
   updateMenu();
+  scheduleResizeToPill();
 }
 let captionSide = '',
   liveTranscript = '';
@@ -552,7 +556,8 @@ async function send(spoken) {
     $('prompt').focus();
     return;
   }
-  if (!$('settingsPanel').classList.contains('is-hidden') || (pendingApproval && !job && !live.active)) return;
+  if (!$('settingsPanel').classList.contains('is-hidden') || (pendingApproval && !job && !live.active))
+    return;
   if (micRecorder) {
     setReply('Finish dictation before sending.');
     return;
@@ -691,7 +696,10 @@ function connect() {
   api.onHotkeyAsk(() => {
     if (!compact()) void send();
   });
-  api.onBypass(renderMode);
+  api.onBypass((enabled) => {
+    bypassVersion++;
+    renderMode(enabled);
+  });
   api.onApprovalClosed((id) => {
     if (pendingApproval?.callId === id) hideApprovalCard();
   });
@@ -709,7 +717,7 @@ function connect() {
   $('mode').onclick = () => openSettings('tools');
   for (const b of document.querySelectorAll('[data-mode]'))
     b.onclick = async () => {
-      if (mode === b.dataset.mode) return;
+      if (authorizing || mode === b.dataset.mode) return;
       if (b.dataset.mode === 'bypass' && (feed.viewOnly || preferences.scope === 'picker'))
         return setReply('Choose Full display under Privacy before enabling desktop control.');
       authorizing = true;
@@ -722,10 +730,14 @@ function connect() {
         updateMenu();
       }
       if (grant === 'picker') return pickWindow();
-      if (b.dataset.mode === 'bypass' && !grant) return;
-      if (grant) resumeOffer = null;
+      if (b.dataset.mode === 'bypass') {
+        // The main-process event is authoritative, even if a Stop or display
+        // disconnect arrives before this dialog promise resolves.
+        if (grant) resumeOffer = null;
+        return;
+      }
       mode = b.dataset.mode === 'guide' ? 'guide' : 'ask';
-      renderMode(grant);
+      renderMode(false);
     };
   wireProviderMenu();
   $('btnSettings').onclick = () =>
@@ -2155,9 +2167,12 @@ function updateMenu(openSize = null) {
   });
   updateDisplayLocks();
   $('providerChip').disabled = !!(running || pendingApproval || live.active || micRecorder);
-  for (const b of document.querySelectorAll('#quickModes button')) b.disabled = !!(running || pendingApproval);
+  for (const b of document.querySelectorAll('#quickModes button'))
+    b.disabled = !!(running || pendingApproval);
   $('wakeButton').setAttribute('aria-pressed', String(voiceEnabled));
-  $('wakeButton').title = voiceEnabled ? 'Turn off hands-free listening' : 'Enable local hands-free listening';
+  $('wakeButton').title = voiceEnabled
+    ? 'Turn off hands-free listening'
+    : 'Enable local hands-free listening';
   $('wakeButton').querySelector('span').textContent = labels.standby;
   $('wakeButton').disabled = !!(live.active || micRecorder);
   renderResume(spec);

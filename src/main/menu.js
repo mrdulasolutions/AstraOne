@@ -88,9 +88,16 @@ function companion() {
 function createMenu({ command, panic, quit }) {
   const pointer = companion();
   const tray = new Tray(menuIcon());
-  let previous, shortcuts;
-  tray.on('click', () => command('toggle'));
-  tray.on('right-click', () => tray.popUpContextMenu(shortcuts));
+  let previous, shortcuts, contextClick, lastTitle;
+  const location = (bounds, point) => ({
+    bounds: bounds || tray.getBounds(),
+    point: point || screen.getCursorScreenPoint(),
+  });
+  tray.on('click', (_, bounds, point) => command('toggle', location(bounds, point)));
+  tray.on('right-click', (_, bounds, point) => {
+    contextClick = location(bounds, point);
+    tray.popUpContextMenu(shortcuts);
+  });
   function refresh(status, options) {
     const key = JSON.stringify([status, options]);
     if (previous === key) return;
@@ -98,7 +105,11 @@ function createMenu({ command, panic, quit }) {
     const { docked, working, sharing, mic, listening, bypass, live, approval } = status;
     const index = options.displays?.findIndex((d) => d.id === options.displayId) ?? -1;
     const specific =
-      sharing && status.screenReady && options.scope === 'primary' && index >= 0 && options.displays.length > 1;
+      sharing &&
+      status.screenReady &&
+      options.scope === 'primary' &&
+      index >= 0 &&
+      options.displays.length > 1;
     const label = [
       bypass ? 'Bypass' : '',
       live
@@ -125,8 +136,15 @@ function createMenu({ command, panic, quit }) {
     tray.setToolTip(
       'AstraOne' + (label ? ' · ' + label : '') + (specific ? ' · ' + options.displays[index].label : ''),
     );
-    if (process.platform === 'darwin') tray.setTitle(label ? ' ' + label : '');
-    const item = (label, name, enabled = true) => ({ label, enabled, click: () => command(name) });
+    if (process.platform === 'darwin' && label !== lastTitle) {
+      lastTitle = label;
+      tray.setTitle(label ? ' ' + label : '');
+    }
+    const item = (label, name, enabled = true) => ({
+      label,
+      enabled,
+      click: () => command(name, contextClick),
+    });
     const available = !working && !approval && !live;
     shortcuts = Menu.buildFromTemplate([
       item(approval ? 'Review action…' : 'Ask AstraOne…', 'ask'),
@@ -159,7 +177,11 @@ function createMenu({ command, panic, quit }) {
       { label: 'Stop and clear session', accelerator: 'CommandOrControl+Escape', click: panic },
       { label: 'Quit AstraOne', click: quit },
     ]);
-    pointer.update(!status.acting && docked && !working && !listening && !approval && !live, options, specific);
+    pointer.update(
+      !status.acting && docked && !working && !listening && !approval && !live,
+      options,
+      specific,
+    );
   }
   return {
     refresh,

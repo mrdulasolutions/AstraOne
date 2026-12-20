@@ -73,6 +73,12 @@ test('Inkling receives the original tool turn on follow-up without exposing it i
   const { requests, actions, output, log } = await simulate('inkling-2-small', first);
   assert.equal(actions.length, 1);
   assert.equal(requests.length, 2);
+  for (const request of requests) {
+    assert.equal(request.messages.filter((m) => m.role === 'system').length, 1);
+    assert.match(request.messages[0].content, /desktop AI assistant/);
+    assert.match(request.messages[0].content, /Full Bypass is active/);
+    assert.doesNotMatch(request.messages[0].content, /Fixture button/);
+  }
   assert.match(JSON.stringify(requests[0]), /data:image\/jpeg;base64,SYNTHETIC_FRAME/);
   assert.deepEqual(
     requests[1].messages.find((m) => m.role === 'assistant'),

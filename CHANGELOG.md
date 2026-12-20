@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### 1.0.0-rc.4 · Local trial
+
+- Keep the menu and Settings on the display where you clicked AstraOne, even when focus or the status title changes.
+- Keep tasks, screen sharing and Full Bypass running when macOS reports unchanged display geometry. Actual changes to the shared layout still stop the session.
+- Fix Cerebras HTTP 400 responses with Full Bypass by combining the system instructions in one message.
+
 ### 1.0.0-rc.3 · Local trial
 
 - Select Cerebras in Models, check the key against your account’s model list and choose a model for chat or backup.

@@ -34,6 +34,14 @@ function compatible(id, request = fetch) {
       const headers = { 'content-type': 'application/json' };
       if (!spec.local) headers.authorization = 'Bearer ' + apiKey;
       const body = { model, messages: buildOpenAIMessages(messages, id) };
+      if (id === 'cerebras') {
+        // Cerebras accepts a single leading system turn. Keep the desktop
+        // policy and Bypass instructions together, separate from user input.
+        while (body.messages[0]?.role === 'system' && body.messages[1]?.role === 'system') {
+          body.messages[0].content += '\n\n' + body.messages[1].content;
+          body.messages.splice(1, 1);
+        }
+      }
       if (id === 'cerebras' && model === 'gpt-oss-120b') {
         for (const message of body.messages) {
           if (!Array.isArray(message.content)) continue;

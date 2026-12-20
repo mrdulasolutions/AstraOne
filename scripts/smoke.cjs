@@ -57,6 +57,7 @@ const a2a = require(path.join(process.env.ASTRA_ASAR || path.join(__dirname, '..
 const newBridge = a2a.createBridge;
 a2a.createBridge = (options) => newBridge({ ...options, port: 0 });
 const errors = [];
+let releaseCommand;
 const requests = [];
 const cerebrasRequests = [];
 global.fetch = async (url, opts) => {
@@ -67,7 +68,9 @@ global.fetch = async (url, opts) => {
     const body = JSON.parse(opts.body);
     cerebrasRequests.push({ body, authorized: opts.headers.authorization === 'Bearer offline-placeholder' });
     if (body.model === 'cancel-test')
-      await new Promise((_, reject) => opts.signal.addEventListener('abort', () => reject(Error('cancelled'))));
+      await new Promise((_, reject) =>
+        opts.signal.addEventListener('abort', () => reject(Error('cancelled'))),
+      );
     return new Response('offline-placeholder', { status: 401 });
   }
   if (url.endsWith('/models')) return Response.json({ data: [{ id: 'test-vision' }] });
@@ -75,6 +78,12 @@ global.fetch = async (url, opts) => {
   const body = JSON.parse(opts.body);
   requests.push(body);
   const prompt = body.messages.at(-1).content;
+  if (Array.isArray(prompt) && prompt[0]?.text === 'Check panel stability') {
+    await new Promise((resolve) => {
+      releaseCommand = resolve;
+    });
+    opts.signal.throwIfAborted();
+  }
   if (prompt === 'Wait')
     await new Promise((_, reject) =>
       opts.signal.addEventListener('abort', () => reject(new Error('cancelled'))),
@@ -117,7 +126,13 @@ native.libnut = new Proxy(
 );
 // Route Electron's real getDisplayMedia through a private test webContents.
 // Only the source enumeration is replaced. No Mac display access is requested.
-let card, sources;
+let card, sources, tray;
+const { Tray } = require('electron');
+const trayListener = Tray.prototype.on;
+Tray.prototype.on = function (event, ...args) {
+  if (event === 'click') tray = this;
+  return trayListener.call(this, event, ...args);
+};
 app.whenReady().then(() => {
   const { systemPreferences, desktopCapturer, screen } = require('electron');
   // Use synthetic names in published screenshots, never local monitor names.
@@ -288,7 +303,9 @@ app
     await until('!document.querySelector(":popover-open") && !compact()');
     await click('providerChip');
     await run('document.querySelector("#quickProviders [data-provider=ollama]").click()');
-    await until('activeProvider==="ollama" && document.querySelector("#providerName").textContent==="Ollama"');
+    await until(
+      'activeProvider==="ollama" && document.querySelector("#providerName").textContent==="Ollama"',
+    );
     await click('providerChip');
     await run('document.querySelector("#quickProviders [data-provider=openrouter]").click()');
     await until('!document.getElementById("models").hidden');
@@ -340,8 +357,13 @@ app
     await ask('Guide');
     await until('document.querySelector("#replyBody").textContent==="AstraOne is ready."');
     // No shared display is active. Even an unsolicited annotation must not create a window.
-    assert.ok(!(requests.at(-1).tools || []).some((t) =>
-      ['astra_desktop','astra_annotate','astra_fill_field','astra_press_button'].includes(t.function.name)));
+    assert.ok(
+      !(requests.at(-1).tools || []).some((t) =>
+        ['astra_desktop', 'astra_annotate', 'astra_fill_field', 'astra_press_button'].includes(
+          t.function.name,
+        ),
+      ),
+    );
     assert.equal(BrowserWindow.getAllWindows().length, 1);
     await click('btnPanic');
     await wait(200);
@@ -352,7 +374,9 @@ app
     await shot('permissions');
     for (const page of ['general', 'privacy', 'voice', 'mcp', 'agents', 'layout', 'benchmark', 'about']) {
       if (page === 'benchmark')
-        await run('api.setProviderApiKey({providerId:"cerebras",key:"offline-placeholder"}).then(()=>refreshState())');
+        await run(
+          'api.setProviderApiKey({providerId:"cerebras",key:"offline-placeholder"}).then(()=>refreshState())',
+        );
       await run('document.querySelector("[data-page=' + page + ']").click()');
       if (page === 'general') await run('changeOptions({pointer:true})');
       if (page === 'voice') await until('systemVoices.length>0');
@@ -409,7 +433,9 @@ app
         assert.equal(requests.length, calls);
         assert.equal(sources, captures);
         await shot('benchmark-results');
-        await run('$("benchmarkProvider").value="cerebras"; $("benchmarkProvider").dispatchEvent(new Event("change"))');
+        await run(
+          '$("benchmarkProvider").value="cerebras"; $("benchmarkProvider").dispatchEvent(new Event("change"))',
+        );
         assert.equal(await run('$("benchmarkModel").value'), 'qwen-3.8-27b');
         assert.ok(await run('$("benchmarkScope").textContent.includes("paid")'));
         await click('runBenchmark');
@@ -507,6 +533,60 @@ app
       await press('Escape');
       await until('!compact() && !document.querySelector("select:open") && feed.ready');
     }
+    if (!process.env.ASTRA_PREVIEW) {
+      const { screen } = require('electron');
+      const displays = screen.getAllDisplays();
+      const original = tray.getBounds;
+      for (const display of displays) {
+        // The tray's reported position can move to the active Space between
+        // an explicit click and the first render. No physical mouse input.
+        const other = displays.find((d) => d.id !== display.id) || display;
+        const icon = (d) => ({ x: d.bounds.x + d.bounds.width - 200, y: d.bounds.y, width: 32, height: 24 });
+        const point = { x: icon(display).x + 10, y: icon(display).y + 8 };
+        await click('collapse');
+        await until('compact()');
+        tray.getBounds = () => icon(other);
+        tray.emit('click', {}, icon(other), point);
+        await until('!compact()');
+        await wait(220);
+        const assertPinned = () => assert.equal(screen.getDisplayMatching(w.getBounds()).id, display.id);
+        assertPinned();
+        const startX = w.getBounds().x;
+        await click('btnSettings');
+        await wait(280);
+        assertPinned();
+        await run('document.querySelector("#permissionMenu [data-mode=bypass]").click()');
+        await until('bypassEnabled && !authorizing');
+        await click('btnSettingsDone');
+        await wait(280);
+        assertPinned();
+        assert.equal(w.getBounds().x, startX);
+        assert.ok(await run('document.querySelector("#quickModes [data-mode=bypass]").ariaPressed==="true"'));
+        releaseCommand = undefined;
+        await run('void send("Check panel stability")');
+        for (let i = 0; i < 80 && !releaseCommand; i++) await wait(50);
+        assert.ok(releaseCommand, 'Voice command reached the synthetic provider');
+        for (const d of displays)
+          screen.emit('display-metrics-changed', {}, d, ['workArea', 'bounds', 'scaleFactor']);
+        await run('setReply("Checking a generated control");syncPromptSize()');
+        await wait(260);
+        assertPinned();
+        assert.equal(w.getBounds().x, startX);
+        assert.ok(await run('!!job && feed.ready && bypassEnabled'));
+        releaseCommand();
+        await until('!job && $("replyBody").textContent==="AstraOne is ready."');
+        assertPinned();
+        assert.ok(await run('api.getState().then(s=>s.bypassEnabled)'));
+        await click('revoke');
+        await until('!bypassEnabled');
+        console.log(
+          'Panel, Settings, Bypass and simulated voice task stayed on',
+          display.size,
+          display.scaleFactor,
+        );
+      }
+      tray.getBounds = original;
+    }
     const start = requests.length;
     await ask('Check first view');
     await until('!job && document.querySelector("#replyBody").textContent==="AstraOne is ready."');
@@ -586,7 +666,9 @@ app
     assert.equal(await run('api.getState().then(s=>s.bypassEnabled)'), true);
     assert.ok(liveSessions[0].share && liveSessions[0].control);
     assert.ok(
-      await run('$("streamIssue").hidden && $("btnAsk").disabled && !$("reply").textContent.includes("ended")'),
+      await run(
+        '$("streamIssue").hidden && $("btnAsk").disabled && !$("reply").textContent.includes("ended")',
+      ),
     );
     await run('$("prompt").value="Hello";send()');
     assert.equal(await run('$("prompt").value'), 'Hello');

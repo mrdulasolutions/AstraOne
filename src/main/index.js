@@ -17,7 +17,8 @@ const fs = require('node:fs');
 const { createRegistry } = require('./tools/registry.js');
 const { createPermissions } = require('./tools/permissions.js');
 const { createAuditLog } = require('./tools/auditLog.js');
-const { displayLayout, sameDisplays } = require('./displayLayout');
+const { menuAnchor, menuBounds } = require('./menuPlacement');
+const { displayLayout, sameDisplays, geometrySnapshot, captureChanged } = require('./displayLayout');
 const { createScreen } = require('./screen');
 const openrouterProvider = require('./providers/openrouter.js');
 const anthropicProvider = require('./providers/anthropic.js');
@@ -467,40 +468,28 @@ const spokenReply = output.createOutput();
 let speech;
 let pillWindowSize = { width: 432, height: 430 };
 let moved = false;
+let panelAnchor = null;
 function layoutPillBounds() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   const old = mainWindow.getBounds();
-  const anchor = menu?.bounds();
-  const anchored = !pillWindowSize.settings && !moved && anchor?.width > 0 && process.platform === 'darwin';
-  const wa = (
-    moved
-      ? screen.getDisplayMatching(old)
-      : anchored
-        ? screen.getDisplayMatching(anchor)
-        : screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
-  ).workArea;
-  const width = Math.min(wa.width, pillWindowSize.width);
-  const height = Math.min(wa.height, pillWindowSize.height);
-  const x = moved
-    ? old.x + (old.width - width) / 2
-    : anchored
-      ? anchor.x + (anchor.width - width) / 2
-      : wa.x + (wa.width - width) / 2;
-  const y = moved ? old.y : wa.y + (pillWindowSize.settings ? Math.round((wa.height - height) / 2) : 10);
-  mainWindow.setBounds({
-    width,
-    height,
-    x: Math.round(Math.max(wa.x, Math.min(x, wa.x + wa.width - width))),
-    y: Math.max(wa.y, Math.min(y, wa.y + wa.height - height)),
-  });
+  const displays = screen.getAllDisplays();
+  if (!displays.length) return;
+  if (!displays.some((d) => d.id === panelAnchor?.id)) {
+    panelAnchor = menuAnchor(displays, null, menu?.bounds(), options?.displayId);
+  }
+  const display = moved ? screen.getDisplayMatching(old) : displays.find((d) => d.id === panelAnchor.id);
+  const next = menuBounds(display, panelAnchor, pillWindowSize, moved ? old : null);
+  if (Object.keys(next).some((key) => next[key] !== old[key])) mainWindow.setBounds(next);
 }
-
-const layoutActiveBounds = layoutPillBounds;
 
 let focusOnOpen = false;
 let blurTimer;
-function showMainWindow(action = 'ask') {
+function showMainWindow(action = 'ask', click) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (click && (!mainWindow.isVisible() || action !== 'toggle')) {
+    panelAnchor = menuAnchor(screen.getAllDisplays(), click.point, click.bounds, options.displayId);
+    moved = false;
+  }
   if (action === 'toggle') {
     if (activity.settings && mainWindow.isVisible() && !mainWindow.isFocused()) {
       mainWindow.focus();
@@ -518,7 +507,7 @@ function showMainWindow(action = 'ask') {
   emitToRenderer('glass:menu', action);
 }
 function updateTrayMenu() {
-  menu?.refresh({ ...activity, acting }, options);
+  menu?.refresh({ ...activity, acting, bypass: inputSession.active() }, options);
 }
 function selectedDisplay() {
   const id = feed?.display ?? live?.display ?? options.displayId;
@@ -1290,6 +1279,7 @@ function setupIpc() {
   ipcMain.handle('glass:bypass', async (_, enabled) => {
     if (!enabled) return inputSession.set(false);
     const start = generation;
+    const grantSignal = grantController.signal;
     if (!mainWindow.isVisible() || pendingApprovals.size || agentRouter.isRunning() || live) return 0;
     const prefs = loadPrefs();
     const provider = catalog[prefs.provider];
@@ -1308,7 +1298,12 @@ function setupIpc() {
         '.\n\nAll enabled tools can run without further approval, including screen inspection, clicks, typing, connected MCP tools and actions that send or delete data. This overrides per-tool prompts and continues into Gemini Live if you start it with display sharing. macOS permissions still apply. Choose Require approval or press ⌘ Esc to stop. Quitting or changing providers also ends Bypass.' +
         (supportsPicker ? ' Choosing a window keeps sharing view-only.' : ''),
     });
-    if (generation !== start || !mainWindow.isVisible() || provider !== catalog[loadPrefs().provider])
+    if (
+      grantSignal.aborted ||
+      generation !== start ||
+      !mainWindow.isVisible() ||
+      provider !== catalog[loadPrefs().provider]
+    )
       return 0;
     if (choice.response === 2 && supportsPicker) return 'picker';
     if (choice.response !== 1) return 0;
@@ -1984,17 +1979,21 @@ else
     app.on('second-instance', () => {
       if (mainWindow) showMainWindow();
     });
-    function displaysChanged(event, display, metrics) {
-      const relevant =
-        (options.scope === 'all' || display.id === options.displayId) &&
-        (!metrics || metrics.some((k) => ['bounds', 'rotation', 'scaleFactor'].includes(k)));
+    let geometry = geometrySnapshot(screen.getAllDisplays());
+    function displaysChanged() {
+      const next = geometrySnapshot(screen.getAllDisplays());
+      const relevant = captureChanged(geometry, next, options);
+      geometry = next;
+      if (mainWindow?.isVisible()) layoutPillBounds();
+      const displays = monitors();
+      if (!relevant && JSON.stringify(options.displays) === JSON.stringify(displays)) return;
       if (relevant) {
         endFeed();
         cancelRun();
         inputSession.set(false);
         clearGuide();
       }
-      options.displays = monitors();
+      options.displays = displays;
       options.allReady = sameDisplays(loadPrefs().allDisplayIds, options.displays);
       updateTrayMenu();
       emitToRenderer('glass:displays', {
@@ -2040,12 +2039,6 @@ else
         console.warn('[astra-mcp] auto-start failed:', e?.message || e),
       );
     }
-
-    screen.on('display-metrics-changed', () => {
-      if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
-        layoutActiveBounds();
-      }
-    });
 
     menu = require('./menu').createMenu({ command: showMainWindow, panic: doPanic, quit: () => app.quit() });
     updateTrayMenu();

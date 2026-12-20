@@ -153,10 +153,40 @@ app
     await until('!compact()');
     await until('!document.getElementById("displayRow").hidden');
     assert.equal(await run('tracks.length'), 1);
+    // Enable from General, return to the menu and trigger the same display
+    // notifications that accompany a status item title / focus change.
+    const { screen } = require('electron');
+    const grant = dialog.showMessageBox;
+    dialog.showMessageBox = async (_, options) => ({
+      response: options.buttons?.indexOf('Enable Full Bypass') === 1 ? 1 : 0,
+    });
+    await run(
+      '$("btnSettings").click();document.querySelector("#permissionMenu [data-mode=bypass]").click()',
+    );
+    await until('bypassEnabled && !authorizing');
+    dialog.showMessageBox = grant;
+    const fullBypass =
+      'mode==="bypass" && !$("bypassBar").hidden && document.querySelectorAll("[data-mode=bypass][aria-pressed=true]").length===2 && api.getState().then(s=>s.bypassEnabled)';
+    await run('$("btnSettingsDone").click()');
+    await wait(250);
+    assert.ok(await run(fullBypass), 'Done must keep the active grant in both controls');
+    menuBar.emit('click');
+    await until('compact()');
+    menuBar.emit('click');
+    await until('!compact()');
+    assert.ok(await run(fullBypass), 'Reopening the menu must keep Bypass');
+    screen.emit('display-metrics-changed', {}, primary, ['bounds', 'scaleFactor']);
+    await wait(180);
+    assert.ok(await run(fullBypass), 'Reporting unchanged geometry must not revoke Bypass');
+    assert.ok(await run('feed.ready && tracks[0].readyState==="live"'));
     await run(
       'const select=document.getElementById("menuDisplay");select.value="998899";select.dispatchEvent(new Event("change"))',
     );
     await until('feed.ready && preferences.displayId===998899 && tracks.length===2');
+    assert.ok(
+      !(await run('api.getState().then(s=>s.bypassEnabled)')),
+      'A deliberate scope change ends Bypass',
+    );
     assert.ok(await run('tracks[0].readyState==="ended" && tracks[1].readyState==="live"'));
     assert.notEqual(await run('tracks[0].getSettings().width'), await run('tracks[1].getSettings().width'));
     assert.equal(JSON.parse(fs.readFileSync(path.join(temp, 'prefs.json'))).displayId, extra.id);
@@ -174,7 +204,9 @@ app
     assert.ok(await run('tracks[1].readyState==="ended" && tracks.slice(2).every(t=>t.readyState==="live")'));
     // macOS can report a metrics event without a change in display geometry.
     // This must not tear down All displays as if a monitor was just added.
-    require('electron').screen.emit('display-metrics-changed', {}, primary, []);
+    screen.emit('display-metrics-changed', {}, primary, []);
+    screen.emit('display-metrics-changed', {}, extra, ['bounds', 'workArea']);
+    screen.emit('display-metrics-changed', {}, primary, ['scaleFactor', 'rotation']);
     await wait(250);
     assert.ok(await run('feed.ready && tracks.slice(2).every(t=>t.readyState==="live")'));
     async function choose(id, liveMode, selector = 'menuDisplay') {
@@ -241,6 +273,10 @@ app
     );
     await run('live.start(true,true,feed.id)');
     await until('live.ready && !feed.active');
+    screen.emit('display-metrics-changed', {}, extra, ['bounds', 'scaleFactor']);
+    await wait(180);
+    assert.ok(await run('live.ready'), 'Unchanged metrics must keep the Live session');
+    assert.equal(sessions.length, 1);
     await choose(extra.id, true);
     async function readLabel() {
       const job = sessions

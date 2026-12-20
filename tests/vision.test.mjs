@@ -48,7 +48,7 @@ function fixture() {
       else reply(response);
     },
   };
-  state.inspect = createVision({
+  const service = createVision({
     ipcMain,
     getWindow: () => ({ webContents }),
     getOwner: () => state.owner,
@@ -57,7 +57,9 @@ function fixture() {
       state.frames.push(frame);
       return state.read(frame, signal);
     },
-  }).inspect;
+  });
+  state.inspect = service.inspect;
+  state.prepare = service.prepare;
   return state;
 }
 
@@ -362,6 +364,8 @@ test(
     const fixture = fileURLToPath(new URL('./vision-fixture.swift', import.meta.url));
     const data = Uint8Array.from(execFileSync('/usr/bin/swift', [fixture], { timeout: 60000 }));
     assert.equal(data.byteLength, width * height * 4);
+    const service = createVision({});
+    assert.equal(await service.prepare(), true, 'Native warmup failed');
     const rows = await recognize({ pixels: data.buffer, width, height }, AbortSignal.timeout(15000));
     const match = rows.find((row) => row.label.toUpperCase().replaceAll(' ', '') === 'ASTRAONE');
     assert.ok(
@@ -376,28 +380,64 @@ test(
 test('Vision prepares once on generated pixels, then checks session validity before requesting a fresh crop', async () => {
   const ipcMain = new EventEmitter();
   let finish;
-  const owner = { id: 'test', display: 7, area: {x: 0, y: 0, width: 100, height: 100} };
-  const inputs = [], requests = [];
-  const webContents = {mainFrame:{},isDestroyed:()=>false,send:(channel)=>requests.push(channel)};
+  const owner = { id: 'test', display: 7, area: { x: 0, y: 0, width: 100, height: 100 } };
+  const inputs = [],
+    requests = [];
+  const webContents = { mainFrame: {}, isDestroyed: () => false, send: (channel) => requests.push(channel) };
   const service = createVision({
-    ipcMain, getWindow:()=>({webContents}), getOwner:()=>owner,
-    getDisplays:()=>[{id:7,bounds:owner.area}],
-    recognize(frame) { inputs.push(frame); return new Promise(resolve=>{finish=resolve;}); },
+    ipcMain,
+    getWindow: () => ({ webContents }),
+    getOwner: () => owner,
+    getDisplays: () => [{ id: 7, bounds: owner.area }],
+    recognize(frame) {
+      inputs.push(frame);
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    },
   });
   const first = service.prepare();
-  assert.equal(first,service.prepare());
+  assert.equal(first, service.prepare());
   await Promise.resolve();
-  assert.equal(inputs.length,1);
-  assert.equal(inputs[0].pixels.byteLength,320*96*4);
-  const abort=new AbortController();
-  const read=service.inspect({},abort.signal);
+  assert.equal(inputs.length, 1);
+  assert.equal(inputs[0].pixels.byteLength, 320 * 96 * 4);
+  const abort = new AbortController();
+  const read = service.inspect({}, abort.signal);
   abort.abort();
-  await assert.rejects(read,{name:'AbortError'});
-  assert.deepEqual(requests,[]);
-  const second=service.inspect({});
-  owner.viewOnly=true;
+  await assert.rejects(read, { name: 'AbortError' });
+  assert.deepEqual(requests, []);
+  const second = service.inspect({});
+  owner.viewOnly = true;
   finish([]);
-  assert.equal(await first,true);
-  await assert.rejects(second,/direct|changed/);
-  assert.deepEqual(requests,[]);
+  assert.equal(await first, true);
+  await assert.rejects(second, /direct|changed/);
+  assert.deepEqual(requests, []);
+});
+
+test('The live OCR deadline starts only after synthetic initialization and before any frame request', async (t) => {
+  const f = fixture();
+  const deadlines = [];
+  const original = AbortSignal.timeout.bind(AbortSignal);
+  t.mock.method(AbortSignal, 'timeout', (ms) => {
+    deadlines.push([ms, f.requests.length]);
+    return original(ms);
+  });
+  let finish;
+  f.read = () =>
+    new Promise((resolve) => {
+      finish = resolve;
+    });
+  const ready = f.prepare();
+  const read = f.inspect({ displayId: 1 });
+  await Promise.resolve();
+  assert.deepEqual(deadlines, [[45000, 0]]);
+  assert.equal(f.requests.length, 0);
+  f.read = () => [label];
+  finish([]);
+  assert.equal(await ready, true);
+  assert.equal((await read).items.length, 1);
+  assert.deepEqual(deadlines, [
+    [45000, 0],
+    [15000, 0],
+  ]);
 });

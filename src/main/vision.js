@@ -76,7 +76,13 @@ function recognizeTiles() {
         tile = bytes.buffer;
       }
       for (const row of JSON.parse(readVision(tile, w, h))) {
-        rows.push({ ...row, x: x + row.x * w, y: y + row.y * h, width: row.width * w, height: row.height * h });
+        rows.push({
+          ...row,
+          x: x + row.x * w,
+          y: y + row.y * h,
+          width: row.width * w,
+          height: row.height * h,
+        });
       }
     }
   }
@@ -173,28 +179,33 @@ function mapItem(row, frame, d, bounds, query) {
 }
 
 function createVision({ ipcMain, getWindow, getOwner, getDisplays, recognize: read = recognize }) {
-  let busy = false, preparing;
+  let busy = false,
+    preparing;
   // Compile the local Vision request once on synthetic pixels. The first
   // request after the model cache cools can take longer than a live read.
   // Never hold a crop or fetch one from the renderer during preparation.
   function prepare() {
     if (busy || preparing) return preparing;
-    const width = 320, height = 96;
+    const width = 320,
+      height = 96;
     const bytes = new Uint8Array(width * height * 4).fill(255);
     // High-contrast bars exercise text detection without using screen content.
     for (let i = 16; i < 290; i += 28) {
       for (let y = 25; y < 69; y++) {
         for (let x = i; x < i + 20; x++) {
-          if (x < i + 5 || x >= i + 15 || y >= 44 && y <= 49) {
+          if (x < i + 5 || x >= i + 15 || (y >= 44 && y <= 49)) {
             const offset = 4 * (y * width + x);
             bytes.fill(0, offset, offset + 3);
           }
         }
       }
     }
-    preparing = Promise.resolve().then(() => read(
-      { pixels: bytes.buffer, width, height }, AbortSignal.timeout(30000),
-    )).then(() => true, () => false);
+    preparing = Promise.resolve()
+      .then(() => read({ pixels: bytes.buffer, width, height }, AbortSignal.timeout(45000)))
+      .then(
+        () => true,
+        () => false,
+      );
     return preparing;
   }
   async function inspect(args = {}, abort) {
@@ -210,7 +221,7 @@ function createVision({ ipcMain, getWindow, getOwner, getDisplays, recognize: re
     const sessionId = owner.id ?? owner.sessionId;
     const contents = getWindow()?.webContents;
     const mainFrame = contents?.mainFrame;
-    const signal = AbortSignal.any([abort, owner.signal, AbortSignal.timeout(15000)].filter(Boolean));
+    let signal = AbortSignal.any([abort, owner.signal].filter(Boolean));
     const stamp = JSON.stringify(displays);
     function check() {
       signal.throwIfAborted();
@@ -226,6 +237,10 @@ function createVision({ ipcMain, getWindow, getOwner, getDisplays, recognize: re
       )
         throw Error(changed);
     }
+    // When background preparation is disabled, warm the native engine only
+    // on the first explicit request. No screen crop is held during startup.
+    check();
+    if (!preparing && read === recognize) prepare();
     busy = true;
     try {
       if (preparing) {
@@ -242,6 +257,9 @@ function createVision({ ipcMain, getWindow, getOwner, getDisplays, recognize: re
         }
         check();
       }
+      // Start the live-frame budget after cold initialization. Cancellation
+      // and session invalidation still apply throughout both phases.
+      signal = AbortSignal.any([signal, AbortSignal.timeout(15000)]);
       const items = [],
         frames = [];
       let remaining = 2 * maxPixels;

@@ -51,6 +51,8 @@ app.whenReady().then(() => {
     label: 'Test secondary',
     size: { width: 800, height: 600 },
     bounds: { x: -800, y: -150, width: 800, height: 600 },
+    workArea: { x: -800, y: -126, width: 800, height: 576 },
+    scaleFactor: 1,
   };
   screen.getAllDisplays = () => (connected ? [primary, extra] : [primary]);
 });
@@ -194,6 +196,7 @@ app
     assert.ok(await run('tracks[0].readyState==="ended" && tracks[1].readyState==="live"'));
     assert.notEqual(await run('tracks[0].getSettings().width'), await run('tracks[1].getSettings().width'));
     assert.equal(JSON.parse(fs.readFileSync(path.join(temp, 'prefs.json'))).displayId, extra.id);
+    assert.ok(companion.isVisible(), 'Cursor stays visible when pinned to the second display');
     await run(`window.composite=[];
       const encode=HTMLCanvasElement.prototype.toBlob;
       HTMLCanvasElement.prototype.toBlob=function(...args){

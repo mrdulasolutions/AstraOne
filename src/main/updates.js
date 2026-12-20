@@ -125,6 +125,7 @@ function macInstaller(updater, verify) {
 function createUpdates({
   current,
   arch,
+  translated = false,
   automatic,
   installer,
   preferences,
@@ -134,6 +135,9 @@ function createUpdates({
   schedule = setInterval,
   unschedule = clearInterval,
 }) {
+  // An Intel process on an Apple silicon Mac reports x64 under Rosetta.
+  const needsNative = arch === 'x64' && translated;
+  const targetArch = needsNative ? 'arm64' : arch;
   let mode = automatic && modes.includes(preferences) ? preferences : 'manual';
   if (!installer && mode === 'download') mode = 'check';
   let phase = 'idle';
@@ -145,6 +149,7 @@ function createUpdates({
     phase,
     automatic,
     checkedAt,
+    needsNative,
     latest: release?.version,
     canInstall: !!installer,
     canDownload: !!(installer && release?.feed),
@@ -171,7 +176,7 @@ function createUpdates({
     const controller = (pending = new AbortController());
     status('checking');
     try {
-      const info = await check(current, arch, controller.signal);
+      const info = await check(current, targetArch, controller.signal);
       if (controller.signal.aborted) return state();
       release = info;
       checkedAt = Date.now();
@@ -254,6 +259,7 @@ function setupUpdates({ loadPrefs, savePrefs, emit, getWindow, beforeInstall }) 
   const service = createUpdates({
     current: require('../../package.json').version,
     arch: process.arch,
+    translated: process.platform === 'darwin' && app.runningUnderARM64Translation === true,
     automatic,
     installer: installer && {
       ...installer,

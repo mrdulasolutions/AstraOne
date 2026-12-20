@@ -65,6 +65,7 @@ build_arch() (
     "$unpacked/node_modules/sherpa-onnx-darwin-$arch/"*.{node,dylib}; do
     lipo "$file" -verify_arch "$cpu"
   done
+  node scripts/check-mac-architecture.cjs "$app" "$arch"
   # Use the exact certificate fingerprint even when multiple names match.
   node scripts/sign-app.cjs "$app" "$ASTRA_SIGN_IDENTITY"
   notarize "$app"

@@ -233,3 +233,33 @@ test('Missing ZIPs surface a newer version without attempting an installation', 
   await service.command('download');
   assert.deepEqual(service.calls, ['download']);
 });
+
+test('Rosetta selects Apple silicon updates and never accepts an Intel-only ZIP', async () => {
+  for (const [arch, translated, target] of [
+    ['x64', true, 'arm64'],
+    ['x64', false, 'x64'],
+    ['arm64', false, 'arm64'],
+  ]) {
+    const service = create({
+      current: '1.0.0-rc.5', arch, translated,
+      check: async (version, cpu) => {
+        assert.equal(cpu, target);
+        return selectRelease(stable('1.0.0'), version, cpu);
+      },
+    });
+    const result = await service.command('check');
+    assert.equal(result.needsNative, translated);
+    assert.equal(result.phase, 'available');
+    await service.command('download');
+    assert.equal(service.calls[0].url.includes('-arm64-'), target === 'arm64');
+    service.dispose();
+  }
+  const onlyIntel = stable('1.0.0');
+  onlyIntel.assets.shift();
+  const service = create({
+    arch: 'x64', translated: true,
+    check: async (version, cpu) => selectRelease(onlyIntel, version, cpu),
+  });
+  assert.equal((await service.command('check')).canDownload, false);
+  service.dispose();
+});

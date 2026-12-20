@@ -16,8 +16,12 @@ concurrency:
 
 jobs:
   macos:
-    name: macOS · source checks
-    runs-on: macos-latest
+    name: macOS · source checks (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-latest, macos-26-intel]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -31,5 +35,17 @@ jobs:
         run: npm ci
       - name: Build the native access bridge
         run: node build/access.cjs
+      - name: Load native desktop and speech modules on the matching CPU
+        run: |
+          ELECTRON_RUN_AS_NODE=1 node_modules/.bin/electron -e '
+            const assert = require("node:assert/strict");
+            assert.equal(process.arch, process.env.RUNNER_ARCH.toLowerCase());
+            for (const modulePath of [
+              "./src/main/access.node",
+              "./node_modules/@nut-tree-fork/libnut-darwin/build/Release/libnut.node",
+              "./node_modules/@nut-tree-fork/node-mac-permissions/build/Release/permissions.node",
+              "./node_modules/sherpa-onnx-darwin-" + process.arch + "/sherpa-onnx.node",
+            ]) assert.ok(require(modulePath));
+          '
       - name: Check documentation, licenses and behavior
         run: npm run check

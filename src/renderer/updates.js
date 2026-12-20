@@ -51,10 +51,14 @@
       error: 'Could not check GitHub. Try again later.',
       'download-error': 'Download or signature check failed. Check for updates again.',
     };
-    status.textContent = messages[phase];
+    const needsNative = state.needsNative && !['downloading', 'ready', 'restarting'].includes(phase);
+    status.textContent = needsNative && ['idle', 'current'].includes(phase)
+      ? 'Running the Intel build through Rosetta. Get the Apple silicon DMG and replace AstraOne in Applications.'
+      : messages[phase];
     mode.value = state.mode;
     mode.disabled = !state.automatic || ['checking', 'downloading', 'restarting'].includes(phase);
-    release.hidden = !latest;
+    release.hidden = !latest && !needsNative;
+    release.textContent = needsNative ? 'Get native build ↗' : 'View release ↗';
     action.disabled = ['checking', 'downloading', 'restarting'].includes(phase);
     action.textContent =
       phase === 'ready' || phase === 'restarting'

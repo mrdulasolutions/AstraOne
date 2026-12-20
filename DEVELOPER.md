@@ -55,13 +55,22 @@ For a provider, keep credentials in the main process, propagate abort signals, a
 
 `src/main/desktopTools.js` defines the provider-facing aliases. Standard adapters preserve the original function call in the model transcript and canonicalize the action before permission checks and dispatch. Keep aliases out of the registry so external tools and permission configuration stay unchanged. Only a pre-dispatch validation failure gets one correction. A screen scope refusal, uncertain write or execution failure must never cause automatic replay.
 
-With direct sharing and a local Bypass grant, the router reads at most 12 relevant controls in parallel with frame acquisition. The optional read times out after 600 ms. Neither permission alone authorizes automatic app inspection. Local parser sequences are bounded to two operations, with a fresh focus and scope check before field entry.
+With direct sharing and a local Bypass grant, the router reads at most 12 relevant controls in parallel with frame acquisition. The first observation of each Chromium browser in a display session can take up to 2.8 seconds to let the browser expose its accessibility tree. Subsequent observations have a 600 ms budget. With a direct share and Full Bypass, partial speech can request foreground Accessibility readiness without sending text or acting. Neither permission alone authorizes automatic app inspection. Local parser sequences are bounded to two operations, with a fresh focus and scope check before field entry.
 
 The [v1 plan](docs/v1-plan.md) tracks the trial. `src/main/grounding.js` ranks labels and section names before the context limit. A rank is a suggestion. The native worker resolves an enabled, visible match in the current app and rechecks it after pointer travel. An inspection can be partial. An input event with `verified: false` cannot establish success.
 
 `inspectText` reads pixels from the active direct stream. Use a display ID from the layout or a rectangle in full-frame 0–1000 coordinates. The renderer crops the corresponding video track and Apple Vision reads the region locally. A model requesting this tool can receive the extracted text. Keep that text out of logs. `locateText` draws a guide and returns only status. Neither operation presses a target.
 
+The native worker can hold references to two through nine matching press targets for 15 seconds. Only a local or Live request can offer this choice. The renderer receives a request ID and count. An explicit selection must still pass a fresh scan and checks on identity, geometry, focus and ancestry. A stale choice cannot be used to press a replacement control.
+
+The optional Aside routine stores a section and field label. The parser builds exactly two web-scoped operations from the saved labels and a fresh value. It uses the same approval and verification path as a spoken two-step command. A missing field can trigger another read, never a repeated press.
+
 ## Test matrix
+
+For a background check, use `npm run check` and `npm run benchmark:targets`. Interactive Electron tests can take focus, briefly surface another app when a test window closes, and be affected by mouse movement. Run those tests on an available desktop with a test profile.
+
+The in-app **Run practice** benchmark uses an isolated hidden Chromium window and generated content. It checks routing, browser accessibility and page outcomes. The separate four-task comparison can contact a provider. See [Benchmark](docs/screenshots.md#benchmark) for sample results.
+
 
 | Command | Coverage |
 | --- | --- |

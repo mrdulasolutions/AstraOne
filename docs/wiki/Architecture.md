@@ -9,6 +9,6 @@ The menu bar and overlay run in Electron. An isolated renderer handles input and
 | Gemini Live | Audio and optional display stream → Live provider → allowed desktop functions |
 | Inbound MCP | Loopback authentication → enabled tool → applicable human approval → handler |
 
-The action cursor receives coordinates, action type and optional catalog app name. It sends back an animation ID before dispatch. Stop cancels pending work and closes visual feedback.
+The action cursor receives coordinates, action type and optional catalog app name. Spatial actions wait for its arrival at the target. Tab actions and keyboard shortcuts can run during the animation. The idle pointer follows the Mac cursor when that preference is enabled. Stop cancels pending work and closes visual feedback.
 
 [Detailed architecture and tests](https://github.com/mrdulasolutions/AstraOne/blob/main/DEVELOPER.md) · [Privacy and storage](https://github.com/mrdulasolutions/AstraOne/blob/main/PRIVACY.md) · [Source tree](https://github.com/mrdulasolutions/AstraOne/tree/main/src)

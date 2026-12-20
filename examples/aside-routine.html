@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'" />
+    <title>Try an Aside routine · AstraOne</title>
+    <style>
+      * { box-sizing: border-box; }
+      body { margin: 0; color: #181934; background: #f6f7fd; font: 16px/1.5 system-ui, sans-serif; }
+      main { max-width: 960px; margin: auto; padding: clamp(20px, 5vw, 56px); }
+      header, footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+      header { border-bottom: 1px solid #dbdeee; padding-bottom: 18px; }
+      header strong { font-size: 18px; letter-spacing: -0.5px; }
+      small { font-size: 13px; color: #565b73; }
+      h1 { margin: 32px 0 6px; font-size: clamp(28px, 4vw, 38px); letter-spacing: -1.35px; line-height: 1.15; }
+      p { margin: 0; color: #505672; }
+      .sections { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 295px), 1fr)); gap: 18px; margin: 28px 0; align-items: start; }
+      section { background: white; border: 1px solid #dbdeee; border-radius: 18px; padding: 24px; box-shadow: 0 5px 16px #23256208; }
+      section:has([aria-expanded="true"]) { border-color: #918de9; }
+      h2 { margin: 0 0 5px; font-size: 22px; letter-spacing: -.5px; }
+      section p { font-size: 15px; }
+      button, input { font: inherit; border-radius: 10px; padding: 10px 18px; }
+      button { background: #4644d9; color: white; font-size: 15px; cursor: pointer; border: none; font-weight: 600; }
+      button:hover { background: #3734b8; }
+      section button { margin-top: 22px; }
+      label { display: block; margin: 20px 0 6px; font-size: 14px; font-weight: 600; }
+      input { width: 100%; border: 1px solid #b6bad4; color: inherit; }
+      :focus-visible { outline: 3px solid #8a8be7; outline-offset: 3px; }
+      footer button { background: transparent; color: #443fc0; padding: 8px 0; }
+      footer button:hover { background: transparent; text-decoration: underline; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header><strong>AstraOne</strong><small>Voice practice &nbsp; / &nbsp; Local only</small></header>
+      <h1>Project brief</h1>
+      <p>Say “Click Show more” and choose a section, or ask for the section by name.</p>
+      <div class="sections">
+        <section aria-labelledby="summary">
+          <h2 id="summary">Summary</h2>
+          <p>Give this project a name.</p>
+          <button aria-expanded="false" aria-controls="project">Show more</button>
+          <div hidden id="project">
+            <label for="name">Project name</label>
+            <input id="name" autocomplete="off" />
+          </div>
+        </section>
+        <section aria-labelledby="delivery">
+          <h2 id="delivery">Delivery</h2>
+          <p>Choose where the project will launch.</p>
+          <button aria-expanded="false" aria-controls="location">Show more</button>
+          <div hidden id="location">
+            <label for="city">City</label>
+            <input id="city" autocomplete="off" />
+          </div>
+        </section>
+      </div>
+      <footer><small>Nothing is saved or submitted. Reload to clear the page.</small><button id="reset">Start over</button></footer>
+    </main>
+    <script>
+      function expand(button, open) {
+        document.getElementById(button.getAttribute('aria-controls')).hidden = !open;
+        button.setAttribute('aria-expanded', String(open));
+        button.textContent = open ? 'Show less' : 'Show more';
+      }
+      const buttons = document.querySelectorAll('section button');
+      for (const button of buttons)
+        button.onclick = () => expand(button, button.getAttribute('aria-expanded') !== 'true');
+      document.getElementById('reset').onclick = () => {
+        for (const button of buttons) expand(button, false);
+        for (const field of document.querySelectorAll('input')) field.value = '';
+      };
+    </script>
+  </body>
+</html>

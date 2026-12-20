@@ -18,7 +18,21 @@ Starting point is v0.6.0 (bac87c7). The goal is reliable control of a Mac by voi
 - Compare labeled and small targets, ambiguous cases, display leakage, false success, interruption and latency with the research goals. Report gaps before promotion.
 - Evaluate optional icon detection, browser integration and decision services against local baselines. Keep model selection independent and avoid permanent background screen or microphone collection.
 
-## Local trial · 1.0.0-rc.1
+## Current trial · 1.0.0-rc.5
+
+The [development tour](screenshots.md) covers the current branch. The stable download remains v0.6.0. Apple accepted the local Apple silicon app and DMG for notarization.
+
+| Check | Scope and results |
+| --- | --- |
+| Automated suite | 310 tests passed on the development Mac with the optional synthetic speech fixture enabled. |
+| Target ranking | All 576 generated scenarios ranked the intended control first. These are synthetic labels and coordinates. |
+| Native cursor | A fixture on the 1728 × 1117 Retina and 3440 × 1440 external display received the expected clicks, double-click, context menu and scroll. Concurrent pointer movement affected early runs. The idle repeat passed on both displays with the system pointer unchanged. |
+| Offline practice | Eight scenarios with two requests apiece passed using a hidden Chromium test page. No provider calls. This does not measure other apps or native Mac Accessibility. |
+| Session switching | An initial Vision read timed out. The rerun read the same generated label on one display and in the combined stream, then stopped capture on disconnect. |
+
+The packaged desktop tour test was stopped during the run to avoid focus changes on a working Mac. The source desktop test passed. Offline checks against the packaged code covered 76 tests and verified 89 app files against source. Live provider reliability and Intel qualification remain open.
+
+## Earlier trial · 1.0.0-rc.1
 
 This is a local Apple silicon candidate. Stable downloads remain on v0.6.0. The version numbers above group engineering work and do not represent published builds.
 

@@ -1,88 +1,175 @@
-# A tour of AstraOne
+# AstraOne on your Mac
 
-[Installer](#installer) · [Setup](#setup) · [Menu bar](#menu-bar) · [Sharing](#sharing) · [Desktop actions](#desktop-actions) · [Settings](#settings)
+[Menu bar](#menu-bar) · [Setup](#setup) · [Sharing](#sharing) · [Desktop actions](#desktop-actions) · [Aside routine](#aside-routine) · [Benchmark](#benchmark) · [Settings](#settings) · [Installer](#installer)
 
-This is the development build on [main](../README.md). Finder shows a mounted local DMG. The app windows come from a test profile with simulated displays, provider connections and browser actions. Select an image to see it at full size.
+This tour shows **v1.0.0-rc.5** on [main](../README.md#work-on-astraone). [Stable downloads](https://github.com/mrdulasolutions/AstraOne/releases/latest) are still **v0.6.0**.
 
-## Installer
+Select any image to enlarge it. The RC5 screens use the app’s renderer with example requests, accounts, permission states, displays and media. Taller captures show settings that normally scroll. The practice results come from a local Chromium run. The installer and action cursor images illustrate the existing Mac experience.
 
-Drag AstraOne onto Applications, then open it from there. [Download the installer for your Mac](https://github.com/mrdulasolutions/AstraOne/releases/latest).
+## Menu bar
+
+Pick a model and a display, then type or speak. Select a recent request to edit it. Use **⌘ Shift Space** to talk from another app. **⌘ Esc** stops the session.
 
 <p align="center">
-  <a href="installer.png"><img src="installer.png" width="680" alt="Finder window with AstraOne on the left and Applications on the right above the Blue Ridge Mountains"></a>
+  <a href="astraone.png"><img src="astraone.png" width="48%" alt="Cerebras selected with two recent local requests and Ask first enabled"></a>
+  <a href="providers.png"><img src="providers.png" width="48%" alt="Model picker with Gemini Live, Cerebras, local models, hosted providers and CLI agents"></a>
 </p>
 
 ## Setup
 
-Choose who receives your requests and how much of your screen to share. Each permission has a shortcut to its pane in System Settings. You can skip voice setup and type instead.
+Choose your agent and sharing scope, then use each **Open Settings** button to find the corresponding macOS permission. Select **Check again** when you return. You can skip voice setup and type instead.
 
 <p align="center">
-  <a href="agent-setup.png"><img src="agent-setup.png" width="46%" alt="Agent setup with OpenRouter selected and a choice of display or window"></a>
-  <a href="screenshots/setup-access.png"><img src="screenshots/setup-access.png" width="46%" alt="Screen Recording, Microphone and Accessibility with separate Open Settings buttons"></a>
+  <a href="agent-setup.png"><img src="agent-setup.png" width="48%" alt="Gemini setup with display and window sharing options"></a>
+  <a href="screenshots/setup-access.png"><img src="screenshots/setup-access.png" width="48%" alt="Separate setup rows for Screen Recording, Microphone and Accessibility"></a>
 </p>
 
-<p align="center">
-  <a href="screenshots/setup-voice.png"><img src="screenshots/setup-voice.png" width="52%" alt="Voice setup with Parakeet Unified, Parakeet v3, ElevenLabs and the Hey Astra wake phrase"></a>
-</p>
-
-## Menu bar
-
-Open AstraOne to type a request or switch between a hosted model, a local model and an agent CLI.
+In **Voice**, choose a dictation engine, spoken replies and a wake phrase. **Stay awake** keeps listening after the usual follow-up window. Say “Astra, go to sleep” to return to standby.
 
 <p align="center">
-  <a href="astraone.png"><img src="astraone.png" width="46%" alt="AstraOne ready for a typed request with sharing off"></a>
-  <a href="providers.png"><img src="providers.png" width="46%" alt="Provider picker with Ollama, Codex CLI, Claude Code and hosted models"></a>
+  <a href="screenshots/setup-voice.png"><img src="screenshots/setup-voice.png" width="565" alt="Parakeet and ElevenLabs dictation choices with hands-free options"></a>
 </p>
 
 ## Sharing
 
-Choose one display or all connected displays. Before Gemini Live starts, review what goes to Google and choose voice alone, a window or a display.
+Choose the built-in display, the external display or **All displays**. The menu shows your selection before you start sharing. Switching displays ends Full Bypass.
 
 <p align="center">
-  <a href="screenshots/display-choices.png"><img src="screenshots/display-choices.png" width="46%" alt="Display menu offering a built-in screen, a Studio display and both together"></a>
-  <a href="screenshots/live-consent.png"><img src="screenshots/live-consent.png" width="46%" alt="Gemini Live disclosure explaining continuous audio and display sharing"></a>
+  <a href="screenshots/display-choices.png"><img src="screenshots/display-choices.png" width="48%" alt="A Retina screen and 3440 × 1440 external screen in the display menu"></a>
+  <a href="screenshots/both.png"><img src="screenshots/both.png" width="48%" alt="All displays selected in the menu bar panel"></a>
+</p>
+
+Before starting Gemini Live, review the destination. **Voice only** sends audio without desktop tools. **Voice + display** streams microphone audio and the selected screen to Google. Use **End live** to stop.
+
+<p align="center">
+  <a href="screenshots/live-consent.png"><img src="screenshots/live-consent.png" width="48%" alt="Gemini Live confirmation with voice, window and display options"></a>
+  <a href="screenshots/live-state.png"><img src="screenshots/live-state.png" width="48%" alt="A Live session with the microphone and built-in display connected to Google"></a>
 </p>
 
 ## Desktop actions
 
-Ask “Open a new tab in Aside” in **Ask first** mode. Inspect the proposed action, then allow it once or deny it. When the browser confirms the new tab, the cursor shows a checkmark and the result appears in the menu.
+Ask “Open a new tab in Aside.” With **Ask first**, review the action, then allow it once or deny it. When Astra works in the background, the menu stays closed after the task. Open it to check the result. **Check Astra** in the menu bar signals an issue.
 
 <p align="center">
-  <a href="screenshots/tab-approval.png"><img src="screenshots/tab-approval.png" width="46%" alt="Approval request to open and verify a new tab in Aside"></a>
-  <a href="screenshots/tab-result.png"><img src="screenshots/tab-result.png" width="46%" alt="Completed tab request and recent task history"></a>
+  <a href="screenshots/tab-approval.png"><img src="screenshots/tab-approval.png" width="48%" alt="Review the proposed Aside tab action before allowing it once"></a>
+  <a href="screenshots/tab-result.png"><img src="screenshots/tab-result.png" width="48%" alt="Verified tab result and recent request in the open panel"></a>
 </p>
+
 <p align="center">
-  <a href="action-pointer.png"><img src="action-pointer.png" width="405" alt="Astra pointer beside the confirmation Tab opened in Aside"></a>
+  <a href="action-pointer.png"><img src="action-pointer.png" width="405" alt="Astra cursor confirming a tab in Aside"></a>
+</p>
+
+In **General**, adjust pointer speed, idle following and annotations. **Guide only** disables desktop control. **Full Bypass** allows enabled tools to act without additional in-app prompts during the session, including actions that send or delete data. Use **Require approval** to switch it off.
+
+<p align="center">
+  <a href="screenshots/general.png"><img src="screenshots/general.png" width="48%" alt="Desktop control, idle following, pointer speed and drawings"></a>
+  <a href="bypass.png"><img src="bypass.png" width="41%" alt="Active Full Bypass session and Require approval control"></a>
+</p>
+
+## Aside routine
+
+Two buttons say **Show more**. Click the number over the one you want. With standard hands-free listening you can also say “Number two.” The markers expire after 15 seconds. This preview uses the app’s marker layout on the [offline example](../examples/aside-routine.html) with simulated control positions.
+
+<p align="center">
+  <a href="screenshots/numbered.png"><img src="screenshots/numbered.png" width="760" alt="Numbered choices over Summary and Delivery in the example project brief"></a>
+</p>
+
+To repeat a specific edit, open **Shortcuts** and save **Summary** and **Project name**. Bring the example to the front in Aside and say **“Run routine with Blue Ridge.”** Astra checks the expansion before filling the field, then stops. [Follow the walkthrough](wiki/Use-Cases.md#try-an-aside-routine).
+
+<p align="center">
+  <a href="screenshots/layout.png"><img src="screenshots/layout.png" width="48%" alt="Saved section and field labels in Shortcuts"></a>
+  <a href="screenshots/routine-result.png"><img src="screenshots/routine-result.png" width="48%" alt="Project name filled with Blue Ridge while Delivery stays closed"></a>
+</p>
+
+## Benchmark
+
+**Run practice** tries 16 requests across eight scenarios. It uses a hidden Chromium page and checks the outcome of each action. No model requests, microphone or personal windows are involved. The timings below measure the test page. Model latency and native Mac controls require separate testing.
+
+<p align="center">
+  <a href="screenshots/benchmark.png"><img src="screenshots/benchmark.png" width="48%" alt="Offline practice and four-task comparison controls"></a>
+  <a href="screenshots/practice.png"><img src="screenshots/practice.png" width="48%" alt="Eight passing practice scenarios with zero model calls and stage timing"></a>
+</p>
+
+Use **Last request** to see the elapsed time to each stage of a standard request. User approval time appears separately. The four simulated tasks let you compare **Local controls** with a saved provider. A hosted run can use up to eight paid model calls. [How to interpret results](wiki/Connectors.md#compare-tasks).
+
+<p align="center">
+  <a href="screenshots/timing.png"><img src="screenshots/timing.png" width="48%" alt="Expanded timing for an example local request"></a>
+  <a href="screenshots/benchmark-results.png"><img src="screenshots/benchmark-results.png" width="48%" alt="Local controls baseline on four simulated tasks"></a>
 </p>
 
 ## Settings
 
-Adjust pointer movement and drawings in **General**. Choose a Mac voice or ElevenLabs in **Voice**, review data sharing in **Privacy**, or add Aside, Rex, Codex and A2A in **Connections**.
+[Models](#models) · [Voice](#voice) · [Permissions](#permissions) · [Privacy](#privacy) · [Connections](#connections) · [About](#about)
+
+### Models
+
+Choose a provider and model ID. **Check connection** can load the Cerebras models available to your account. Save another provider without switching, then select it as a backup if you consent to sharing eligible requests with it. [Backup behavior](wiki/Connectors.md#backup-provider).
 
 <p align="center">
-  <a href="screenshots/general.png"><img src="screenshots/general.png" width="48%" alt="General settings for desktop control, pointer speed and annotations"></a>
-  <a href="screenshots/voice.png"><img src="screenshots/voice.png" width="48%" alt="Voice settings for local dictation, spoken replies and wake listening"></a>
-  <a href="privacy.png"><img src="privacy.png" width="48%" alt="Privacy settings showing what leaves the Mac"></a>
-  <a href="screenshots/mcp.png"><img src="screenshots/mcp.png" width="48%" alt="Connections settings with Aside, Rex, Codex, A2A and MCP"></a>
+  <a href="screenshots/models.png"><img src="screenshots/models.png" width="48%" alt="Cerebras with OpenAI selected as an optional backup"></a>
+  <a href="screenshots/model-ids.png"><img src="screenshots/model-ids.png" width="48%" alt="Cerebras model suggestions in the model ID picker"></a>
 </p>
 
-For local spoken replies, [choose a Premium or Enhanced voice](wiki/Connectors.md#premium-mac-voices), preview the sound and select your preferred speed.
+### Voice
+
+For spoken replies, choose macOS or ElevenLabs. [Premium and Enhanced Mac voices](wiki/Connectors.md#premium-mac-voices) appear after you install them in macOS and refresh the list. **Test Live** checks Gemini setup without sending a conversation.
 
 <p align="center">
-  <a href="screenshots/mac-voices.png"><img src="screenshots/mac-voices.png" width="640" alt="Mac voice picker with installed Premium and Enhanced voices first"></a>
+  <a href="screenshots/voice.png"><img src="screenshots/voice.png" width="48%" alt="Local recognition, spoken replies and wake options"></a>
+  <a href="screenshots/mac-voices.png"><img src="screenshots/mac-voices.png" width="48%" alt="Example Mac voice list with installed Premium and Enhanced voices"></a>
 </p>
-
-In **Agent to agent**, send work to an A2A peer or accept requests on this Mac. The example below uses a placeholder address. [Set up a connection](wiki/MCP-Servers.md#exchange-tasks-with-an-agent).
 
 <p align="center">
-  <a href="screenshots/a2a.png"><img src="screenshots/a2a.png" width="640" alt="A2A controls to check an agent card, send a task and enable incoming requests"></a>
+  <a href="screenshots/voice-live.png"><img src="screenshots/voice-live.png" width="580" alt="Gemini Live model and connection check above ElevenLabs settings"></a>
 </p>
 
-In **Models**, save a second provider without switching. Select it as a backup to allow retries. **About** links to the developer, guides and project on GitHub. This development session shows manual update checks. Signed installations also offer automatic downloads.
+### Permissions
+
+Review your Mac grants, startup behavior and tool policies. Start with **Ask first**. A macOS permission grants access to a capability. The mode controls when Astra asks you to approve its use.
 
 <p align="center">
-  <a href="screenshots/models.png"><img src="screenshots/models.png" width="48%" alt="Models settings showing an optional backup provider"></a>
-  <a href="screenshots/about.png"><img src="screenshots/about.png" width="48%" alt="About AstraOne with MR Dula Solutions and project links"></a>
+  <a href="screenshots/tools.png"><img src="screenshots/tools.png" width="560" alt="Allowed Mac permissions, optional startup sharing, tool policies and recent activity"></a>
 </p>
 
-[First-run guide](wiki/Getting-Started.md) · [Desktop control](wiki/Agent-Mode.md) · [Privacy](../PRIVACY.md) · [Back to AstraOne](../README.md)
+### Privacy
+
+Choose the full display, all connected displays or a window from the system picker. The picker is view-only. Review [what leaves your Mac](../PRIVACY.md) before sharing private work.
+
+<p align="center">
+  <a href="privacy.png"><img src="privacy.png" width="48%" alt="Single display and privacy summary for Cerebras with an OpenAI backup"></a>
+  <a href="screenshots/all-displays.png"><img src="screenshots/all-displays.png" width="48%" alt="All displays selected with a warning about notifications and changes to the layout"></a>
+</p>
+
+### Connections
+
+Connect Aside or Rex, configure Codex or add a local or remote MCP server. **Agent to agent** supports sending a task to a peer and accepting requests on this Mac. The example address is a placeholder.
+
+<p align="center">
+  <a href="screenshots/mcp.png"><img src="screenshots/mcp.png" width="48%" alt="Connections for Aside, Rex, Codex, agent peers and MCP"></a>
+  <a href="screenshots/a2a.png"><img src="screenshots/a2a.png" width="48%" alt="A2A controls with an example endpoint and inbound requests disabled"></a>
+</p>
+
+The **MCP server** is optional. Review each exposed tool and share the bearer token only with trusted clients. External requests still require approval. [Configure MCP and A2A](wiki/MCP-Servers.md).
+
+<p align="center">
+  <a href="screenshots/agents.png"><img src="screenshots/agents.png" width="555" alt="Example loopback MCP server, masked token, Codex setup and per-tool toggles"></a>
+</p>
+
+### About
+
+Find the developer, repository and release notes. **Manual** is the default. Supported signed installations also offer automatic checks or downloads of compatible stable releases.
+
+<p align="center">
+  <a href="screenshots/about.png"><img src="screenshots/about.png" width="48%" alt="AstraOne RC5 version, developer credit and project links"></a>
+  <a href="screenshots/updates.png"><img src="screenshots/updates.png" width="48%" alt="Manual, automatic checks and automatic downloads in Software updates"></a>
+</p>
+
+## Installer
+
+Open the [DMG for your Mac](https://github.com/mrdulasolutions/AstraOne/releases/latest), drag AstraOne onto Applications, then open it from there.
+
+<p align="center">
+  <a href="installer.png"><img src="installer.png" width="680" alt="Finder window with AstraOne and the Applications shortcut"></a>
+</p>
+
+[First-run guide](wiki/Getting-Started.md) · [Desktop control](wiki/Agent-Mode.md) · [Back to AstraOne](../README.md)

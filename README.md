@@ -21,11 +21,27 @@
 
 **AstraOne is the open-source, model-independent AI control layer for macOS.**
 
-Say **“Hey Astra, click Show more”** while you’re reading, or ask Astra to find a file, fill out a form or type into Pages. Watch its cursor move across your chosen display. Speak a correction mid-task or press **⌘ Esc** to stop.
+**“Hey Astra, go to the third tab.”** Then **“Scroll down.”** Then **“A little more.”**
 
-Keep everyday commands local. For tasks that need a model, bring OpenAI, Claude, Gemini, Cerebras or Grok, connect Codex or Claude Code, or run Ollama on your Mac. Switch models without setting up your tools and permissions again.
+Keep your hands on the keyboard while Astra works across your Mac. Open an app, find a file, expand a section on a page or fill a field by name. Follow Astra’s own cursor, interrupt by voice, or press **⌘ Esc** to stop.
+
+Everyday commands can run locally. For tasks that need a model, choose OpenAI, Claude, Gemini, Cerebras, Grok or OpenRouter. Connect Codex or Claude Code, or use Ollama or LM Studio on your Mac.
+
+> **Which build should I use?** The downloads below are **v0.6.0**, the latest stable release. This page shows **v1.0.0-rc.5** on `main`. For numbered choices, the Aside routine, Cerebras and the new benchmarks, [run the candidate from source](#work-on-astraone).
 
 **[Download for Apple silicon](https://github.com/mrdulasolutions/AstraOne/releases/download/v0.6.0/AstraOne-0.6.0-arm64.dmg)** · **[Download for Intel](https://github.com/mrdulasolutions/AstraOne/releases/download/v0.6.0/AstraOne-0.6.0-x64.dmg)** · [v0.6.0 release notes](https://github.com/mrdulasolutions/AstraOne/releases/tag/v0.6.0)
+
+## One command, two matching buttons
+
+Say **“Click Show more.”** If two buttons match, Astra can mark them on the page. Click a marker or say **“Number two”** with standard hands-free listening. Astra checks that the same control is still there before pressing it.
+
+<p align="center">
+  <a href="docs/wiki/Use-Cases.md#try-an-aside-routine"><img src="docs/screenshots/numbered.png" width="810" alt="Astra’s numbered choices preview on a project brief with matching Show more buttons under Summary and Delivery"></a>
+</p>
+
+**Make it a routine.** Save **Summary** and **Project name** in Shortcuts. With the example open in Aside, say **“Run routine with Blue Ridge.”** Astra expands Summary, verifies the change and fills in the name. You decide when to submit.
+
+[Try the offline example](docs/wiki/Use-Cases.md#try-an-aside-routine) · [See the settings and result](docs/screenshots.md#aside-routine) · [See all screenshots](docs/screenshots.md)
 
 ## Give Astra a task
 
@@ -50,7 +66,7 @@ After [setup](#quick-start), open the [local demo](docs/wiki/Use-Cases.md#fill-a
 | When you want to… | Try saying… | Setup |
 | --- | --- | --- |
 | [Open a browser tab hands-free](docs/wiki/Use-Cases.md#make-a-reading-list) | “Open a new tab in Aside.” | Local command · Automation |
-| Expand an answer in your browser | “Click the Show more button on Google.” | Local command · Accessibility · One matching button |
+| Expand an answer in your browser | “Click the Show more button on Google.” | Local command · Accessibility · Choose among matches |
 | Close just the active tab | “Close the current tab in Aside.” | Local command · Automation · Keeps the last tab open |
 | [Find a misplaced document](docs/wiki/Use-Cases.md#find-a-file-while-writing) | “Find files named budget.” | Local command · Spotlight |
 | [Compare two monitors](docs/wiki/Use-Cases.md#compare-two-displays) | “Read both revision dates and circle the newer one.” | Vision and tools · All displays |
@@ -97,7 +113,7 @@ Astra leaves your pointer where you put it. An app can still come to the front o
 
 For hands-free requests, enable the microphone and set up local **Hey Astra** recognition in Voice. Sharing and wake listening can start automatically once enabled and ready. Turn on **Stay awake** for follow-ups without a timer. Say **“Astra, go to sleep”** to return to wake-word listening. Nearby speech can trigger requests while awake.
 
-Successful background commands leave the menu closed. Open History to see recent requests. Enable **Speak replies** to hear the answer. Astra still opens for approvals and errors.
+Keep working in the app you’re using. Astra leaves the menu closed after background commands and flags problems with **Check Astra** in the menu bar. Open **History** for recent requests or enable **Speak replies**. Required approvals can still open the panel.
 
 For continuous conversation, choose **Gemini Live** from the provider menu and confirm **Voice + display** or **Voice + all displays**. Check the green microphone and display status before speaking. **Settings → Voice → Test Live** checks the connection without sending audio, video or chat.
 
@@ -120,6 +136,16 @@ Pick an installed **Premium** or **Enhanced** Mac voice in [Voice settings](docs
 In **Models**, save a second API key with **Save without switching**. Choose a backup for the primary provider to retry temporary outages. In **Connections**, add Aside, list Rex sessions, set up Codex or exchange text tasks with another agent. Watch [A2A tasks](docs/wiki/MCP-Servers.md#exchange-tasks-with-an-agent) live, send follow-ups and approve incoming requests on this Mac.
 
 Model support for images and tools varies. [Compare providers](docs/wiki/Connectors.md) · [Configure MCP and A2A](docs/wiki/MCP-Servers.md)
+
+## Try Astra before giving it a real task
+
+Open **Settings → Benchmark → Run practice**. Astra tries 16 requests in an isolated Chromium window. Watch how it handles duplicate buttons, delayed fields, disabled controls and focus changes. No microphone, personal windows or model credits are involved.
+
+<p align="center">
+  <a href="docs/screenshots.md#benchmark"><img src="docs/screenshots/practice.png" width="490" alt="Practice results for eight paired scenarios, with verification times and zero model calls"></a>
+</p>
+
+The score describes the practice page. For everyday tasks, expand **Last request** to see where the time went. To compare a provider with local commands, run the separate [four-task benchmark](docs/wiki/Connectors.md#compare-tasks). Hosted runs may incur charges.
 
 ## Stay in control
 
@@ -154,9 +180,10 @@ npm start
 
 ```sh
 npm run check
-npm run test:pointer
-npm run test:desktop
+npm run benchmark:targets
 ```
+
+Interactive Electron tests can take focus and move test windows between displays. Run them when the desktop is free. See the [testing guide](DEVELOPER.md).
 
 [Report a bug or suggest a workflow](https://github.com/mrdulasolutions/AstraOne/issues/new/choose) · [Developer guide](DEVELOPER.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Security reports](SECURITY.md) · [Wiki](https://github.com/mrdulasolutions/AstraOne/wiki)
 

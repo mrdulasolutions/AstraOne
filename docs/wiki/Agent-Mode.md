@@ -34,14 +34,20 @@ Try these one at a time by voice or from the menu bar. Recognized commands can r
 | “Create a blank document in Pages.” | Create one unsaved Blank document and verify its template and document ID. |
 | “Open a new tab in Safari.” | Ask the browser to create a tab and confirm the change. |
 | “Close the current tab in Aside.” | Close the active tab by ID and check that every other tab remains. Astra leaves the last tab open. |
-| “Click the Show more button on Google.” | Look for one enabled control named Show more in the active browser. Astra declines duplicate matches and checks that the target stays in place during the cursor animation. |
+| “Click the Show more button on Google.” | Look for one enabled control named Show more in the active browser. In RC5, Astra can offer numbered choices and checks that the target stays in place during cursor travel. |
+
+### When two buttons match
+
+In RC5, Astra can mark two to nine matching buttons for 15 seconds. Click a marker. With standard hands-free listening you can also say “Number two” or name a unique section. In Gemini Live, use the marker. If the original window, control or position changes, Astra stops. A number from an expired request cannot select that old control.
+
+[Try the local example](https://github.com/mrdulasolutions/AstraOne/wiki/Use-Cases#try-an-aside-routine) · [See the illustrated walkthrough](https://github.com/mrdulasolutions/AstraOne/blob/main/docs/screenshots.md#aside-routine)
 
 ### Try in the v1 candidate
 
 - “Click Show more under Summary in Aside then fill the Project name field with Blue Ridge.” Astra verifies the first step before looking for a uniquely labeled field in the same browser. In Ask first, approve each action separately. No form submission is requested.
-- “Next tab.” Use this with a supported Chromium browser in front.
+- “Go to the third tab.” With a supported Chromium browser in front, try “Next tab” and “Again”.
+- “Scroll down.” Follow with “A little more” or “The other way” within 15 seconds in the same browser and session. Only scrolling, zoom and relative tab changes support these follow-ups.
 - When you change providers or end a shared Gemini Live session, review the destination and display. Choose **Resume sharing** to start a new direct stream or **Keep off** to continue without screen input. Full Bypass must be enabled again separately.
-
 - “Click Show more under AI Overview in Aside.” Astra looks for the named section on the page. If the section is missing from Accessibility, specify a different visible label.
 - “Switch to the next tab in Aside.” Astra checks the new active tab by ID. Numbered tabs start at one.
 - “Toggle underline in Pages.” Select text first. Verify the formatting before repeating a toggle.
@@ -58,6 +64,6 @@ Gemini Live can press a named control directly. Astra checks for a change in the
 
 Other requests use your [selected provider](https://github.com/mrdulasolutions/AstraOne/wiki/Connectors). Pointer input requires a shared display. The Astra cursor sends events to the target window without moving the system pointer. Follow-cursor behavior applies only while idle. Some apps ignore events while inactive, and typing can still switch focus. If a target window moves during an action, Astra stops the click. Check the result before repeating it.
 
-An approval can bring up the menu temporarily. Successful background requests stay in History. Enable **Speak replies** for audible feedback. Errors and unverified direct commands can reopen the menu.
+An approval can bring up the menu temporarily. Successful background requests stay in History. Enable **Speak replies** for audible feedback. In RC5, **Check Astra** in the menu bar signals a background issue or an unverified result without taking keyboard focus.
 
 Send a new instruction to interrupt a running chat task. Stop cannot reverse work an app has already accepted. [Read about session data](https://github.com/mrdulasolutions/AstraOne/blob/main/PRIVACY.md).

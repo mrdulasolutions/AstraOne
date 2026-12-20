@@ -4,6 +4,7 @@ Start with **Ask first** so you can see what Astra plans to do. Use **⌘ Shift 
 
 | Task | What you need |
 | --- | --- |
+| [Try an Aside routine](#try-an-aside-routine) | RC5, Aside, Accessibility and the local example |
 | [Fill a form in Chrome](#fill-a-form-in-chrome) | Accessibility and the local example |
 | [Find a file while writing](#find-a-file-while-writing) | Finder, Spotlight and an open document |
 | [Make a reading list](#make-a-reading-list) | A supported browser and Automation access |
@@ -11,6 +12,20 @@ Start with **Ask first** so you can see what Astra plans to do. Use **⌘ Shift 
 | [Talk through a changing screen](#talk-through-a-changing-screen) | Gemini Live, microphone and display sharing |
 | [Listen to a draft](#listen-to-a-draft) | A chat model and an installed Mac voice |
 | [Delegate a second opinion](#delegate-a-second-opinion) | A trusted A2A 1.0 peer |
+
+## Try an Aside routine
+
+Use **1.0.0-rc.5** from [the source repository](https://github.com/mrdulasolutions/AstraOne#work-on-astraone). This example works with standard voice or text and requires Accessibility. You can leave screen sharing off. Keep **Ask first** selected to review each action.
+
+1. Open the [local project brief](https://github.com/mrdulasolutions/AstraOne/blob/main/examples/aside-routine.html) in Aside. From the repository folder, run `open -a Aside examples/aside-routine.html`.
+2. With both sections closed, try “Click Show more”. If Astra offers markers, click the one over Delivery. The City field should appear. Choose **Start over**.
+3. In **Settings → Shortcuts**, set **Section** to `Summary` and **Field label** to `Project name`. Select **Save**, then **Done**.
+4. Bring the example back to the front. Say “Run routine with Blue Ridge”. Check that Project name contains Blue Ridge and Delivery stays closed. Astra stops after filling the field.
+5. Choose **Start over** before trying another value. Choose **Remove** in Shortcuts to delete the saved labels.
+
+![Aside example after filling Blue Ridge, with Delivery still closed](https://raw.githubusercontent.com/mrdulasolutions/AstraOne/main/docs/screenshots/routine-result.png)
+
+The example stores nothing and has no submission step. A real site might save a field automatically. A saved routine remembers the two labels and can run on any matching page in the foreground Aside window. Check the page before approving.
 
 ## Fill a form in Chrome
 

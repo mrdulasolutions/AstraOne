@@ -13,17 +13,21 @@ Start with a text-only request. For a vision test, share a display containing a 
 
 ## Cerebras
 
+Cerebras and Benchmark are available in the RC5 development build. [See the new controls](https://github.com/mrdulasolutions/AstraOne/blob/main/docs/screenshots.md#models).
+
 In **Models**, choose **Cerebras**, enter your key and check the connection to load your account’s model IDs. Save your choice. The default is `qwen-3.8-27b`. For screens use a vision model. `gpt-oss-120b` receives text and available tool results only, with coordinate actions disabled. See the [Cerebras model list](https://api.cerebras.ai/public/v1/models).
 
 ## Compare tasks
 
 Open **Settings → Benchmark** and run **Local controls** for an offline baseline. Select a saved API provider or local server and run the same four tasks against its model. The local baseline uses AstraOne’s command parser. Model runs use the tool router directly so simple commands cannot skip the model. The scenarios cover duplicate buttons, an exact field value, a verified two-step change and switching tabs.
 
-The simulated browser supplies text labels and checks the resulting state. No real windows, audio, images or conversation history enter the benchmark. Times include tool routing and network waits. This test does not measure speech recognition, visual targeting or physical mouse movement. Each run allows two model requests per task, eight total. Stopping cancels remaining work. Already sent requests may incur charges.
+The simulated browser supplies text labels and checks the resulting state. The four simulated tasks do not use personal windows, audio, images or conversation history. Times include tool routing and network waits. This test does not measure speech recognition, visual targeting or physical mouse movement. Each run allows two model requests per task, eight total. Stopping cancels remaining work. Already sent requests may incur charges.
 
 **Run practice** uses an isolated Chromium window with generated page content. It exercises two phrasings for each of eight scenarios, checks the browser’s accessibility tree, and verifies the result on the page. It uses no provider or system input. This measures the practice page only. It does not measure native Mac controls or speech quality.
 
 **Last request** shows elapsed time to each stage of the latest standard voice or text request. The starting point is the detected speech endpoint when available, otherwise receipt of the request. Approval time appears separately. “Unverified” means the app received an input request but Astra could not confirm the change.
+
+[View the practice results and timing controls](https://github.com/mrdulasolutions/AstraOne/blob/main/docs/screenshots.md#benchmark)
 
 ## Working without opening the menu
 

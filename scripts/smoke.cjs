@@ -321,15 +321,18 @@ app
     await ask('Input');
     await until('!document.querySelector("#approvalCard").classList.contains("is-hidden")');
     await shot('approval');
+    const beforeDenial = requests.length;
     await click('btnDeny');
-    await until('document.querySelector("#replyBody").textContent==="AstraOne is ready."');
-    assert.match(requests.at(-1).messages.at(-1).content, /denied/);
+    await until('document.querySelector("#replyBody").textContent==="Action declined. No input was sent."');
+    assert.equal(requests.length, beforeDenial, 'A denied action must not start a new model turn');
     await run('document.querySelector("[data-mode=guide]").click()');
     await wait(100);
     await ask('Guide');
     await until('document.querySelector("#replyBody").textContent==="AstraOne is ready."');
-    assert.ok(!requests.at(-1).tools.some((t) => t.function.name === 'astra_desktop'));
-    assert.equal(BrowserWindow.getAllWindows().length, 2);
+    // No shared display is active. Even an unsolicited annotation must not create a window.
+    assert.ok(!(requests.at(-1).tools || []).some((t) =>
+      ['astra_desktop','astra_annotate','astra_fill_field','astra_press_button'].includes(t.function.name)));
+    assert.equal(BrowserWindow.getAllWindows().length, 1);
     await click('btnPanic');
     await wait(200);
     assert.equal(BrowserWindow.getAllWindows().length, 1);

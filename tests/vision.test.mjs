@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { EventEmitter } from 'node:events';
 import { existsSync, readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
@@ -353,32 +355,19 @@ test(
   'Apple Vision reads synthetic text in the upper part of an RGBA buffer',
   { skip: process.platform !== 'darwin' || !existsSync(new URL('../src/main/access.node', import.meta.url)) },
   async () => {
-    const letters = {
-      A: [14, 17, 17, 31, 17, 17, 17],
-      S: [15, 16, 16, 14, 1, 1, 30],
-      T: [31, 4, 4, 4, 4, 4, 4],
-      R: [30, 17, 17, 30, 20, 18, 17],
-      O: [14, 17, 17, 17, 17, 17, 14],
-      N: [17, 25, 25, 21, 19, 19, 17],
-      E: [31, 16, 16, 30, 16, 16, 31],
-    };
+    // Pixel-art glyphs yielded different text across Vision versions. Use
+    // the Mac text renderer and retain the same word and coordinate checks.
     const width = 640,
-      height = 300,
-      data = new Uint32Array(width * height).fill(0xffffffff);
-    for (const [i, l] of Array.from('ASTRAONE').entries()) {
-      for (let y = 0; y < 7; y++)
-        for (let x = 0; x < 5; x++)
-          if (letters[l][y] & (16 >> x)) {
-            for (let j = 0; j < 10; j++) {
-              const offset = (20 + 10 * y + j) * width + 60 + 10 * (x + 6 * i);
-              data.fill(0xff000000, offset, offset + 10);
-            }
-          }
-    }
-
+      height = 300;
+    const fixture = fileURLToPath(new URL('./vision-fixture.swift', import.meta.url));
+    const data = Uint8Array.from(execFileSync('/usr/bin/swift', [fixture], { timeout: 60000 }));
+    assert.equal(data.byteLength, width * height * 4);
     const rows = await recognize({ pixels: data.buffer, width, height }, AbortSignal.timeout(15000));
     const match = rows.find((row) => row.label.toUpperCase().replaceAll(' ', '') === 'ASTRAONE');
-    assert.ok(match && match.confidence > 0);
+    assert.ok(
+      match && match.confidence > 0,
+      'Unexpected Vision result on generated label: ' + JSON.stringify(rows),
+    );
     assert.ok(match.y < height / 3 && match.x < width / 4);
     assert.equal(data.byteLength, 0, 'raw pixels transfer to the worker');
   },

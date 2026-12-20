@@ -91,12 +91,7 @@ function renderProviders(providers, current) {
           }
           if (id === activeProvider) return;
           try {
-            const wasSharing = feed.active;
-            const result = await api.setProvider(id);
-            if (!result?.ok) throw Error(result?.error || 'Unable to switch providers.');
-            await refreshState();
-            if (wasSharing) setReply('Provider changed. Start sharing again to include your display.');
-            $('prompt').focus();
+            if (await activateProvider(id)) $('prompt').focus();
           } catch (error) {
             setReply(error.message);
           }

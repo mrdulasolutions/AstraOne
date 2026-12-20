@@ -2,9 +2,10 @@
 
 const { setTimeout: pause } = require('node:timers/promises');
 const { Worker } = require('node:worker_threads');
+const { isDeepStrictEqual } = require('node:util');
 
 const { position, inspectionTargets, inside } = require('../../displayLayout');
-const { resolve: resolveApp } = require('../../../shared/commands');
+const { resolve: resolveApp, foreground, skillFor } = require('../../../shared/commands');
 const { shortlist } = require('../../grounding');
 const marks = ['circle', 'highlight', 'point'];
 const finderActions = ['openFolder', 'revealItem', 'findFiles'];
@@ -101,7 +102,7 @@ const definitions = [
         maxLength: 120,
         description: 'Exact accessible section for the named control.',
       },
-      webOnly: { type: 'boolean', description: 'Limit a named control to web content.' },
+      webOnly: { type: 'boolean', description: 'Limit a named control or inspection to web content.' },
       query: { type: 'string', maxLength: 120, description: 'Text to find with inspect or inspectText.' },
       displayId: { type: 'integer', description: 'Optional ID of a shared display for inspectText.' },
       region: {
@@ -125,7 +126,10 @@ function validate(id, args) {
   if (!(mark ? marks : actions).includes(a)) throw new Error('Unknown action');
   const validName = (v) =>
     typeof v === 'string' && !!v.trim() && v.length <= 120 && !/[\x00-\x1f\x7f]/.test(v);
-  if (args.context !== undefined || args.webOnly !== undefined) {
+  if (a === 'inspect' && args.context === undefined) {
+    if (args.webOnly !== undefined && typeof args.webOnly !== 'boolean')
+      throw Error('Choose a valid web scope.');
+  } else if (args.context !== undefined || args.webOnly !== undefined) {
     if (
       !['pressControl', 'fillField'].includes(a) ||
       !validName(args.label) ||
@@ -462,7 +466,7 @@ async function dispatch(args, env, signal, bypass, point, target, beforePress) {
     if (env.focused()) throw new Error('No destination selected. Switch apps after approving.');
     checkWindow(env, args.app);
     if (args.action === 'inspect') {
-      const result = await (env.readControls || inspect)(
+      const snapshot = await (env.readControls || inspect)(
         signal,
         resolveApp(args.app)?.id,
         env.displayArea?.(),
@@ -470,8 +474,11 @@ async function dispatch(args, env, signal, bypass, point, target, beforePress) {
       signal.throwIfAborted();
       if (lostFocus()) throw Error('The target app lost focus. Inspection stopped.');
       checkWindow(env, args.app);
+      const result = args.webOnly
+        ? { ...snapshot, controls: snapshot.controls.filter((control) => control.web === true) }
+        : snapshot;
       if (!env.bounds) return result;
-      const skill = require('../../../shared/commands').skillFor(args.app || result.app);
+      const skill = skillFor(args.app || result.app);
       if (args.query) return { app: result.app, skill, ...shortlist(result, env.bounds(), args.query) };
       const mapped = inspectionTargets(result, env.bounds());
       if (env.displayArea?.()) mapped.controls = mapped.controls.filter((c) => c.target);
@@ -535,6 +542,60 @@ async function dispatch(args, env, signal, bypass, point, target, beforePress) {
   return { dispatched: args.action, verified: false };
 }
 
+// A menu can remember a previous bundle while it has focus. Confirm the real
+// foreground app independently and never activate an app to inspect it.
+function targetScope(env, app, observing) {
+  if (!app || !env.access() || !env.applications.isFront(app.name)) return null;
+  const area = env.displayArea?.();
+  const bounds = env.bounds?.() || area;
+  // The system picker provides no verifiable AX scope. A local sequence
+  // without a feed can still check the configured display via bounds().
+  if (!bounds || (observing && !area && !bounds.displays?.length)) return null;
+  const anchor = env.windowAnchor(app.id);
+  if (!inside(bounds, anchor) || (area && !inside(area, anchor))) return null;
+  if (bounds.displays && !bounds.displays.some((d) => inside(d, anchor))) return null;
+  if (env.currentApp && env.currentApp() !== app.id) return null;
+  return { area, bounds };
+}
+
+function checkSequenceTarget(env, app) {
+  try {
+    return !!targetScope(env, resolveApp(app), false);
+  } catch {
+    return false;
+  }
+}
+
+// Optional context must never hold up a turn. Race the read as well as
+// signalling it, since a native AX call can outlive a worker cancellation.
+async function observeForeground(env, signal, intent) {
+  if (signal.aborted) return null;
+  const timeout = new AbortController();
+  const timer = setTimeout(() => timeout.abort(), 600);
+  const stop = AbortSignal.any([signal, timeout.signal]);
+  const deadline = performance.now() + 700;
+  try {
+    const app = foreground(env.currentApp());
+    const scope = targetScope(env, app, true);
+    if (!scope || stop.aborted) return null;
+    const before = structuredClone(scope);
+    const cancelled = new Promise((resolve) => {
+      stop.addEventListener('abort', () => resolve(null), { once: true });
+    });
+    const snapshot = await Promise.race([(env.readControls || inspect)(stop, app.id, scope.area), cancelled]);
+    if (stop.aborted || !Array.isArray(snapshot?.controls)) return null;
+    if (!isDeepStrictEqual(before, targetScope(env, app, true))) return null;
+    const ranked = shortlist(snapshot, before.area || before.bounds, intent, 12);
+    if (stop.aborted || performance.now() >= deadline) return null;
+    return { app: app.name, skill: skillFor(app), ...ranked };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+    timeout.abort();
+  }
+}
+
 // A model working in a shared session can orient itself after opening an app.
 // Never activate an app to fetch context. Drop the entire result on focus loss.
 async function withAppContext(args, result, env, signal, intent) {
@@ -568,7 +629,7 @@ async function withAppContext(args, result, env, signal, intent) {
       ...result,
       context: {
         app: app.name,
-        skill: require('../../../shared/commands').skillFor(app),
+        skill: skillFor(app),
         ...shortlist(snapshot, env.bounds(), intent || args.label),
       },
     };
@@ -610,4 +671,13 @@ function register(registry, env) {
   });
 }
 
-module.exports = { definitions, position, validate, preview, register, execute };
+module.exports = {
+  definitions,
+  position,
+  validate,
+  preview,
+  register,
+  execute,
+  checkSequenceTarget,
+  observeForeground,
+};

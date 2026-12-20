@@ -192,6 +192,8 @@ function wireSettings() {
     preferences.displays = displays;
     preferences.allReady = allReady;
     displayOptions();
+    if (interrupted) resumeOffer = null;
+    updateMenu();
     if (interrupted) {
       previousDisplayTurn = historyTurns.at(-1);
       setReply('Display changed. Select your display and start sharing again.');
@@ -284,7 +286,7 @@ function menuAction(action) {
     compactView(false);
     closeSettings();
     $('btnLive').click();
-  } else if (action === 'endLive') live.stop();
+  } else if (action === 'endLive') endLiveManually();
   else if (action === 'talk') talkNow();
 }
 function discloseLive() {

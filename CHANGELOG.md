@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### 1.0.0-rc.2 · Local trial
+
+- Ask Astra to open an explicitly named browser section and fill a named field. Supported sequences run locally and stop if the first action cannot be confirmed.
+- Use short requests like “Next tab” and “Fill the City field with Asheville” in the front browser.
+- Standard providers and Gemini Live now have dedicated tools for buttons, fields, app inspection and tab selection. Standard chat can correct a malformed desktop request once before execution.
+- With Full Bypass and direct display sharing, standard chat can receive a short list of relevant controls alongside a live frame. Checks run together to reduce waiting.
+- After changing providers or manually ending a shared Live session, choose **Resume sharing** or **Keep off**. The earlier Bypass grant ends.
+- Desktop audit entries include the action type and, for standard requests, the route and timing.
+
 ### 1.0.0-rc.1 · Local trial
 
 - Ask for a button by its section. Astra ranks matching controls across the selected displays, checks the target again before acting and waits for changes in the app.

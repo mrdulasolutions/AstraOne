@@ -496,6 +496,36 @@ app
     })()`);
     await click('screen');
     await until('feed.ready');
+    // Switching a destination must stop the previous stream even in Guide.
+    // Only the explicit Resume action may start another synthetic source.
+    await run('document.querySelector("[data-mode=guide]").click()');
+    await until('mode==="guide"');
+    const captures = sources;
+    const turns = requests.length;
+    await click('providerChip');
+    await run('document.querySelector("#quickProviders [data-provider=gemini]").click()');
+    await until('activeProvider==="gemini" && !$("resumeNote").hidden && !feed.active');
+    assert.ok(await run('displayStream.getTracks().every(t=>t.readyState==="ended")'));
+    assert.ok(
+      await run(
+        '$("resumeDetail").textContent.includes(displayName()) && $("resumeDetail").textContent.includes("Gemini")',
+      ),
+    );
+    assert.equal(sources, captures);
+    await click('screen');
+    await until('feed.ready && $("resumeNote").hidden');
+    assert.equal(sources, captures + 1);
+    await run('openSettings("models");configureProvider("ollama")');
+    await click('saveProvider');
+    await until(
+      'activeProvider==="ollama" && !$("resumeNote").hidden && !feed.active && $("settingsPanel").classList.contains("is-hidden")',
+    );
+    assert.equal(sources, captures + 1);
+    await click('screen');
+    await until('feed.ready && $("resumeNote").hidden');
+    assert.equal(sources, captures + 2);
+    assert.equal(requests.length, turns);
+    assert.ok(await run('mode==="guide" && !bypassEnabled'));
     await run('document.querySelector("[data-mode=bypass]").click()');
     await until('bypassEnabled');
     await click('providerChip');
@@ -525,6 +555,13 @@ app
     await click('endLive');
     await until('!live.active && !bypassEnabled');
     assert.equal(await run('$("providerName").textContent'), regularName);
+    assert.ok(
+      await run(
+        '!feed.active && !$("resumeNote").hidden && $("resumeDetail").textContent.includes($("providerName").textContent)',
+      ),
+    );
+    await click('screen');
+    await until('feed.ready && $("resumeNote").hidden && !bypassEnabled');
     await click('btnLive');
     await until('$("disclosure").open');
     await run('document.querySelector("#disclosure button[value=voice]").click()');
@@ -536,11 +573,13 @@ app
     await until('live.ready && live.hasAudio && !live.sharing');
     assert.ok(liveSessions[1].inputs.every((i) => i.kind === 'audio'));
     await click('endLive');
+    assert.ok(await run('!feed.active && $("resumeNote").hidden'));
     await run('mockMic.close()');
     await click('screen');
     await until('feed.ready');
     await click('btnPanic');
     await until('!feed.active && displayStream.getTracks().every(t=>t.readyState==="ended")');
+    assert.ok(await run('$("resumeNote").hidden'));
     card.destroy();
     await run('menuAction("ask")');
     await run(`(async () => {

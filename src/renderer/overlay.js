@@ -184,9 +184,78 @@ let epoch = 0,
   task = '',
   speechEpoch = 0;
 const api = window.glass;
+let resumeOffer,
+  changingProvider = false;
+function directSelection() {
+  const { scope, displayId, displays, allReady } = preferences;
+  if (scope === 'all' && allReady) return 'all:' + displays.map((d) => d.id).join(',');
+  if (scope === 'primary' && displays?.some((d) => d.id === displayId)) return String(displayId);
+}
+
+// Keep only a suggestion. A new destination always needs a fresh click,
+// even in the setup wizard. Never pass a stream or a Bypass grant along.
+function offerResume(selection) {
+  if (!selection || selection !== directSelection() || feed.active || live.active) return;
+  resumeOffer = { selection, provider: activeProvider };
+  $('streamIssue').hidden = true;
+  setReply('');
+  updateMenu();
+}
+async function activateProvider(id) {
+  const ticket = epoch;
+  const selection = id !== activeProvider && feed.ready && !feed.viewOnly && directSelection();
+  if (changingProvider) return false;
+  changingProvider = true;
+  try {
+    const result = await api.setProvider(id);
+    if (!result?.ok) throw Error(result?.error || 'Unable to switch providers.');
+    await refreshState();
+    if (ticket !== epoch || activeProvider !== id) return false;
+    offerResume(selection);
+    return true;
+  } finally {
+    changingProvider = false;
+  }
+}
+function endLiveManually() {
+  const selection = live.canSwitchDisplay && directSelection();
+  live.stop();
+  offerResume(selection);
+}
+function renderResume(spec) {
+  if (
+    resumeOffer &&
+    (live.active ||
+      feed.active ||
+      resumeOffer.provider !== activeProvider ||
+      resumeOffer.selection !== directSelection() ||
+      !spec?.model ||
+      !(spec.hasKey || spec.cli || spec.local))
+  )
+    resumeOffer = null;
+  const button = $('screen');
+  if (!resumeOffer && $('resumeNote').hidden) return;
+  $('resumeNote').hidden = !resumeOffer;
+  button.classList.toggle('resume', !!resumeOffer);
+  if (feed.active) return;
+  button.querySelector('span').textContent = resumeOffer ? 'Resume sharing' : 'Share screen';
+  const description = resumeOffer
+    ? 'Share ' +
+      displayName() +
+      ' with ' +
+      spec.name +
+      ' on request?' +
+      (spec.backup ? ' ' + catalog[spec.backup].name + ' is the backup.' : '')
+    : '';
+  if ($('resumeDetail').textContent !== description) $('resumeDetail').textContent = description;
+  button.title = button.ariaLabel = description
+    ? 'Resume sharing. ' + description
+    : 'Share display with ' + spec?.name + ' on every request and tool turn';
+}
+
 const feed = createScreenFeed((on, reason) => {
-  // The old capture ends intentionally when Gemini takes ownership.
-  if (!on && live.active) reason = '';
+  // The old capture ends intentionally when changing destinations.
+  if (!on && (live.active || changingProvider)) reason = '';
   $('streamIssue').hidden = on || !reason;
   $('streamIssue').textContent = on ? '' : reason;
   $('screenBar').hidden = !on || (feed.ready && !feed.viewOnly);
@@ -209,13 +278,24 @@ const feed = createScreenFeed((on, reason) => {
 });
 function toggleScreen() {
   if (feed.active) return feed.stop();
+  if (changingProvider) return;
   if (preferences.scope === 'picker' && compact()) compactView(false);
   if (job || pendingApproval || live.active) return;
   const spec = catalog[activeProvider];
   if (!spec) return;
 
+  if (
+    resumeOffer &&
+    (resumeOffer.provider !== activeProvider ||
+      resumeOffer.selection !== directSelection() ||
+      bypassEnabled ||
+      switchingDisplay ||
+      authorizing ||
+      micRecorder)
+  )
+    return updateMenu();
   setReply('');
-  void feed.start(activeProvider);
+  void feed.start(activeProvider, !!resumeOffer);
 }
 
 function selectPage(page) {
@@ -565,6 +645,7 @@ async function send(spoken) {
   }
 }
 function reset() {
+  resumeOffer = null;
   if ($('disclosure').open) $('disclosure').close('cancel');
   guide.stop();
   speech.stop();
@@ -614,6 +695,12 @@ function connect() {
     api.permissions('settings:automation').catch((e) => setReply(e.message));
   $('dismissStatus').onclick = () => setReply('');
   $('screen').onclick = $('endScreen').onclick = toggleScreen;
+  $('keepScreenOff').onclick = () => {
+    resumeOffer = null;
+    updateMenu();
+    scheduleResizeToPill();
+    $('prompt').focus();
+  };
   $('mode').onclick = () => openSettings('tools');
   for (const b of document.querySelectorAll('[data-mode]'))
     b.onclick = async () => {
@@ -631,6 +718,7 @@ function connect() {
       }
       if (grant === 'picker') return pickWindow();
       if (b.dataset.mode === 'bypass' && !grant) return;
+      if (grant) resumeOffer = null;
       mode = b.dataset.mode === 'guide' ? 'guide' : 'ask';
       renderMode(grant);
     };
@@ -690,18 +778,20 @@ function connect() {
   };
   $('saveProvider').onclick = async () => {
     const providerId = $('providerSelect').value;
-    const resumeSharing = wizard() && providerId !== activeProvider && feed.active && !feed.viewOnly;
     const model = $('modelId').value.trim();
     if (!model) return setReply('Enter a model ID first.');
     const key = $('providerKey').value.trim();
-    if (key) await api.setProviderApiKey({ providerId, key });
-    await api.setProviderModel({ providerId, model });
-    await api.setProvider(providerId);
-    await refreshState();
-    if (resumeSharing) void feed.start(activeProvider, true);
-    if (wizard()) return goStep('tools');
-    closeSettings();
-    setReply(catalog[providerId].name + ' · ' + model);
+    const ticket = epoch;
+    try {
+      if (key) await api.setProviderApiKey({ providerId, key });
+      await api.setProviderModel({ providerId, model });
+      if (ticket !== epoch || !(await activateProvider(providerId))) return;
+      if (wizard()) return goStep('tools');
+      closeSettings();
+      if (!resumeOffer) setReply(catalog[providerId].name + ' · ' + model);
+    } catch (error) {
+      if (ticket === epoch) setReply(error.message);
+    }
   };
   $('clearProvider').onclick = async () => {
     const id = $('providerSelect').value;
@@ -748,7 +838,7 @@ function connect() {
     setReply(r.models.length + ' models found · select a model ID');
   };
   $('btnLive').onclick = async () => {
-    if (live.active) return live.stop();
+    if (live.active) return endLiveManually();
     if ($('disclosure').open) return;
     if (micRecorder || job || pendingApproval) return setReply('Stop the current task first.');
     const choice = await discloseLive();
@@ -765,7 +855,7 @@ function connect() {
     speech.stop();
     void live.start(choice !== 'voice', mode !== 'guide', feed.id);
   };
-  $('endLive').onclick = () => live.stop();
+  $('endLive').onclick = endLiveManually;
   $('btnPanic').onclick = () => api.panic();
   $('btnAsk').onclick = send;
 
@@ -2065,7 +2155,11 @@ function updateMenu(openSize = null) {
   $('wakeButton').title = voiceEnabled ? 'Turn off hands-free listening' : 'Enable local hands-free listening';
   $('wakeButton').querySelector('span').textContent = labels.standby;
   $('wakeButton').disabled = !!(live.active || micRecorder);
-  $('screen').disabled = live.active || (!feed.active && running);
+  renderResume(spec);
+  $('screen').disabled =
+    live.active ||
+    (!feed.active && running) ||
+    !!(resumeOffer && (bypassEnabled || pendingApproval || switchingDisplay || authorizing || micRecorder));
   $('wakeEnabled').checked = voiceEnabled;
   $('speechBar').hidden = !awake;
   $('speechLabel').textContent =

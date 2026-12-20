@@ -45,7 +45,17 @@ function harness({ share = true, control = true, currentApp, useTool = async () 
 }
 test('Live setup, PCM frames, video, output, text steering and teardown', () => {
   const { live, events, packets, receive } = harness();
-  assert.equal(packets[0].setup.tools[0].functionDeclarations.length, 3);
+  assert.deepEqual(
+    packets[0].setup.tools[0].functionDeclarations.map((t) => t.name),
+    [
+      'astra_annotate',
+      'astra_desktop',
+      'astra_press_button',
+      'astra_fill_field',
+      'astra_inspect_app',
+      'astra_select_tab',
+    ],
+  );
   live.input('audio', new Uint8Array([1, 2]).buffer);
   live.input('video', new Uint8Array([3, 4]).buffer);
   assert.deepEqual(packets[1].realtimeInput.audio, { data: 'AQI=', mimeType: 'audio/pcm;rate=16000' });
@@ -223,7 +233,7 @@ test('Live uses one approved named press, waits for the stream and refuses a sta
   receive({ toolCall: { functionCalls: [click, stale] } });
   await tick();
   assert.deepEqual(actions, [
-    ['astra.desktop', { action: 'pressControl', label: 'Show more', app: 'Aside' }],
+    ['astra.desktop', { action: 'pressControl', label: 'Show more', app: 'Aside', webOnly: true }],
   ]);
   assert.equal(packets.length, 1);
   // A second packet can arrive while the first command is awaiting a frame.

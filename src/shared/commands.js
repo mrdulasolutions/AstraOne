@@ -111,16 +111,13 @@ const desktopCommands = (() => {
       inFinder.match(/^(?:search finder for|find files? (?:named|called)) (.+)$/i) ||
       (line !== inFinder && inFinder.match(/^(?:find|search for) (.+)$/i));
     if (search) return { action: 'findFiles', text: literal(search[1]) };
-    const fill = line.match(/^fill (?:in )?(?:the )?(.+?) (?:field|box) in (.+?) with (.+)$/i);
     const press = line.match(/^(?:press|click|tap)(?: on)? (?:the )?(.+?) (?:button|link|control) in (.+)$/i);
     const type = line.match(/^(?:type|insert) (.+) (?:in|into) (.+)$/i);
-    const match = fill || press || type;
+    const match = press || type;
     if (!match) return null;
     const app = resolve(match[2]);
     if (!app) return null;
     if (press) return { action: 'pressControl', label: literal(match[1]), app: app.name };
-    if (fill)
-      return { action: 'fillField', label: literal(match[1]), text: literal(match[3]), app: app.name };
     return { action: 'fillField', text: literal(match[1]), app: app.name };
   }
   const pages = '(?:apple )?pages(?: creator studio)?';
@@ -272,7 +269,7 @@ const desktopCommands = (() => {
   function browserAction(line, frontId) {
     const current = foreground(frontId);
     const select = line.match(
-      /^(?:(?:switch|go) to|select) (?:the )?(?:(next|previous|first|last) tab|tab (?:number )?([1-9]\d?))(?: in (.+))?$/,
+      /^(?:(?:(?:switch|go|move) to|select) (?:the )?)?(?:(next|previous|first|last) tab|tab (?:number )?([1-9]\d?))(?: in (.+))?$/,
     );
     if (select) {
       const app = select[3] ? resolve(select[3]) : current;
@@ -319,13 +316,91 @@ const desktopCommands = (() => {
       return;
     return { action: 'pressControl', label, app: app.name };
   }
-  function plan(prompt, frontId) {
-    if (typeof prompt !== 'string' || prompt.length > 600 || /[\r\n\u2028\u2029]/.test(prompt)) return null;
-    const request = prompt
+  function requestText(prompt) {
+    if (typeof prompt !== 'string' || prompt.length > 600 || /[\x00-\x1f\x7f\u2028\u2029]/.test(prompt))
+      return '';
+    return prompt
       .trim()
       .replace(/^(?:hey )?astra[,!.]? /i, '')
       .replace(/^(?:(?:can|could|would) you )?(?:please )?/i, '')
       .replace(/[?!.]$/, '');
+  }
+  // This grammar accepts exact labels only, never positional guesses or a
+  // second instruction hidden in the name or unquoted replacement text.
+  const compound =
+    /[;,"“”&|!?]|[.]\s|\b(?:and|then|or|if|when|unless|before|after|while|except|instead|not|never|also|either|both|without|twice|otherwise|but|once|only|provided|don't|don’t|leave|keep|submit|send|click|press|tap|delete|fill|expand|close)\b/i;
+  const ordinal =
+    /\b(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|next|previous|\d+(?:st|nd|rd|th))\b/i;
+  function exactName(raw) {
+    const name = literal(raw).trim();
+    if (!name || name.length > 120 || compound.test(name) || /\b(?:in|under|beneath|within)\b/i.test(name))
+      return;
+    if (/^(?:it|this|that|same|other|one|section|field|button|all|each|#?\d+)$/i.test(name)) return;
+    if (ordinal.test(name) && !/^(?:first|last) name$/i.test(name)) return;
+    return name;
+  }
+  function namedFill(line, current, sequence = false) {
+    const fill = line.match(/^fill (?:in )?(?:the )?(.+?) (?:field|box)(?: in (.+?))? with (.+)$/i);
+    if (!fill) return null;
+    const app = fill[2] ? resolve(fill[2]) : current;
+    if (!app || (!fill[2] && !app.browser) || (sequence && (!app.browser || app.id !== current.id)))
+      return null;
+    const label = exactName(fill[1]);
+    const raw = fill[3].trim();
+    const text = literal(raw);
+    if (!label || !text.trim() || text.length > 300 || /["“”]/.test(text)) return null;
+    if (/\b(?:passcode|password|pin|credential|secret|token|security code|api key)\b/i.test(label))
+      return null;
+    if (text === raw && (compound.test(raw) || /\b(?:in|into|with|provided|followed by)\b/i.test(raw)))
+      return null;
+    return {
+      action: 'fillField',
+      app: app.name,
+      label,
+      text,
+      ...((!fill[2] || sequence) && { webOnly: true }),
+    };
+  }
+
+  // Only press one explicitly scoped disclosure or editing control, then fill one field
+  // in that browser. A trailing exclusion is a constraint, never a third step.
+  function planSequence(prompt, frontId) {
+    const request = requestText(prompt);
+    const exclusion = request.match(/\. (?:leave|keep) (?:the )?(.+?)(?: section)? (?:closed|collapsed)$/i);
+    const steps = (exclusion ? request.slice(0, exclusion.index) : request).split(
+      /,? (?:and then|then|and) (?=fill )/i,
+    );
+    if (steps.length !== 2) return null;
+    const expand = steps[0].match(
+      /^expand (?:the )?(.+?)(?: section)? (?:using|with) (?:its |the )?(?:show more|"show more"|“show more”) button(?: in (.+))?$/i,
+    );
+    const click = steps[0].match(
+      /^(?:click|press|tap)(?: on)? (?:the )?(?:show more|"show more"|“show more”)(?: button)? (?:under|beneath|within) (?:the )?(.+?)(?: section)?(?: in (.+))?$/i,
+    );
+    const reveal = steps[0].match(
+      /^(?:click|press|tap)(?: on)? (?:the )?(show details|more options|edit|edit details|customize|expand)(?: button)? (?:under|beneath|within) (?:the )?(.+?)(?: section)?(?: in (.+))?$/i,
+    );
+    const first = expand || click || (reveal && [reveal[0], reveal[2], reveal[3]]);
+    if (!first) return null;
+    const app = first[2] ? resolve(first[2]) : catalogIds.get(frontId);
+    const context = exactName(first[1]);
+    if (!app?.browser || !context) return null;
+    const fill = namedFill(steps[1], app, true);
+    if (!fill) return null;
+    if (exclusion) {
+      const leave = exactName(exclusion[1]);
+      if (!leave || [context, fill.label].some((name) => name.toLowerCase() === leave.toLowerCase()))
+        return null;
+    }
+    return [
+      { action: 'pressControl', app: app.name, label: reveal?.[1] || 'Show more', context, webOnly: true },
+      fill,
+    ];
+  }
+  function plan(prompt, frontId) {
+    const request = requestText(prompt);
+    if (!request) return null;
+    if (/^fill /i.test(request)) return namedFill(request, catalogIds.get(frontId));
     if (/^(?:circle|highlight) /i.test(request)) return locateText(request);
     const command = prompt
       .trim()
@@ -339,6 +414,15 @@ const desktopCommands = (() => {
     // Do not turn a selection alone, a question or a longer workflow into
     // document creation. Both the app and creation intent must be explicit.
     if (blankPages.test(command)) return { action: 'newDocument', app: 'Pages' };
+    if (/^(?:click|tap|press) /.test(command)) {
+      const navigationLabel =
+        /^(?:click|tap|press)(?: on)? (?:the )?(?:next|previous)(?: (?:button|link|control))?(?: in [a-z ]+)?$/;
+      if (
+        /\b(?:fill|then|unless|if|when)\b/.test(command) ||
+        (ordinal.test(command) && !navigationLabel.test(command))
+      )
+        return null;
+    }
     const intent = browserAction(command, frontId);
     if (intent && (intent.context || ['closeTab', 'selectTab'].includes(intent.action))) return intent;
     const local = shortcut(command, frontId) || direct(request);
@@ -355,6 +439,6 @@ const desktopCommands = (() => {
     if (!target || (tab && !target.browser)) return null;
     return { action: tab ? 'newTab' : 'activateApp', app: target.name };
   }
-  return { resolve, plan, foreground, setInstalledApps, skillFor };
+  return { resolve, plan, planSequence, foreground, setInstalledApps, skillFor };
 })();
 if (typeof module !== 'undefined') module.exports = desktopCommands;

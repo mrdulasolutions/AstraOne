@@ -171,6 +171,14 @@ function createAuditLog(opts = {}) {
       duration_ms: Math.max(0, Math.round(Number(entry.duration_ms) || 0)),
       status: String(entry.status || 'ok'),
     };
+    // Keep route and latency useful without retaining the model's input or output.
+    if (entry.id === 'astra.desktop' && (entry.provider === 'local' ||
+        (typeof entry.provider==='string' && Object.hasOwn(require('../providers/catalog').catalog, entry.provider)))) {
+      baseline.provider = entry.provider;
+      for (const key of ['model_ms','elapsed_ms']) {
+        if (Number.isSafeInteger(entry[key]) && entry[key] >= 0) baseline[key] = entry[key];
+      }
+    }
     if (entry.id==='astra.desktop' && typeof entry.verified==='boolean') baseline.verified=entry.verified;
     if (entry.id === 'astra.desktop' && entry.action &&
         require('./builtins/desktop').definitions.find(t => t.id === entry.id).jsonSchema.properties.action.enum.includes(entry.action))

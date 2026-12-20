@@ -1,7 +1,7 @@
 {
   "name": "astraone",
   "productName": "AstraOne",
-  "version": "1.0.0-rc.1",
+  "version": "1.0.0-rc.2",
   "private": true,
   "description": "The open-source, model-independent AI control layer for macOS.",
   "homepage": "https://mrdula.solutions",

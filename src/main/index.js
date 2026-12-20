@@ -72,7 +72,12 @@ function currentApp() {
   const front = nativeAccess?.frontBundle?.();
   return mainWindow?.isFocused() && previousApp ? previousApp : front;
 }
-const plan = nativeAccess ? (prompt) => desktopCommands.plan(prompt, currentApp()) : null;
+const plan = nativeAccess
+  ? (prompt) => {
+      const front = currentApp();
+      return desktopCommands.planSequence(prompt, front) || desktopCommands.plan(prompt, front);
+    }
+  : null;
 let installedApps = [];
 const access =
   process.platform === 'darwin'
@@ -973,7 +978,8 @@ function initAgentStack() {
     getOwner: () => (displayRequest ? null : feed || live),
     getDisplays: () => screen.getAllDisplays(),
   });
-  desktop.register(toolRegistry, {
+  const desktopEnv = {
+    currentApp,
     readVision: (args, signal) => vision.inspect(args, signal),
     actionPointer,
     mark: (args) => {
@@ -1008,9 +1014,14 @@ function initAgentStack() {
       );
     },
     notify: (text) => emitToRenderer('glass:overlayMessage', { text }),
-  });
+  };
+  desktop.register(toolRegistry, desktopEnv);
   agentRouter = createRouter({
     plan,
+    currentApp,
+    checkSequenceTarget: (app) => desktop.checkSequenceTarget(desktopEnv, app),
+    grantSignal: () => grantController.signal,
+    observeForeground: (signal, intent) => desktop.observeForeground(desktopEnv, signal, intent),
     bypass: inputSession.bypass,
     registry: toolRegistry,
     permissions: toolPermissions,

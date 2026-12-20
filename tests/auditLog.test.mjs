@@ -139,3 +139,16 @@ test('desktop audit stores known verbs without copying labels or arbitrary actio
   const entries = raw.trim().split('\n').map(line => JSON.parse(line));
   assert.deepEqual(entries.map(e => e.action), ['pressControl', 'closeTab', undefined]);
 });
+
+test('Desktop timing includes only known routes and nonnegative millisecond values', () => {
+  const p = tmpPath();
+  const audit = createAuditLog({ logPath: p });
+  const sample = { id: 'astra.desktop', provider: 'xai', model_ms: 440, elapsed_ms: 520, args: { text: 'private' } };
+  const row = audit.record(sample);
+  assert.equal(row.provider, 'xai');
+  assert.equal(row.model_ms, 440);
+  assert.equal(row.elapsed_ms, 520);
+  const bad = audit.record({ ...sample, provider: 'private', model_ms: -1, elapsed_ms: Infinity });
+  for (const key of ['provider', 'model_ms', 'elapsed_ms']) assert.ok(!(key in bad));
+  assert.doesNotMatch(fs.readFileSync(p, 'utf8'), /private/);
+});

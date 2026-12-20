@@ -38,6 +38,10 @@ Try these one at a time by voice or from the menu bar. Recognized commands can r
 
 ### Try in the v1 candidate
 
+- “Click Show more under Summary in Aside then fill the Project name field with Blue Ridge.” Astra verifies the first step before looking for a uniquely labeled field in the same browser. In Ask first, approve each action separately. No form submission is requested.
+- “Next tab.” Use this with a supported Chromium browser in front.
+- When you change providers or end a shared Gemini Live session, review the destination and display. Choose **Resume sharing** to start a new direct stream or **Keep off** to continue without screen input. Full Bypass must be enabled again separately.
+
 - “Click Show more under AI Overview in Aside.” Astra looks for the named section on the page. If the section is missing from Accessibility, specify a different visible label.
 - “Switch to the next tab in Aside.” Astra checks the new active tab by ID. Numbered tabs start at one.
 - “Toggle underline in Pages.” Select text first. Verify the formatting before repeating a toggle.

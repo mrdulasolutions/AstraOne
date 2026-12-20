@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### 1.0.0-rc.5 · Local trial
+
+- Keep background results and errors in the menu bar. Opening the menu is explicit except for setup and required interactions such as approvals. Keep the Astra pointer visible through listening, Live, menu changes and fast tab actions.
+- Try “Go to the third tab”, “Scroll down”, “A little more” or “Zoom in” in a supported browser. Navigation follow-ups expire after 15 seconds. Chromium tab automation checks the exact window and tab IDs. Shortcuts can run while the cursor animates.
+- Prepare the focused browser or Pages during permitted voice sessions. Give cold browser controls time to appear. Live can reuse a frame captured after an action while Accessibility checks the result.
+- Pick a numbered match when the same control appears in several places. Astra rechecks the original control before pressing. Save a two-step Aside routine in Shortcuts.
+- Check the last standard request’s timing in Benchmark. Run eight offline practice scenarios with two phrasings each in a hidden Chromium window.
+
 ### 1.0.0-rc.4 · Local trial
 
 - Keep the menu and Settings on the display where you clicked AstraOne, even when focus or the status title changes.

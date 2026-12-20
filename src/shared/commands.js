@@ -60,6 +60,7 @@ const desktopCommands = (() => {
     }
   }
   setInstalledApps([]);
+  const orderedAliases = [...aliases.keys()].sort((a, b) => b.length - a.length);
   function resolve(name) {
     if (typeof name !== 'string') return;
     const key = name.trim().toLowerCase();
@@ -144,13 +145,21 @@ const desktopCommands = (() => {
   function skill(names, guidance, keys = []) {
     for (const name of names) skills.set(name, { guidance, keys });
   }
-  const find = [/^(?:open|show) (?:the )?find(?: bar| dialog| window)?$/, 'f'];
+  const find = [
+    /^(?:(?:open|show|bring up) (?:the )?)?find(?: bar| dialog| window| (?:on|in) (?:the |this )?page)?$/,
+    'f',
+  ];
+  const editing = [
+    [/^select all(?: (?:the )?text)?$/, 'a'],
+    [/^undo(?: (?:that|the last (?:edit|change|action)))?$/, 'z'],
+    [/^redo(?: (?:that|the last (?:edit|change|action)))?$/, 'z', ['cmd', 'shift']],
+  ];
   const format = [
     [/^toggle bold(?:face)?$/, 'b'],
     [/^toggle italics?$/, 'i'],
     [/^toggle underlin(?:e|ing)$/, 'u'],
   ];
-  const documentKeys = [...format, find, [/^select all(?: text)?$/, 'a']];
+  const documentKeys = [...format, find, ...editing];
   const textAdvice =
     'Check the document and selection first. Cmd+B/I/U toggle bold, italic and underline. Verify the style before and after. Never repeat an unverified toggle.';
   skill(
@@ -167,11 +176,12 @@ const desktopCommands = (() => {
   skill(['Notes'], 'Check the note title and focus the body before inserting text. ' + textAdvice, [
     ...format,
     find,
+    ...editing,
   ]);
   skill(
     ['Numbers', 'Microsoft Excel'],
     'Verify the sheet, table and selected range before editing. Cmd+F opens Find. Cmd+B/I/U toggle formatting. Check the resulting cells or formula bar before continuing.',
-    [...format, find],
+    [...format, find, ...editing],
   );
   skill(
     ['Keynote', 'Microsoft PowerPoint'],
@@ -266,16 +276,149 @@ const desktopCommands = (() => {
       return null;
     return { action: 'locateText', query };
   }
+  const numberWords =
+    'one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split(
+      ' ',
+    );
+  const ordinals =
+    'first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth thirteenth fourteenth fifteenth sixteenth seventeenth eighteenth nineteenth twentieth'.split(
+      ' ',
+    );
+  function tabPosition(text) {
+    const match = text.match(
+      /^(?:(?:switch to|go to|move to|jump to|select|show(?: me)?|focus|activate|switch over to) )?(?:the )?(?:tab (?:number |#)?(\w+)|(\w+) tab)$/,
+    );
+    if (!match) return;
+    const value = match[1] || match[2];
+    if (['first', 'last', 'next', 'previous'].includes(value)) return value;
+    if (value === 'prev' || value === 'prior') return 'previous';
+    const index = (match[1] ? numberWords : ordinals).indexOf(value);
+    if (index >= 0) return String(index + 1);
+    const digits = value.match(/^([1-9]\d?)(st|nd|rd|th)?$/);
+    if (!digits || (match[2] && !digits[2])) return;
+    const n = Number(digits[1]);
+    const suffix = n >= 11 && n <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th';
+    if (!digits[2] || digits[2] === suffix) return digits[1];
+  }
+
+  // The caller supplies only a recently dispatched local command. Reconstruct
+  // one safe navigation step instead of replaying arbitrary prior arguments.
+  function followUp(line, current, last) {
+    if ((!current?.browser && current?.name !== 'Preview') || last?.app !== current.name) return;
+    const reverse = /^(?:the )?(?:other way|opposite direction)$/.test(line);
+    const again = /^(?:again|once more|one more time|do (?:that|it) again)$/.test(line);
+    const more = /^(?:scroll )?(?:(?:a little|a bit|a little bit|some) )?(?:more|further)$/.test(line);
+    if (!reverse && !again && !more) return;
+    if (
+      last.action === 'selectTab' &&
+      current.browser === 'chromium' &&
+      !more &&
+      ['next', 'previous'].includes(last.tab)
+    ) {
+      return {
+        action: 'selectTab',
+        app: current.name,
+        tab: reverse ? (last.tab === 'next' ? 'previous' : 'next') : last.tab,
+      };
+    }
+    if (last.action !== 'key' || !Array.isArray(last.modifiers)) return;
+    const opposite = { pageup: 'pagedown', pagedown: 'pageup', up: 'down', down: 'up', '=': '-', '-': '=' };
+    const zoom = ['=', '-'].includes(last.key) && last.modifiers.length === 1 && last.modifiers[0] === 'cmd';
+    if (!zoom && (last.modifiers.length || !['pageup', 'pagedown', 'up', 'down'].includes(last.key))) return;
+    let key = reverse ? opposite[last.key] : last.key;
+    if (zoom && line.startsWith('scroll ')) return;
+    if (!zoom && more && /^(?:scroll )?a /.test(line)) key = key.replace('page', '');
+    return { action: 'key', app: current.name, key, modifiers: zoom ? ['cmd'] : [] };
+  }
+
+  function navigation(line, frontId, last) {
+    const current = catalogIds.get(frontId);
+    const repeat = followUp(line, current, last);
+    if (repeat) return repeat;
+    const original = line;
+    let target = current;
+    // Strip at most one catalog app. Unknown or double destinations leave
+    // unmatched words, so the request cannot fall through to a guessed app.
+    const suffix = line.match(/^(.+) (?:in|on|using|with|for) (?:the |my )?(.+)$/);
+    if (current?.browser && suffix && /^(?:this |current )?browser$/.test(suffix[2])) {
+      line = suffix[1];
+    } else if (suffix && aliases.has(suffix[2])) {
+      target = aliases.get(suffix[2]);
+      line = suffix[1];
+    } else {
+      const prefix = line.replace(/^(?:in|on) (?:the |my )?/, '');
+      for (const name of orderedAliases) {
+        if (prefix.startsWith(name + ' ') || prefix.startsWith(name + ', ')) {
+          target = aliases.get(name);
+          line = prefix.slice(name.length).replace(/^,? /, '');
+          break;
+        }
+      }
+    }
+    line = line.replace(/^open up /, 'open ');
+    const named = line.match(
+      /^(?:(?:open|create|make|add|start) (?:a |one )?)?(?:new |blank |another )?(.+?) tab$/,
+    );
+    if (
+      named &&
+      aliases.get(named[1])?.browser &&
+      line === original &&
+      /^(?:new|open|make|create|add|start|another|blank) /.test(line)
+    )
+      return { action: 'newTab', app: aliases.get(named[1]).name };
+    if (!target) return;
+    const key = (key, modifiers = ['cmd']) => ({ action: 'key', app: target.name, key, modifiers });
+    if (target.browser) {
+      if (
+        /^(?:(?:open|create|make|add|start|give me|open me) (?:(?:a|one|another|one more) )?(?:new |blank |new blank )?tab|(?:new|another|one more|blank|new blank) tab)$/.test(
+          line,
+        )
+      )
+        return { action: 'newTab', app: target.name };
+      const tab = tabPosition(line);
+      if (tab && target.browser === 'chromium') return { action: 'selectTab', app: target.name, tab };
+      if (
+        /^(?:reload|refresh)(?: (?:this |the |my )?(?:current |active )?(?:tab|page|website|site))?$/.test(
+          line,
+        )
+      )
+        return key('r');
+      if (/^(?:focus|select|go to|highlight) (?:the )?(?:address|url|location) bar$/.test(line))
+        return key('l');
+      if (/^(?:go to )?(?:the )?(?:previous|next) page$/.test(line))
+        return key(line.endsWith('previous page') ? '[' : ']');
+      if (
+        /^go (back|forward)(?: (?:one |a )?page)?$/.test(line) &&
+        (line.endsWith('page') || (target.browser === 'chromium' && target.id === frontId))
+      )
+        return key(line.startsWith('go back') ? '[' : ']');
+      if (find[0].test(line)) return key('f');
+      if (/^select all(?: (?:the )?text)?$/.test(line)) return key('a');
+    }
+    if (!target.browser && target.name !== 'Preview') return;
+    if (/^zoom (?:in|out)(?: (?:one step|once|a little))?$/.test(line))
+      return key(line.startsWith('zoom in') ? '=' : '-');
+    if (
+      target.browser &&
+      /^(?:reset (?:the )?zoom|zoom (?:back )?to (?:100%|100 percent|normal))$/.test(line)
+    )
+      return key('0');
+    const scroll = line.match(
+      /^(?:scroll(?: (?:this |the )?page)? (up|down)(?: (a little(?: bit)?(?: more)?|a bit(?: more)?|slightly|one page|a page|more|further|again))?|page (up|down))$/,
+    );
+    if (scroll) {
+      const small = /^(a little|a bit|slightly)/.test(scroll[2]);
+      return key((small ? '' : 'page') + (scroll[1] || scroll[3]), []);
+    }
+    const edge = line.match(
+      /^(?:scroll|go|jump)(?: all the way)?(?: (?:up|down))? to (?:the )?(top|bottom)(?: of (?:the |this )?page)?$/,
+    );
+    if (edge && !/down to (?:the )?top|up to (?:the )?bottom/.test(line))
+      return key(edge[1] === 'top' ? 'home' : 'end', []);
+  }
+
   function browserAction(line, frontId) {
     const current = foreground(frontId);
-    const select = line.match(
-      /^(?:(?:(?:switch|go|move) to|select) (?:the )?)?(?:(next|previous|first|last) tab|tab (?:number )?([1-9]\d?))(?: in (.+))?$/,
-    );
-    if (select) {
-      const app = select[3] ? resolve(select[3]) : current;
-      if (app?.browser === 'chromium')
-        return { action: 'selectTab', app: app.name, tab: select[1] || select[2] };
-    }
     const scoped = line.match(
       /^(?:click|press|tap)(?: on)? (?:the )?(.+?)(?: (?:button|link|control))? (?:under|beneath|within) (?:the )?(.+?)(?: in (.+))?$/,
     );
@@ -397,7 +540,7 @@ const desktopCommands = (() => {
       fill,
     ];
   }
-  function plan(prompt, frontId) {
+  function plan(prompt, frontId, lastAction) {
     const request = requestText(prompt);
     if (!request) return null;
     if (/^fill /i.test(request)) return namedFill(request, catalogIds.get(frontId));
@@ -409,8 +552,7 @@ const desktopCommands = (() => {
       .replace(/^(?:hey )?astra[,!.]? /, '')
       .replace(/^(?:(?:can|could|would) you )?(?:please )?/, '')
       .replace(/(?:,? for me)?(?:,? please)?[?!.]*$/, '')
-      .replace(/^open up /, 'open ')
-      .replace(/^open another tab /, 'open a new tab ');
+      .replace(/^open up /, 'open ');
     // Do not turn a selection alone, a question or a longer workflow into
     // document creation. Both the app and creation intent must be explicit.
     if (blankPages.test(command)) return { action: 'newDocument', app: 'Pages' };
@@ -423,22 +565,70 @@ const desktopCommands = (() => {
       )
         return null;
     }
+    const fast = navigation(command, frontId, lastAction);
+    if (fast) return fast;
     const intent = browserAction(command, frontId);
-    if (intent && (intent.context || ['closeTab', 'selectTab'].includes(intent.action))) return intent;
+    if (intent && (intent.context || intent.action === 'closeTab')) return intent;
     const local = shortcut(command, frontId) || direct(request);
     if (local) return local;
     if (intent) return intent;
-    const tab =
-      command.match(
-        /^(?:open|create|make) (?:(?:a|one) )?(?:new |blank )?tab (?:in|on|for|using|with) (.+)$/,
-      ) ||
-      command.match(/^(?:in )?([a-z ]+?),? (?:open|create|make) (?:(?:a|one) )?(?:new |blank )?tab$/) ||
-      command.match(/^new tab (?:in|on) (.+)$/);
-    const match = tab || command.match(/^(?:open|launch|activate|focus|switch to|bring up) (.+)$/);
+    const match = command.match(/^(?:open|launch|activate|focus|switch to|bring up) (.+)$/);
     const target = resolve(match?.[1].replace(/^(?:the|my) /, ''));
-    if (!target || (tab && !target.browser)) return null;
-    return { action: tab ? 'newTab' : 'activateApp', app: target.name };
+    return target ? { action: 'activateApp', app: target.name } : null;
   }
-  return { resolve, plan, planSequence, foreground, setInstalledApps, skillFor };
+  // A saved routine is an explicit pair of labels. Its value is supplied at
+  // invocation, never retained in preferences or interpreted as another step.
+  function routineSettings(value) {
+    const valid = (s) => typeof s === 'string' && /^[\p{L}\d][\p{L}\d '-]{0,47}$/u.test(s) && exactName(s);
+    if (!valid(value?.section) || !valid(value?.field)) return null;
+    const { section, field } = value;
+    if (
+      !planSequence(
+        'Click Show more under ' + section + ' then fill the ' + field + ' field with Sample',
+        resolve('Aside').id,
+      )
+    )
+      return null;
+    return { section, field };
+  }
+  function routineRequest(prompt) {
+    return (
+      typeof prompt === 'string' &&
+      /^(?:(?:hey )?astra[,!.]? )?(?:please )?run (?:the )?(?:aside )?routine\b/i.test(prompt.trim())
+    );
+  }
+  function planRoutine(prompt, frontId, settings) {
+    if (!routineRequest(prompt)) return;
+    const config = routineSettings(settings);
+    const match = requestText(prompt).match(/^run (?:the )?(?:aside )?routine with (.+)$/i);
+    if (!config || !match || frontId !== resolve('Aside').id) return null;
+    const steps = planSequence(
+      'Click Show more under ' +
+        config.section +
+        ' then fill the ' +
+        config.field +
+        ' field with ' +
+        match[1],
+      frontId,
+    );
+    if (
+      steps?.[0].context !== config.section ||
+      steps?.[1].label !== config.field ||
+      steps[1].text !== literal(match[1])
+    )
+      return null;
+    return steps;
+  }
+  return {
+    resolve,
+    plan,
+    planSequence,
+    foreground,
+    setInstalledApps,
+    skillFor,
+    routineSettings,
+    routineRequest,
+    planRoutine,
+  };
 })();
 if (typeof module !== 'undefined') module.exports = desktopCommands;

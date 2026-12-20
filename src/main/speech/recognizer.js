@@ -57,8 +57,9 @@ function recognizer(dir, onSpeech, unified = false, partial = () => {}) {
     while (!vad.isEmpty()) {
       const segment = vad.front(false);
       vad.pop();
+      const endpoint = Date.now();
       const text = decode(segment.samples);
-      if (text) onSpeech(text);
+      if (text) onSpeech(text, endpoint);
     }
   }
   return {
@@ -99,8 +100,9 @@ function streaming(model, vad, onSpeech, partial) {
       last = text;
     }
   }
-  function finish() {
+  function finish(flushed = false) {
     if (!stream) return;
+    const endpoint = Date.now() - (flushed ? 0 : Math.round((quietSamples || 0) / 16));
     stream.inputFinished();
     decode(true);
     const text = last;
@@ -108,7 +110,7 @@ function streaming(model, vad, onSpeech, partial) {
     quietSamples = null;
     holdMs = 256;
     last = '';
-    onSpeech(text);
+    onSpeech(text, endpoint);
   }
   function audio(samples) {
     vad.acceptWaveform(samples);
@@ -141,7 +143,7 @@ function streaming(model, vad, onSpeech, partial) {
       // A push-to-talk release is an explicit boundary. Pad the recognizer
       // directly so the user's last word decodes without waiting for VAD.
       if (stream) stream.acceptWaveform({ samples: new Float32Array(10240), sampleRate: 16000 });
-      finish();
+      finish(true);
       pre = [];
       vad.reset();
     },

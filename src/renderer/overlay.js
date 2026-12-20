@@ -1,6 +1,16 @@
 const $ = (id) => document.getElementById(id);
 
 let resizeDebounce = null;
+let attention = false,
+  liveBusy = false,
+  choosing = false;
+// Background failures belong in the existing status row. The tray advertises
+// the issue without exposing its details or taking focus from another app.
+function noteIssue(message) {
+  if (compact()) attention = true;
+  if (message) setReply(message);
+  updateMenu();
+}
 
 const PROMPT_MAX_HEIGHT = 200;
 const PROMPT_LINE_MIN = 38;
@@ -185,6 +195,25 @@ let epoch = 0,
   speechEpoch = 0;
 const api = window.glass;
 const benchmarkPage = createBenchmarkPage(api);
+function showRoutine(config) {
+  $('routineSection').value = config?.section || '';
+  $('routineField').value = config?.field || '';
+  $('clearRoutine').hidden = !config;
+  $('routineNote').textContent = config
+    ? 'In Aside, say “Run routine with Blue Ridge” to enter Blue Ridge. Use standard voice or text.'
+    : 'Only the labels are saved on this Mac. Use standard voice or text.';
+}
+async function saveRoutine(clear) {
+  const config = clear
+    ? null
+    : { section: $('routineSection').value.trim(), field: $('routineField').value.trim() };
+  if (await api.saveRoutine(config).catch(() => false)) showRoutine(config);
+  else
+    $('routineNote').textContent =
+      'Use two short, exact labels. Sensitive fields and instructions are excluded.';
+}
+$('saveRoutine').onclick = () => saveRoutine(false);
+$('clearRoutine').onclick = () => saveRoutine(true);
 let resumeOffer,
   changingProvider = false;
 function directSelection() {
@@ -271,10 +300,7 @@ const feed = createScreenFeed((on, reason) => {
   $('screen').title = $('screen').ariaLabel = on
     ? 'Stop screen sharing'
     : 'Share display with ' + catalog[activeProvider]?.name + ' on every request and tool turn';
-  if (reason) {
-    compactView(false);
-    setReply(reason);
-  }
+  if (reason) noteIssue(reason);
   updateMenu();
 });
 function toggleScreen() {
@@ -417,6 +443,7 @@ async function refreshState() {
   const s = await api.getState();
   desktopCommands.setInstalledApps(s.installedApps || []);
   localCommands = s.platform === 'darwin';
+  showRoutine(s.asideRoutine);
   catalog = s.catalog;
   currentModelId = s.openrouterModel;
   currentVoiceId = s.elevenlabsVoiceId;
@@ -480,11 +507,12 @@ let captionSide = '',
   liveTranscript = '';
 const live = createLive({
   status(text, error) {
-    if (error) compactView(false);
+    if (error) return noteIssue(text);
     setReply(text);
   },
   changed(on, share, phase, viewOnly) {
     captionSide = liveTranscript = '';
+    liveBusy = false;
     const ready = phase === 'ready';
     const chip = $('providerChip');
     const spec = catalog[activeProvider];
@@ -528,7 +556,13 @@ const live = createLive({
     if (type === 'turn' || type === 'interrupt') {
       captionSide = '';
       liveTranscript = '';
+      liveBusy = false;
+      updateMenu();
       return;
+    }
+    if (!liveBusy) {
+      liveBusy = true;
+      updateMenu();
     }
     if (type === 'input') {
       liveTranscript += text;
@@ -549,7 +583,12 @@ const live = createLive({
   },
 });
 
-async function send(spoken) {
+api.onChoosing((value) => {
+  choosing = value;
+  if (value) setReply('Choose a numbered button (1–' + value.count + ') or cancel.');
+  updateMenu();
+});
+async function send(spoken, endpoint) {
   const voice = typeof spoken === 'string';
   const prompt = voice ? spoken.trim() : $('prompt').value.trim();
   if (!prompt) {
@@ -563,6 +602,23 @@ async function send(spoken) {
     return;
   }
   if (switchingDisplay) return setReply('Wait for the selected display to connect.');
+  if (choosing) {
+    const choice = choosing;
+    if (await api.pickControl(choice.id, prompt)) {
+      if (!voice) {
+        $('prompt').value = '';
+        syncPromptSize();
+      }
+    } else if (choosing === choice) setReply('Choose 1–' + choice.count + ' or cancel.');
+    return;
+  }
+  if (
+    desktopCommands.routineRequest(prompt) &&
+    (live.active || !localCommands || !(await api.canPlan(prompt)))
+  )
+    return noteIssue(
+      'Use standard mode with Aside in front. Save the section and field in Shortcuts, then say “Run routine with Blue Ridge”.',
+    );
   if (live.active) {
     if (!live.send(prompt)) return setReply('Gemini Live is still connecting. Send once it’s listening.');
     $('prompt').value = '';
@@ -575,18 +631,17 @@ async function send(spoken) {
     (desktopCommands.plan(prompt) ||
       ((!spec?.hasKey || (feed.active && !feed.ready)) && (await api.canPlan(prompt))));
   if (!localCommand && !spec?.cli && !spec?.local && !spec?.hasKey) {
-    openSettings();
+    if (!compact()) openSettings();
     if (voice) {
       speech.standby();
       if (!$('prompt').value) $('prompt').value = prompt;
     }
-    setReply('Choose a model or connect an account to continue.');
+    noteIssue('Choose a model or connect an account to continue.');
     return;
   }
   if (!localCommand && feed.active && !feed.ready) {
     if (voice && !$('prompt').value) $('prompt').value = prompt;
-    compactView(false);
-    return setReply('Wait for screen sharing to start.');
+    return noteIssue('Wait for screen sharing to start.');
   }
   const ticket = ++epoch;
   const previous = job;
@@ -605,7 +660,7 @@ async function send(spoken) {
     await previous.catch(() => {});
     if (ticket !== epoch) return;
   }
-  closeSettings();
+  attention = false;
   clearAnswer();
   task = prompt;
   if (!voice) $('prompt').value = '';
@@ -616,6 +671,7 @@ async function send(spoken) {
   setReply('Thinking…');
   try {
     job = api.runAgent({
+      endpoint: voice ? endpoint : undefined,
       prompt,
       providerId: activeProvider,
       screenId: feed.id,
@@ -624,11 +680,12 @@ async function send(spoken) {
     });
     const r = await job;
     if (ticket !== epoch) return;
+    if (r.timing) benchmarkPage.timing(r.timing);
     if (!r.ok) throw new Error(r.error || 'Request failed');
     setReply(r.usedBackup ? 'Answered by backup · ' + catalog[r.usedBackup].name : '');
     // Keep results in history and honor the current menu state, even if the
-    // user dismissed the menu during a slow turn. Only issues need attention.
-    if (r.needsAttention || !r.text?.trim()) compactView(false);
+    // user dismissed the menu during a slow turn.
+    if (r.needsAttention || !r.text?.trim()) noteIssue();
     $('question').textContent = task;
     historyTurns = [
       ...historyTurns.slice(0, boundary),
@@ -640,10 +697,9 @@ async function send(spoken) {
     showAnswer(r.text || 'No text returned. Check the selected model.');
   } catch (e) {
     if (ticket === epoch) {
-      compactView(false);
       if (!$('prompt').value) $('prompt').value = prompt;
       syncPromptSize();
-      setReply(e.message);
+      noteIssue(e.message);
     }
   } finally {
     if (ticket === epoch) {
@@ -651,10 +707,13 @@ async function send(spoken) {
       document.body.classList.remove('busy');
       $('providerChip').disabled = $('btnSettings').disabled = $('mode').disabled = false;
       $('prompt').placeholder = 'What would you like to do?';
+      updateMenu();
     }
   }
 }
 function reset() {
+  benchmarkPage.timing(null);
+  attention = false;
   resumeOffer = null;
   if ($('disclosure').open) $('disclosure').close('cancel');
   guide.stop();
@@ -2072,10 +2131,7 @@ function wire() {
 
   // External agents calling astra_show_overlay_message land here.
   window.glass.onOverlayMessage?.((payload) => {
-    if (payload?.text) {
-      compactView(false);
-      setReply(payload.text);
-    }
+    if (payload?.text) noteIssue(payload.text);
   });
 
   const opacitySlider = $('pillOpacity');
@@ -2099,7 +2155,10 @@ function compactView(on) {
   if (on) closeMenus();
   const opening = !on && compact();
   document.body.classList.toggle('compact', on);
-  if (!on) renderHistory();
+  if (!on) {
+    attention = false;
+    renderHistory();
+  }
   if (!on) requestAnimationFrame(syncPromptSize);
   updateMenu(opening ? measurePillContentSize() : null);
   scheduleResizeToPill();
@@ -2151,6 +2210,10 @@ function updateMenu(openSize = null) {
   if (spec?.backup && !live.active) $('contextText').textContent += ' · Backup: ' + catalog[spec.backup].name;
   api.activity({
     docked: compact(),
+    attention,
+    liveBusy,
+    choosing: choosing?.count || 0,
+    control: mode !== 'guide',
     openSize,
     settings: !$('settingsPanel').classList.contains('is-hidden'),
     working: running,
@@ -2217,7 +2280,7 @@ const speech = createSpeech({
     voiceEnabled = enabled;
     updateMenu();
   },
-  async command(text) {
+  async command(text, endpoint) {
     if (
       authorizing ||
       $('disclosure').open ||
@@ -2229,7 +2292,7 @@ const speech = createSpeech({
       return;
     }
     stopTts();
-    await send(text);
+    await send(text, endpoint);
     speech.extend();
     updateMenu();
   },
@@ -2240,10 +2303,7 @@ const speech = createSpeech({
     syncPromptSize();
     setReply('Transcribed on this Mac');
   },
-  fail(reason) {
-    compactView(false);
-    setReply(reason);
-  },
+  fail: noteIssue,
 });
 let talkNow;
 function setupVoice() {

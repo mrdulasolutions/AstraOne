@@ -253,9 +253,13 @@ app
       await click('btnApprove');
       await until('$("replyBody").textContent==="Opened a new tab in Aside."');
       assert.equal(browserCalls.length, 1);
-      const actionWindow = BrowserWindow.getAllWindows().find((win) =>
-        win.webContents.getURL().endsWith('/actionPointer.html'),
-      );
+      let actionWindow;
+      for (let i = 0; i < 50 && !actionWindow?.isVisible(); i++) {
+        await wait(20);
+        actionWindow = BrowserWindow.getAllWindows().find((win) =>
+          win.webContents.getURL().endsWith('/actionPointer.html'),
+        );
+      }
       assert.ok(actionWindow?.isVisible() && !actionWindow.isFocusable());
       await wait(70);
       assert.equal(
@@ -270,7 +274,14 @@ app
       await run('void send("Hey Astra, open a new tab in a side.")');
       await until('!$("approvalCard").classList.contains("is-hidden")');
       await click('btnApprove');
-      await until('!compact() && !$("automationSettings").hidden');
+      await until('compact() && attention && !$("automationSettings").hidden');
+      app.emit('activate');
+
+      await wait(180);
+      assert.ok(!w.isVisible() && (await run('compact()')));
+      await run('menuAction("ask")');
+      await until('!compact() && !attention');
+      assert.ok(await run('!$("automationSettings").hidden'));
       await click('automationSettings');
       await wait(80);
       assert.equal(panes.pop(), 'Privacy_Automation');
@@ -381,6 +392,18 @@ app
       if (page === 'general') await run('changeOptions({pointer:true})');
       if (page === 'voice') await until('systemVoices.length>0');
       await shot(page);
+      if (page === 'layout') {
+        await run('$("routineSection").value="Summary"; $("routineField").value="Project name"');
+        await click('saveRoutine');
+        await until('!$("clearRoutine").hidden');
+        assert.deepEqual(await run('api.getState().then(s=>s.asideRoutine)'), {
+          section: 'Summary',
+          field: 'Project name',
+        });
+        await click('clearRoutine');
+        await until('$("clearRoutine").hidden');
+        assert.equal(await run('api.getState().then(s=>s.asideRoutine)'), null);
+      }
       if (page === 'voice') {
         assert.equal(await run('$("replyEngine").value'), 'system');
         const first = await run('systemVoices[0]');
@@ -433,6 +456,12 @@ app
         assert.equal(requests.length, calls);
         assert.equal(sources, captures);
         await shot('benchmark-results');
+        await click('runPractice');
+        await until('!$("benchmarkResults").hidden && $("benchmarkRows").rows.length>=6', 15000);
+        assert.equal(await run('$("benchmarkPassed").textContent'), '8 / 8');
+        assert.equal(await run('$("benchmarkCalls").textContent'), '0');
+        assert.equal(requests.length, calls);
+        assert.equal(sources, captures);
         await run(
           '$("benchmarkProvider").value="cerebras"; $("benchmarkProvider").dispatchEvent(new Event("change"))',
         );
@@ -698,6 +727,8 @@ app
     await run('document.querySelector("#disclosure button[value=voice]").click()');
     await until('live.active');
     await run('api.getState()');
+    for (let i = 0; i < 100 && !liveSessions[1]; i++) await wait(20);
+    assert.ok(liveSessions[1], await run('$("reply").textContent'));
     assert.equal(liveSessions[1].share, false);
     liveSessions[0].emit({ type: 'end' });
     liveSessions[1].emit({ type: 'ready' });

@@ -28,13 +28,17 @@ function change(next) {
 let early = false;
 function onPartial(text) {
   const prepared = prepareIntent(text, mode, shortName);
+  if (!early && mode === 'conversation' && text.trim()) {
+    early = true;
+    send({ type: 'prepare' });
+  }
   if (prepared.hearing && !early) {
     early = true;
     send({ type: 'hearing' });
   }
   return prepared;
 }
-function onSpeech(text) {
+function onSpeech(text, endpoint) {
   if (early) send({ type: 'settled' });
   early = false;
   if (!text) return;
@@ -42,7 +46,7 @@ function onSpeech(text) {
   if (!result) return;
   if (result.type === 'wake' || result.type === 'command') change('conversation');
   if (['idle', 'dictation', 'cancel'].includes(result.type)) change('standby');
-  send(result);
+  send(result.type === 'command' && endpoint ? { ...result, endpoint } : result);
 }
 async function load({ dir, install, unified }) {
   if (installed) return;

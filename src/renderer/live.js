@@ -77,8 +77,8 @@ function createLive({ status, caption, changed }, bridge = window.glass) {
       await streamDisplay(
         s,
         () => s === current,
-        (data) => {
-          bridge.liveInput('video', data, s.sessionId);
+        (data, capturedAt) => {
+          bridge.liveInput('video', data, s.sessionId, capturedAt);
           s.hasVideo = true;
           ready();
         },

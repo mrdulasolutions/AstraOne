@@ -304,7 +304,23 @@
           </section>
           <section id="benchmark" hidden>
             <h2>Benchmark</h2>
-            <p class="benchmarkIntro">Test how accurately and quickly AstraOne picks the right control.</p>
+            <p class="benchmarkIntro">Check how accurately and quickly AstraOne follows a request.</p>
+            <details id="lastTiming" hidden>
+              <summary id="lastTimingTitle"></summary>
+              <p id="lastTimingBody"></p>
+            </details>
+            <div class="practiceChoice">
+              <div>
+                <strong>Practice window</strong>
+                <span>Offline</span>
+                <p id="practiceScope">
+                  Try 16 requests on buttons, fields and page tabs in a hidden Chromium window.
+                  This tests Chromium accessibility. Other apps and macOS Accessibility are outside the test.
+                </p>
+              </div>
+              <button id="runPractice" aria-describedby="practiceScope">Run practice</button>
+            </div>
+            <h3 class="benchmarkSimulation">Four simulated tasks</h3>
             <div class="benchmarkControls">
               <label>Provider<select id="benchmarkProvider"></select></label>
               <div id="benchmarkModelField" hidden>
@@ -376,6 +392,7 @@
                   <dd id="benchmarkCalls"></dd>
                 </div>
               </dl>
+              <p id="benchmarkTiming" hidden></p>
               <table aria-label="Benchmark results by scenario">
                 <thead>
                   <tr>
@@ -393,8 +410,8 @@
               <div>
                 <strong>Synthetic controls only</strong>
                 <p>
-                  The test never reads your screen, microphone or chat history. It performs no desktop actions
-                  and uses no other tools.
+                  Tests use generated examples. They never read your screen, microphone or chat history,
+                  send desktop input or invoke other tools. Leaving this page cancels a running test.
                 </p>
                 <button id="benchmarkModels">Manage providers in Models →</button>
               </div>
@@ -938,6 +955,17 @@
           </section>
           <section id="layout" hidden>
             <h2>Shortcuts</h2>
+            <div class="group" id="routine">
+              <strong>Aside routine</strong>
+              <p>On the open page, press Show more in a section, verify the change and fill one field. Astra stops before submitting.</p>
+              <div class="benchmarkControls">
+                <label>Section<input id="routineSection" placeholder="Summary" maxlength="48" /></label>
+                <label>Field label<input id="routineField" placeholder="Project name" maxlength="48" /></label>
+                <button id="clearRoutine" hidden>Remove</button>
+                <button id="saveRoutine" class="primary">Save</button>
+              </div>
+              <p id="routineNote" role="status">Only the labels are saved on this Mac. Use standard voice or text.</p>
+            </div>
             <div class="shortcuts">
               <p>Send or redirect <kbd>Enter</kbd></p>
               <p>Talk from any app <kbd>⌘ Shift Space</kbd></p>

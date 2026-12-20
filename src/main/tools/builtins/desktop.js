@@ -44,6 +44,12 @@ const keys = [
   'backspace',
   'home',
   'end',
+  'pageup',
+  'pagedown',
+  '=',
+  '-',
+  '[',
+  ']',
 ];
 const coordinate = { type: 'integer', minimum: 0, maximum: 1000 };
 const axis = { ...coordinate, type: 'number' };
@@ -358,7 +364,7 @@ function checkWindow(env, app, required = true) {
     throw Error('Focus the target window on the selected display or switch displays before continuing.');
 }
 
-async function execute(args, env, signal, bypass = false) {
+async function execute(args, env, signal, bypass = false, allowChoice = false, trace) {
   validate('astra.desktop', args);
   if (bypass && env.grantSignal) signal = AbortSignal.any([signal, env.grantSignal()]);
   signal.throwIfAborted();
@@ -409,6 +415,7 @@ async function execute(args, env, signal, bypass = false) {
       {
         action: opensTab(args) ? 'newTab' : closesTab(args) ? 'closeTab' : args.action,
         point,
+        ...(trace && { trace }),
         app: app?.name,
         bundle: app?.id,
         direction: args.action === 'scroll' ? (args.amount > 0 ? 'up' : 'down') : undefined,
@@ -418,20 +425,26 @@ async function execute(args, env, signal, bypass = false) {
   const namedPress = args.action === 'pressControl';
   let visual = namedPress ? null : begin(point);
   const beforePress =
-    namedPress && env.actionPointer
+    namedPress && (env.actionPointer || trace)
       ? async (center) => {
           signal.throwIfAborted();
           const area = env.displayArea?.();
           if (area && !inside(area, center)) throw Error('That button is outside the selected display.');
+          trace?.mark('Target ready');
           visual = begin(center);
           if (visual) await visual.landed;
           signal.throwIfAborted();
+          trace?.mark('Press requested');
         }
       : undefined;
   try {
-    if (visual) await visual.landed;
+    // Only spatial actions depend on the cursor landing. A tab operation
+    // or shortcut is already targeted and can finish during its animation.
+    if (visual && point) await visual.landed;
+    else if (visual) void Promise.resolve(visual.landed).catch(() => {});
     signal.throwIfAborted();
-    const result = await dispatch(args, env, signal, bypass, point, target, beforePress);
+    trace?.mark('Action started');
+    const result = await dispatch(args, env, signal, bypass, point, target, beforePress, allowChoice);
     signal.throwIfAborted();
     visual?.finish(result?.verified === true ? 'verified' : args.action === 'inspect' ? 'read' : 'sent');
     return result;
@@ -441,16 +454,16 @@ async function execute(args, env, signal, bypass = false) {
   }
 }
 
-async function dispatch(args, env, signal, bypass, point, target, beforePress) {
+async function dispatch(args, env, signal, bypass, point, target, beforePress, allowChoice) {
   if (finderActions.includes(args.action)) return env.applications.finder(args, signal);
   if (args.action === 'newDocument') return env.applications.newDocument(signal);
   if (closesTab(args) || opensTab(args)) checkWindow(env, args.app, closesTab(args));
   if (args.action === 'selectTab') {
     checkWindow(env, args.app);
-    return env.applications.selectTab(args.app, args.tab, signal);
+    return env.applications.selectTab(args.app, args.tab, signal, env.displayArea?.());
   }
-  if (closesTab(args)) return env.applications.closeTab(args.app, signal);
-  if (opensTab(args)) return env.applications.newTab(args.app, signal);
+  if (closesTab(args)) return env.applications.closeTab(args.app, signal, env.displayArea?.());
+  if (opensTab(args)) return env.applications.newTab(args.app, signal, env.displayArea?.());
   if (args.action === 'activateApp') return env.applications.activate(args.app, signal);
   const lostFocus = () => args.app && !env.applications.isFront(args.app);
   if (!env.access())
@@ -490,7 +503,8 @@ async function dispatch(args, env, signal, bypass, point, target, beforePress) {
       (args.action === 'type' && env.applications?.control)
     ) {
       if (!env.applications?.control) throw Error('Accessibility controls require macOS.');
-      return env.applications.control(args, signal, beforePress, env.displayArea?.());
+      const choose = allowChoice === true && args.action === 'pressControl' ? env.chooseControl : undefined;
+      return env.applications.control(args, signal, beforePress, env.displayArea?.(), choose);
     }
   }
   const driver = point && env.pointerEvent ? null : env.driver();
@@ -566,18 +580,37 @@ function checkSequenceTarget(env, app) {
   }
 }
 
-// Optional context must never hold up a turn. Race the read as well as
+// Keep optional context bounded. Race the read as well as
 // signalling it, since a native AX call can outlive a worker cancellation.
+const observed = new WeakMap();
 async function observeForeground(env, signal, intent) {
   if (signal.aborted) return null;
   const timeout = new AbortController();
-  const timer = setTimeout(() => timeout.abort(), 600);
-  const stop = AbortSignal.any([signal, timeout.signal]);
-  const deadline = performance.now() + 700;
+  // A cold Chromium process may need up to 2.25s to expose its first web area.
+  // An already populated tree returns immediately. Bound the extra budget to
+  // the first observation of a browser in the current display session.
+  let front, session;
   try {
-    const app = foreground(env.currentApp());
+    front = env.currentApp();
+    session = env.displayArea?.() || env.bounds?.() || env;
+  } catch {
+    return null;
+  }
+  const browser = foreground(front)?.browser === 'chromium';
+
+  const cold = browser && session && typeof session === 'object' && !observed.get(session)?.has(front);
+  const budget = cold ? 2800 : 600;
+  const timer = setTimeout(() => timeout.abort(), budget);
+  const stop = AbortSignal.any([signal, timeout.signal]);
+  const deadline = performance.now() + budget + 100;
+  try {
+    const app = foreground(front);
     const scope = targetScope(env, app, true);
     if (!scope || stop.aborted) return null;
+    if (cold) {
+      if (!observed.has(session)) observed.set(session, new Set());
+      observed.get(session).add(front);
+    }
     const before = structuredClone(scope);
     const cancelled = new Promise((resolve) => {
       stop.addEventListener('abort', () => resolve(null), { once: true });
@@ -652,7 +685,7 @@ function register(registry, env) {
     ...definitions[1],
     alwaysConfirm: true,
     renderPreview: preview,
-    handler: (args, { signal, bypass, hasScreen, contextual, intent }) => {
+    handler: (args, { signal, bypass, hasScreen, contextual, intent, allowChoice, trace, afterAction }) => {
       if (
         !hasScreen &&
         ['inspectText', 'locateText', 'move', 'click', 'rightClick', 'doubleClick', 'scroll'].includes(
@@ -662,11 +695,12 @@ function register(registry, env) {
         throw Error(
           'Start screen sharing before sending pointer input or reading text. No action was taken.',
         );
-      if (!contextual || !bypass || !hasScreen) return execute(args, env, signal, bypass);
+      if (!contextual || !bypass || !hasScreen) return execute(args, env, signal, bypass, allowChoice, trace);
       const grant = env.grantSignal ? AbortSignal.any([signal, env.grantSignal()]) : signal;
-      return execute(args, env, grant, bypass).then((result) =>
-        withAppContext(args, result, env, grant, intent),
-      );
+      return execute(args, env, grant, bypass, allowChoice, trace).then((result) => {
+        afterAction?.();
+        return withAppContext(args, result, env, grant, intent);
+      });
     },
   });
 }

@@ -7,6 +7,7 @@ function createBenchmarkPage(api) {
   const suggestions = createModelSuggestions(model, $('benchmarkSuggestions'), browse);
   suggestions.wire();
   const run = $('runBenchmark');
+  const practice = $('runPractice');
   const cancel = $('cancelBenchmark');
   const status = $('benchmarkStatus');
   const results = $('benchmarkResults');
@@ -20,7 +21,7 @@ function createBenchmarkPage(api) {
 
   function lock() {
     const busy = !!active;
-    provider.disabled = model.disabled = browse.disabled = busy;
+    provider.disabled = model.disabled = browse.disabled = practice.disabled = busy;
     $('benchmarkExample').hidden = busy || !results.hidden;
     run.hidden = busy;
     run.disabled = busy || (provider.value !== 'local' && !model.value.trim());
@@ -68,9 +69,26 @@ function createBenchmarkPage(api) {
 
   function render(report, name) {
     const { model, passed, total, medianMs, elapsedMs, calls, rows } = report;
-    const skipped = (row) => report.id !== 'local' && !row.calls;
+    const windowTest = report.id === 'practice';
+    const simulated = report.id === 'local';
+    const skipped = (row) => !windowTest && !simulated && !row.calls;
     const untested = rows.filter(skipped).length;
-    $('benchmarkName').textContent = 'Last run · ' + name + (report.id === 'local' ? '' : ' · ' + model);
+    $('benchmarkName').textContent = 'Last run · ' + name + (simulated ? '' : ' · ' + model);
+    const timing = $('benchmarkTiming');
+    timing.hidden = !windowTest;
+    if (windowTest) {
+      const t = report.timings;
+      const stages = [
+        ['Window ready', t.readinessMs],
+        ['Routing', t.routeMs],
+        ['Accessibility', t.accessMs],
+        ['Page actions', t.applyMs],
+        ['Verification', t.verifyMs],
+      ];
+      timing.textContent =
+        stages.map(([label, value]) => label + ' ' + time(value)).join(' · ') +
+        '. Each row covers two phrasings. Total time includes setup and resets.';
+    }
     $('benchmarkPassed').textContent = passed + ' / ' + total;
     $('benchmarkPassed').classList.toggle('perfect', passed === total);
     $('benchmarkMedian').textContent = untested === total ? '—' : time(medianMs);
@@ -110,12 +128,13 @@ function createBenchmarkPage(api) {
     );
   }
 
-  async function start() {
-    if (active || !available || run.disabled) return;
-    const id = provider.value;
-    const spec = available[id];
-    const modelId = id === 'local' ? '' : model.value.trim();
-    if (!spec || (id !== 'local' && !modelId)) return;
+  async function start(windowTest) {
+    if (active || !available || (!windowTest && run.disabled)) return;
+    const id = windowTest ? 'practice' : provider.value;
+    const spec = windowTest ? { name: 'Practice window' } : available[id];
+    const offline = windowTest || id === 'local';
+    const modelId = offline ? '' : model.value.trim();
+    if (!spec || (!offline && !modelId)) return;
     const task = (active = { cancelled: false });
     const started = performance.now();
     const tick = () => {
@@ -126,7 +145,11 @@ function createBenchmarkPage(api) {
     results.hidden = true;
     lock();
     cancel.focus();
-    message('Testing ' + spec.name + '…' + (id === 'local' ? '' : ' This may take up to 80 seconds.'));
+    message(
+      windowTest
+        ? 'Testing controls inside the hidden practice window…'
+        : 'Testing ' + spec.name + '…' + (offline ? '' : ' This may take up to 80 seconds.'),
+    );
     try {
       const result = await api.runBenchmark({ id, model: modelId });
       if (task.cancelled || !available) return;
@@ -140,7 +163,7 @@ function createBenchmarkPage(api) {
       active = null;
       lock();
       if (available && task.cancelled) message('Test cancelled.');
-      if (available && focused) run.focus();
+      if (available && focused) (windowTest ? practice : run).focus();
     }
   }
 
@@ -163,11 +186,28 @@ function createBenchmarkPage(api) {
   provider.onchange = choose;
   model.addEventListener('input', lock);
   model.onchange = lock;
-  run.onclick = start;
+  run.onclick = () => start(false);
+  practice.onclick = () => start(true);
   cancel.onclick = stop;
   $('benchmarkModels').onclick = () => selectPage('models');
   return {
     open,
+    timing(t) {
+      $('lastTiming').hidden = !t;
+      $('lastTimingTitle').textContent = t
+        ? 'Last request · ' + t.route + ' · ' + t.outcome + ' · ' + time(t.stages.Reply)
+        : '';
+      $('lastTimingBody').textContent = t
+        ? Object.entries(t.stages)
+            .map(([name, ms]) => name + ' ' + time(ms))
+            .join(' · ') +
+          '. Times from ' +
+          (Object.hasOwn(t.stages, 'Recognized') ? 'speech endpoint' : 'request receipt') +
+          '. Approval time excluded (' +
+          time(t.approvalMs) +
+          '). Stored in memory only.'
+        : '';
+    },
     close() {
       if (!available) return;
       void stop();

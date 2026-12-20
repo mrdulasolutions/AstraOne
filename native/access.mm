@@ -38,6 +38,32 @@ static id attribute(AXUIElementRef element, CFStringRef name) {
 #include "pointer.inc"
 #include "vision.inc"
 
+// Worker-only preparation. Never launch, activate, request permission, inspect
+// a window or issue input. Only the current foreground bundle is eligible.
+static napi_value warmUp(napi_env env, napi_callback_info info) {
+  @autoreleasepool {
+    napi_value arg;
+    size_t argc = 1;
+    char target[256] = {};
+    napi_get_cb_info(env, info, &argc, &arg, nullptr, nullptr);
+    if (!argc || napi_get_value_string_utf8(env, arg, target, sizeof(target), nullptr) != napi_ok ||
+        !target[0] || !AXIsProcessTrusted())
+      return boolean(env, false);
+    NSRunningApplication *front = NSWorkspace.sharedWorkspace.frontmostApplication;
+    if (!front || front.processIdentifier == NSProcessInfo.processInfo.processIdentifier ||
+        ![front.bundleIdentifier isEqualToString:[NSString stringWithUTF8String:target]] ||
+        !(chromium(front.bundleIdentifier) || pages(front.bundleIdentifier)))
+      return boolean(env, false);
+    AXUIElementRef app = AXUIElementCreateApplication(front.processIdentifier);
+    if (!app)
+      return boolean(env, false);
+    AXUIElementSetMessagingTimeout(app, .12);
+    bool ready = prepareAccessibility(app, front, nullptr, true);
+    CFRelease(app);
+    return boolean(env, ready);
+  }
+}
+
 // Called only inside a worker after an explicitly approved inspect action.
 static napi_value inspect(napi_env env, napi_callback_info info) {
   @autoreleasepool {
@@ -65,7 +91,7 @@ static napi_value inspect(napi_env env, napi_callback_info info) {
         CFBridgingRelease(AXUIElementCreateApplication(front.processIdentifier));
     AXUIElementRef app = (__bridge AXUIElementRef)appRef;
     AXUIElementSetMessagingTimeout(app, 0.3);
-    prepareAccessibility(app, front.bundleIdentifier);
+    prepareAccessibility(app, front);
     id window = attribute(app, kAXFocusedWindowAttribute);
     if (!window) {
       napi_throw_error(env, nullptr, "The focused app has no accessible window.");
@@ -159,6 +185,7 @@ static napi_value init(napi_env env, napi_value exports) {
                                         {"frontBundle", 0, frontBundle, 0, 0, 0, napi_default, 0},
                                         {"installedApps", 0, installedApps, 0, 0, 0, napi_default, 0},
                                         {"readVision", 0, readVision, 0, 0, 0, napi_default, 0},
+                                        {"warmUp", 0, warmUp, 0, 0, 0, napi_default, 0},
                                         {"control", 0, control, 0, 0, 0, napi_default, 0},
                                         {"inspect", 0, inspect, 0, 0, 0, napi_default, 0}};
   napi_define_properties(env, exports, sizeof(methods) / sizeof(methods[0]), methods);

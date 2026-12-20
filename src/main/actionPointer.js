@@ -65,12 +65,12 @@ function createActionPointer({ getOptions, idleChanged, windowAnchor, displayAre
     clearTimeout(disposeTimer);
     if (win && !win.isDestroyed()) win.destroy();
     win = null;
-    idleChanged(false);
+    idleChanged(false, lastPoint);
   }
   function dismiss() {
     retire();
     if (win && !win.isDestroyed()) win.hide();
-    idleChanged(false);
+    idleChanged(false, lastPoint);
     disposeTimer = setTimeout(clear, 2500);
     disposeTimer.unref();
   }
@@ -109,7 +109,6 @@ function createActionPointer({ getOptions, idleChanged, windowAnchor, displayAre
       if (active === current) clear();
     }, 1200);
     const show = async () => {
-      idleChanged(true);
       const point = (current.point = anchor(info));
       const { bounds } = screen.getDisplayNearestPoint(point);
       const view = getWindow(bounds);
@@ -117,6 +116,8 @@ function createActionPointer({ getOptions, idleChanged, windowAnchor, displayAre
       if (active !== current || view.isDestroyed()) return;
       view.setBounds(bounds);
       view.showInactive();
+      info.trace?.mark('Cursor shown');
+      idleChanged(true);
       lastPoint = point;
       const path = trajectory(
         point,
@@ -124,6 +125,7 @@ function createActionPointer({ getOptions, idleChanged, windowAnchor, displayAre
         view.getBounds(),
         options.speed,
       );
+      current.shown = true;
       view.webContents.send('action', {
         ...path,
         id: current.id,
@@ -132,12 +134,19 @@ function createActionPointer({ getOptions, idleChanged, windowAnchor, displayAre
         direction: info.direction,
         spatial: !!info.point,
       });
+      if (current.outcome) finish(current.outcome);
     };
     show().catch(() => {
       if (active === current) clear();
     });
     function finish(phase) {
       if (active !== current) return;
+      if (!current.shown) {
+        current.outcome = phase;
+        return;
+      }
+      current.finished = true;
+      current.release();
       clearTimeout(current.timer);
       try {
         // A tab can open in another Space or on a different monitor.
@@ -153,7 +162,9 @@ function createActionPointer({ getOptions, idleChanged, windowAnchor, displayAre
       }
     }
     return {
-      landed: promise.then(() => clearTimeout(current.timer)),
+      landed: promise.then(() => {
+        if (!current.finished) clearTimeout(current.timer);
+      }),
       finish,
     };
   }

@@ -125,6 +125,9 @@ app
       w.webContents.getURL().endsWith('/pointer.html'),
     );
     assert.ok(companion?.isVisible() && !companion.isFocusable());
+    app.emit('activate');
+    await wait(180);
+    assert.ok(!overlay.isVisible() && companion.isVisible());
     const icon = require(path.join(root, 'src/main/menu.js')).menuIcon();
     assert.ok(icon.isTemplateImage() && !icon.isEmpty());
     assert.deepEqual(icon.getSize(), { width: 18, height: 18 });
@@ -141,6 +144,7 @@ app
     assert.ok(!states.includes(true), 'Opening must never request a hide: ' + JSON.stringify(states));
     assert.deepEqual(transitions, ['show'], 'A single tray click must never hide and reopen the popover');
     assert.ok(overlay.isVisible());
+    assert.ok(companion.isVisible());
     assert.ok(await run('document.activeElement.id==="prompt"'));
     overlay.emit('blur');
     overlay.emit('focus');
@@ -273,6 +277,12 @@ app
     );
     await run('live.start(true,true,feed.id)');
     await until('live.ready && !feed.active');
+    sessions.at(-1).emit({ type: 'input', text: 'test' });
+    await until('liveBusy');
+    assert.ok(companion.isVisible());
+    sessions.at(-1).emit({ type: 'turn' });
+    await until('!liveBusy');
+    assert.ok(companion.isVisible());
     screen.emit('display-metrics-changed', {}, extra, ['bounds', 'scaleFactor']);
     await wait(180);
     assert.ok(await run('live.ready'), 'Unchanged metrics must keep the Live session');

@@ -15,6 +15,7 @@ function caption({ action, app, direction }, phase) {
     key: ['Pressing keys', 'Keys sent'],
     inspect: ['Inspecting', 'Inspected'],
     newDocument: ['Creating document', 'Document created'],
+    selectTab: ['Switching tabs', 'Tab selected'],
     closeTab: ['Closing tab', 'Tab closed'],
     newTab: ['Opening tab', 'Tab opened'],
     activateApp: ['Switching apps', 'In front'],
@@ -24,7 +25,10 @@ function caption({ action, app, direction }, phase) {
     revealItem: ['Showing item', 'Revealed'],
     findFiles: ['Searching', 'Search started'],
   };
-  const text = phase === 'failed' ? 'Couldn’t confirm' : labels[action][phase === 'acting' ? 0 : 1];
+  const text =
+    phase === 'failed'
+      ? 'Couldn’t confirm'
+      : (labels[action] || ['Working', 'Input sent'])[phase === 'acting' ? 0 : 1];
   return text + (app ? ' · ' + app : '');
 }
 function draw(data, phase, from, duration) {
@@ -46,7 +50,7 @@ function draw(data, phase, from, duration) {
   root.style.transform = translate(x, y);
   const motion = duration && !reduce();
   if (phase !== 'acting' && motion)
-    root.animate([{ opacity: 1 }, { opacity: 0 }], {
+    label.animate([{ opacity: 1 }, { opacity: 0 }], {
       duration: 160,
       delay: phase === 'failed' ? 1350 : data.spatial ? 540 : 1000,
       fill: 'forwards',

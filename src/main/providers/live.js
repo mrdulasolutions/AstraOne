@@ -48,9 +48,11 @@ function startLive({ apiKey, model, share, control, layout, currentApp, emit, us
   }
   // Wait for a frame from the existing stream. Don't collect another image or
   // report that a click worked merely because a later frame arrived.
-  function nextView(signal) {
+  let lastCapture = 0;
+  function nextView(signal, completedAt = Date.now()) {
     return new Promise((resolve) => {
-      const earliest = performance.now() + 125;
+      const afterCapture = completedAt + 125;
+      if (lastCapture >= afterCapture) return resolve(true);
       const finish = (arrived = false) => {
         clearTimeout(timeout);
         signal.removeEventListener('abort', abort);
@@ -60,8 +62,12 @@ function startLive({ apiKey, model, share, control, layout, currentApp, emit, us
       const abort = () => finish(false);
       const timeout = setTimeout(abort, 2400);
       signal.addEventListener('abort', abort, { once: true });
-      afterFrame = () => {
-        if (performance.now() >= earliest) finish(true);
+      afterFrame = (capturedAt) => {
+        if (
+          Date.now() >= afterCapture &&
+          (capturedAt === undefined || (capturedAt >= afterCapture && capturedAt <= Date.now()))
+        )
+          finish(true);
       };
     });
   }
@@ -215,12 +221,17 @@ function startLive({ apiKey, model, share, control, layout, currentApp, emit, us
                 'Already sent this input without verification. Check the result before continuing.',
               );
             dispatched = change;
-            const result = await useTool(tool.id, action, signal, intent);
+            // Accessibility context can take longer than a frame. Reuse a
+            // post-action frame already streamed during that read.
+            let completedAt;
+            const result = await useTool(tool.id, action, signal, intent, () => {
+              completedAt = Date.now();
+            });
             if (signal.aborted) return;
             if (fingerprint && result?.verified === false) uncertain.add(fingerprint);
             response = { result };
             if (change) {
-              const fresh = await nextView(signal);
+              const fresh = await nextView(signal, completedAt);
               response.view = fresh
                 ? 'A later display frame was sent. Verify the requested change before continuing.'
                 : 'No later frame yet. Do not repeat the input. Ask the user if still uncertain.';
@@ -241,7 +252,7 @@ function startLive({ apiKey, model, share, control, layout, currentApp, emit, us
   });
   return {
     stop,
-    input(kind, data) {
+    input(kind, data, capturedAt) {
       if (!ready || closed || socket.bufferedAmount > 2 << 20) return;
       if (kind === 'text') {
         interrupt();
@@ -253,7 +264,10 @@ function startLive({ apiKey, model, share, control, layout, currentApp, emit, us
       if (!bytes.length || bytes.length > (kind === 'audio' ? 64000 : 1024 * 1024)) return;
       const mimeType = kind === 'audio' ? 'audio/pcm;rate=16000' : 'image/jpeg';
       send({ realtimeInput: { [kind]: { data: bytes.toString('base64'), mimeType } } });
-      if (kind === 'video') afterFrame?.();
+      if (kind === 'video') {
+        if (Number.isSafeInteger(capturedAt) && capturedAt <= Date.now()) lastCapture = capturedAt;
+        afterFrame?.(capturedAt);
+      }
     },
   };
 }

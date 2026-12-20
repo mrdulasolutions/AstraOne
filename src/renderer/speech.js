@@ -123,6 +123,9 @@ function createSpeech({ changed, command, dictation, fail, idle, cancel }, bridg
       case 'error':
         error(event.error);
         break;
+      case 'prepare':
+        bridge.prepare?.();
+        break;
       case 'hearing':
         display('conversation');
         break;
@@ -148,7 +151,7 @@ function createSpeech({ changed, command, dictation, fail, idle, cancel }, bridg
           s.mode = 'conversation';
           display('conversation');
         } else stop();
-        command(event.text);
+        command(event.text, event.endpoint);
         break;
       case 'idle':
         standby();

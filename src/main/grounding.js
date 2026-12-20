@@ -72,7 +72,7 @@ function inputKey(args) {
     action === 'key' &&
     Array.isArray(modifiers) &&
     modifiers.includes('cmd') &&
-    ['b', 'i', 'u', 'v', 'x', 'w', 'n', 't'].includes(key);
+    ['b', 'i', 'u', 'v', 'x', 'w', 'n', 't', 'z'].includes(key);
   if (
     !shortcut &&
     !['click', 'rightClick', 'doubleClick', 'pressControl', 'type', 'fillField'].includes(action)

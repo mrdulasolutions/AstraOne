@@ -18,6 +18,10 @@ contextBridge.exposeInMainWorld('glass', {
   speechOptions: (options) => ipcRenderer.invoke('speech:options', options),
   speechStart: (id, multilingual) => ipcRenderer.send('speech:start', id, multilingual),
   speechInput: (id, packet) => ipcRenderer.send('speech:input', id, packet),
+  saveRoutine: (value) => ipcRenderer.invoke('glass:saveRoutine', value),
+  onChoosing: (fn) => listen('glass:choosing', fn),
+  pickControl: (id, text) => ipcRenderer.invoke('glass:pickControl', id, text),
+  prepare: () => ipcRenderer.send('glass:prepare'),
   onSpeech: (fn) => listen('speech:event', fn),
   onTalk: (fn) => listen('speech:hotkey', fn),
   prepareDisplay: (id, retry) => ipcRenderer.invoke('screen:prepare', id, retry),
@@ -42,7 +46,8 @@ contextBridge.exposeInMainWorld('glass', {
   startLive: (share, control, replaceId, sessionId) =>
     ipcRenderer.invoke('glass:startLive', { share, control, replaceId, sessionId }),
   endLive: (sessionId) => ipcRenderer.send('glass:endLive', sessionId),
-  liveInput: (kind, data, sessionId) => ipcRenderer.send('glass:liveInput', kind, data, sessionId),
+  liveInput: (kind, data, sessionId, capturedAt) =>
+    ipcRenderer.send('glass:liveInput', kind, data, sessionId, capturedAt),
   onLive: (fn) => listen('glass:live', fn),
   toggleVisibility: () => ipcRenderer.invoke('glass:toggleVisibility'),
   moveWindow: (dir) => ipcRenderer.invoke('glass:moveWindow', dir),
@@ -64,9 +69,10 @@ contextBridge.exposeInMainWorld('glass', {
   speakText: ({ text, voiceId }) => ipcRenderer.invoke('glass:speakText', { text, voiceId }),
   // —— Agent / router surface ——
   canPlan: (prompt) => ipcRenderer.invoke('glass:canPlan', prompt),
-  runAgent: ({ prompt, providerId, model, screenId, control, history }) =>
-    ipcRenderer.invoke('glass:runAgent', { prompt, providerId, model, screenId, control, history }),
-  approveToolCall: ({ callId, decision }) => ipcRenderer.invoke('glass:approveToolCall', { callId, decision }),
+  runAgent: ({ prompt, providerId, model, screenId, control, history, endpoint }) =>
+    ipcRenderer.invoke('glass:runAgent', { prompt, providerId, model, screenId, control, history, endpoint }),
+  approveToolCall: ({ callId, decision }) =>
+    ipcRenderer.invoke('glass:approveToolCall', { callId, decision }),
   cancelAgentRun: () => ipcRenderer.invoke('glass:cancelAgentRun'),
   getAuditLog: (limit) => ipcRenderer.invoke('glass:getAuditLog', { limit }),
   listTools: () => ipcRenderer.invoke('glass:listTools'),

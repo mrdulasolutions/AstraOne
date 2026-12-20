@@ -100,9 +100,12 @@ test('Short navigation uses explicit tab identity, never ordinal control guesses
     'Click the 2nd Show more button',
     'Click the second button in Aside',
     'Next tab and close it',
-    'Go back',
+    'Go back and close the tab',
   ])
     assert.equal(plan(line, aside), null);
+  for (const front of [undefined, 'unknown.browser', resolve('Finder').id, resolve('Safari').id])
+    assert.equal(plan('Go back', front), null);
+  assert.deepEqual(plan('Go back', aside), { action: 'key', app: 'Aside', key: '[', modifiers: ['cmd'] });
   assert.equal(plan('Next tab', resolve('Finder').id), null);
   assert.equal(plan('Click Next', aside).label, 'next');
 });

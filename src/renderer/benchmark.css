@@ -238,3 +238,70 @@
   width: 19px;
   height: 19px;
 }
+.practiceChoice {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 13px 15px;
+  border: 1px solid #e2e3f8;
+  border-radius: 12px;
+  background: linear-gradient(115deg, #f2f2ff, #f8f9ff);
+}
+.practiceChoice strong {
+  font-weight: 600;
+}
+.practiceChoice span {
+  margin-left: 6px;
+  font-size: 11px;
+  color: var(--good);
+}
+#practiceScope {
+  margin: 4px 0 0;
+  line-height: 1.4;
+}
+#runPractice {
+  flex: none;
+  border-color: #d1d3ef;
+  color: var(--mint);
+  font-weight: 570;
+  min-height: 35px;
+}
+#benchmark .benchmarkSimulation {
+  margin: 16px 0 7px 0;
+  color: var(--ink);
+  font-size: 13px;
+}
+#benchmarkTiming {
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  margin: 0 0 8px;
+}
+
+#lastTiming {
+  margin: 0 0 16px;
+  color: var(--muted);
+  font-size: 12px;
+}
+#lastTiming summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+#routine {
+  padding: 14px;
+  margin-bottom: 18px;
+}
+#routine p {
+  margin: 5px 0 12px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+#routine #routineNote {
+  margin: 12px 0 0;
+}
+#routine input {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  box-sizing: border-box;
+  height: 36px;
+}

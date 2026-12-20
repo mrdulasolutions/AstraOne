@@ -105,6 +105,7 @@ function createRouter(deps) {
     }
 
     const command = deps.plan?.(opts.prompt);
+    opts.trace?.routed(!!command);
     const steps = Array.isArray(command) ? command : [command];
     // Only the trusted local parser can return a sequence. Validate both
     // operations before the first approval. Models cannot queue a workflow.
@@ -463,6 +464,7 @@ function createRouter(deps) {
           if (!approved) {
             emit('tool:event', { runId, phase: 'awaiting_approval', ...descriptor });
             try {
+              opts.trace?.pause();
               const userDecision = await awaitApproval(descriptor, controller.signal);
               if (userDecision === 'approve' || userDecision === 'approve_server_session') {
                 approved = true;
@@ -479,6 +481,8 @@ function createRouter(deps) {
               }
             } catch (err) {
               approved = false;
+            } finally {
+              opts.trace?.resume();
             }
           }
 
@@ -529,6 +533,8 @@ function createRouter(deps) {
               callId,
               signal: controller.signal,
               bypass,
+              allowChoice: true,
+              trace: opts.trace,
               hasScreen: !!opts.screen && !textOnly(),
               // The standard path refreshes labels in parallel with its next
               // frame. Live and legacy callers still need a tool result summary.
@@ -536,6 +542,7 @@ function createRouter(deps) {
               intent: tool.id === 'astra.desktop' ? opts.prompt : undefined,
             });
             controller.signal.throwIfAborted();
+            if (tool.id === 'astra.desktop') opts.trace?.action(result?.verified);
             if (command && (typeof result?.verified !== 'boolean' || !result.message))
               throw Error('The app did not confirm the requested action.');
             if (tool.id === 'astra.desktop') {
@@ -586,6 +593,7 @@ function createRouter(deps) {
               verified,
             });
             if (command) {
+              if (steps.length === 1) deps.didLocal?.(tc.arguments, result);
               localResults.push(verified ? result.message : 'Unverified · ' + result.message);
               if (iter + 1 < steps.length) {
                 if (verified) continue;

@@ -44,9 +44,13 @@ const { startLive, probeLive } = require('./providers/live');
 const desktop = require('./tools/builtins/desktop');
 const { mark, clearGuide } = require('./guide');
 const { createSession } = require('./agents/session');
+const choices = require('./controlChoices').createChoices((value) => emitToRenderer('glass:choosing', value));
+let lastAction,
+  prepareForeground = () => {};
 let grantController = new AbortController();
 const inputSession = createSession({
   onChange: (enabled) => {
+    lastAction = undefined;
     grantController.abort();
     grantController = new AbortController();
     emitToRenderer('glass:bypass', enabled);
@@ -79,7 +83,14 @@ function currentApp() {
 const plan = nativeAccess
   ? (prompt) => {
       const front = currentApp();
-      return desktopCommands.planSequence(prompt, front) || desktopCommands.plan(prompt, front);
+      if (desktopCommands.routineRequest(prompt))
+        return desktopCommands.planRoutine(prompt, front, loadPrefs().asideRoutine);
+      const recent =
+        lastAction?.front === front && lastAction?.owner === feed && performance.now() < lastAction.until;
+      return (
+        desktopCommands.planSequence(prompt, front) ||
+        desktopCommands.plan(prompt, front, recent ? lastAction.args : undefined)
+      );
     }
   : null;
 let installedApps = [];
@@ -148,12 +159,14 @@ function serverAllowed(name, prefs = loadPrefs()) {
 }
 
 let menu, options;
-let acting = false;
+let acting = false,
+  resting;
 const actionPointer = require('./actionPointer').createActionPointer({
   getOptions: () => options,
   windowAnchor: nativeAccess?.windowAnchor,
   displayArea: () => (feed || live)?.area,
-  idleChanged: (active) => {
+  idleChanged: (active, point) => {
+    if (!active) resting = point;
     if (acting === active) return;
     acting = active;
     updateTrayMenu();
@@ -507,7 +520,7 @@ function showMainWindow(action = 'ask', click) {
   emitToRenderer('glass:menu', action);
 }
 function updateTrayMenu() {
-  menu?.refresh({ ...activity, acting, bypass: inputSession.active() }, options);
+  menu?.refresh({ ...activity, acting, resting, bypass: inputSession.active() }, options);
 }
 function selectedDisplay() {
   const id = feed?.display ?? live?.display ?? options.displayId;
@@ -703,6 +716,8 @@ function moveWin(dir) {
 }
 
 function cancelRun() {
+  lastAction = undefined;
+  choices.cancel();
   actionPointer.clear();
   const ok = agentRouter?.cancel();
   for (const resolve of pendingApprovals.values()) resolve('deny');
@@ -902,7 +917,7 @@ function awaitApprovalFromRenderer(descriptor, signal) {
   });
 }
 
-async function useDesktop(id, args, signal, origin, intent) {
+async function useDesktop(id, args, signal, origin, intent, afterAction) {
   const tool = toolRegistry.get(id);
   if (feed?.viewOnly || live?.viewOnly || displayRequest) throw Error('Direct display access is required.');
   desktop.validate(id, args);
@@ -935,8 +950,10 @@ async function useDesktop(id, args, signal, origin, intent) {
     const result = await tool.handler(args, {
       signal,
       bypass,
+      allowChoice: origin === 'live',
       hasScreen: !!feed || origin === 'live',
       contextual: origin === 'live',
+      afterAction,
       intent,
     });
     if (id === 'astra.desktop') verified = result?.verified;
@@ -975,6 +992,8 @@ function initAgentStack() {
     getDisplays: () => screen.getAllDisplays(),
   });
   const desktopEnv = {
+    chooseControl: (items, signal) =>
+      choices.chooseControl(items, AbortSignal.any([signal, grantController.signal])),
     currentApp,
     readVision: (args, signal) => vision.inspect(args, signal),
     actionPointer,
@@ -1011,9 +1030,65 @@ function initAgentStack() {
     },
     notify: (text) => emitToRenderer('glass:overlayMessage', { text }),
   };
+  let warmed,
+    warmUntil = 0;
+  prepareForeground = () => {
+    const owner = feed || live;
+    if (
+      !inputSession.active() ||
+      !(owner?.area || owner?.layout) ||
+      owner.viewOnly ||
+      displayRequest ||
+      !activity.screenReady ||
+      !activity.control ||
+      activity.settings ||
+      activity.approval ||
+      activity.choosing
+    )
+      return;
+    const bundle = nativeAccess?.frontBundle?.();
+    const target = desktopCommands.foreground(bundle);
+    if (
+      !target ||
+      (target.browser !== 'chromium' && target.name !== 'Pages') ||
+      (bundle === warmed && performance.now() < warmUntil) ||
+      !desktop.checkSequenceTarget(desktopEnv, target.name)
+    )
+      return;
+    warmed = bundle;
+    warmUntil = performance.now() + 2500;
+    const signals = [grantController.signal, external.signal];
+    if (owner.signal) signals.push(owner.signal);
+    void require('./tools/builtins/controls')
+      .warmUp(bundle, AbortSignal.any(signals))
+      .catch(() => {});
+  };
   desktop.register(toolRegistry, desktopEnv);
   agentRouter = createRouter({
-    plan,
+    plan:
+      plan &&
+      ((prompt) => {
+        const action = plan(prompt);
+        lastAction = undefined;
+        if (!action && desktopCommands.routineRequest(prompt))
+          throw Error(
+            'Open the target page in Aside and say “Run routine with Blue Ridge”. Set the labels in Shortcuts first.',
+          );
+        return action;
+      }),
+    didLocal(args, result) {
+      const front = currentApp();
+      if (!front || front !== desktopCommands.resolve(args.app)?.id) return;
+      // Retain only repeatable navigation, never typed text, clicks or destructive actions.
+      if (
+        (args.action === 'selectTab' && result?.verified && ['next', 'previous'].includes(args.tab)) ||
+        (args.action === 'key' &&
+          result?.dispatched === 'key' &&
+          ['pageup', 'pagedown', 'up', 'down', '=', '-'].includes(args.key))
+      ) {
+        lastAction = { args, front, owner: feed, until: performance.now() + 15000 };
+      }
+    },
     currentApp,
     checkSequenceTarget: (app) => desktop.checkSequenceTarget(desktopEnv, app),
     grantSignal: () => grantController.signal,
@@ -1098,7 +1173,9 @@ function setupIpc() {
       return;
     const wasDocked = activity.docked;
     const { openSize, ...status } = state;
+    const preparing = (status.listening && !activity.listening) || (status.liveBusy && !activity.liveBusy);
     activity = status;
+    if (preparing) prepareForeground();
     reportAccess();
     if (activity.docked && mainWindow.isVisible()) {
       moved = false;
@@ -1216,6 +1293,25 @@ function setupIpc() {
   });
   const fromMainFrame = (event) =>
     event.sender === mainWindow?.webContents && event.senderFrame === mainWindow.webContents.mainFrame;
+  ipcMain.handle('glass:saveRoutine', (event, value) => {
+    if (
+      !fromMainFrame(event) ||
+      !mainWindow.isVisible() ||
+      !activity.settings ||
+      agentRouter.isRunning() ||
+      live
+    )
+      return false;
+    const prefs = loadPrefs();
+    if (value === null) delete prefs.asideRoutine;
+    else {
+      const config = desktopCommands.routineSettings(value);
+      if (!config) return false;
+      prefs.asideRoutine = config;
+    }
+    savePrefs(prefs);
+    return true;
+  });
   ipcMain.handle('glass:cancelBenchmark', (event) => {
     if (fromMainFrame(event)) benchmarkController?.abort();
   });
@@ -1225,7 +1321,7 @@ function setupIpc() {
     if (benchmarkController || live || agentRouter.isRunning() || pendingApprovals.size)
       return { ok: false, error: 'Finish the active task or Live session first.' };
     const { id, model } = input || {};
-    const local = id === 'local';
+    const local = id === 'local' || id === 'practice';
     if (typeof id !== 'string' || (!local && (!Object.hasOwn(catalog, id) || catalog[id].cli)))
       return { ok: false, error: 'Choose a supported benchmark provider.' };
     if (!local && (typeof model !== 'string' || !/^[^\s\x00-\x1f\x7f]{1,150}$/.test(model)))
@@ -1236,13 +1332,16 @@ function setupIpc() {
     const controller = new AbortController();
     benchmarkController = controller;
     try {
-      const report = await runBenchmark({
-        id,
-        model: local ? '' : model,
-        provider: local ? undefined : providers[id],
-        apiKey,
-        signal: controller.signal,
-      });
+      const report =
+        id === 'practice'
+          ? await require('./practice').runPractice({ signal: controller.signal })
+          : await runBenchmark({
+              id,
+              model: local ? '' : model,
+              provider: local ? undefined : providers[id],
+              apiKey,
+              signal: controller.signal,
+            });
       return { ok: true, report };
     } catch {
       return {
@@ -1275,6 +1374,10 @@ function setupIpc() {
     } catch {
       return { error: 'Start the local server and load a model first.' };
     }
+  });
+  ipcMain.handle('glass:pickControl', (event, id, text) => fromMainFrame(event) && choices.pick(id, text));
+  ipcMain.on('glass:prepare', (event) => {
+    if (fromMainFrame(event)) prepareForeground();
   });
   ipcMain.handle('glass:bypass', async (_, enabled) => {
     if (!enabled) return inputSession.set(false);
@@ -1362,11 +1465,11 @@ function setupIpc() {
         control: !!control,
         layout: target.layout || target.area,
         currentApp,
-        useTool: (id, args, signal, intent) => {
+        useTool: (id, args, signal, intent, afterAction) => {
           if (live?.sessionId !== sessionId || signal.aborted) throw Error('This Live session ended.');
           if (displayRequest || live?.viewOnly)
             throw Error('Desktop actions need direct display access. Check Screen Recording in Permissions.');
-          return useDesktop(id, args, signal, 'live', intent);
+          return useDesktop(id, args, signal, 'live', intent, afterAction);
         },
         emit: (msg) => {
           if (live?.sessionId !== sessionId) return;
@@ -1390,10 +1493,10 @@ function setupIpc() {
       return { ok: false, error: err.message };
     }
   });
-  ipcMain.on('glass:liveInput', (event, kind, data, sessionId) => {
+  ipcMain.on('glass:liveInput', (event, kind, data, sessionId, capturedAt) => {
     if (event.sender !== mainWindow.webContents || live?.sessionId !== sessionId) return;
     if (kind === 'text' ? typeof data !== 'string' : !(data instanceof ArrayBuffer)) return;
-    live?.input(kind, data);
+    live?.input(kind, data, capturedAt);
   });
   ipcMain.on('glass:endLive', (event, sessionId) => {
     if (event.sender === mainWindow?.webContents && live?.sessionId === sessionId) live?.stop();
@@ -1413,6 +1516,7 @@ function setupIpc() {
         ]),
       ),
       liveModel: prefs.liveModel || liveModel,
+      asideRoutine: desktopCommands.routineSettings(prefs.asideRoutine),
       installedApps,
       bypassEnabled: inputSession.active(),
       platform: process.platform,
@@ -1630,8 +1734,10 @@ function setupIpc() {
         error: `No model id set for provider "${providerId}". Open ⚙ Settings and pick one.`,
       };
     }
+    const trace = require('./latency').timeline(payload.endpoint);
     try {
       const out = await agentRouter.run({
+        trace,
         backup: backupFor(prefs, providerId),
         providerId,
         model,
@@ -1640,9 +1746,9 @@ function setupIpc() {
         control: !!payload.control,
         history: Array.isArray(payload.history) ? payload.history : [],
       });
-      return { ok: true, ...out };
+      return { ok: true, ...out, timing: trace.finish(!out.needsAttention) };
     } catch (err) {
-      return { ok: false, error: err.message || String(err) };
+      return { ok: false, timing: trace.finish(false), error: err.message || String(err) };
     }
   });
 
@@ -2044,7 +2150,8 @@ else
     updateTrayMenu();
     app.on('activate', () => {
       if (!mainWindow || mainWindow.isDestroyed()) createWindow();
-      else if (!mainWindow.isVisible()) showMainWindow();
+      // macOS also activates this accessory app during Space, panel and
+      // permission transitions. Only an explicit open command shows the menu.
     });
   });
 

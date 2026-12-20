@@ -239,13 +239,16 @@ test('Live uses one approved named press, waits for the stream and refuses a sta
   // A second packet can arrive while the first command is awaiting a frame.
   receive({ toolCall: { functionCalls: [{ ...stale, id: '3' }] } });
   await new Promise((resolve) => setTimeout(resolve, 160));
-  live.input('video', [1, 2, 3]);
+  live.input('video', [1, 2, 3], Date.now() - 800);
   await tick();
   assert.ok(packets[1].realtimeInput.video);
-  const responses = packets[2].toolResponse.functionResponses;
+  assert.equal(packets.length, 2, 'An older frame cannot acknowledge a new press');
+  live.input('video', [1, 2, 3], Date.now());
+  await tick();
+  const responses = packets[3].toolResponse.functionResponses;
   assert.match(responses[0].response.view, /later display frame/);
   assert.match(responses[1].response.error, /Not performed/);
-  assert.match(packets[3].toolResponse.functionResponses[0].response.error, /Not performed/);
+  assert.match(packets[4].toolResponse.functionResponses[0].response.error, /Not performed/);
   assert.equal(actions.length, 1);
   live.stop();
 });
@@ -389,5 +392,31 @@ test('A new frame does not authorize duplicate Live typing, but a new user turn 
   type('next');
   await tick();
   assert.equal(calls.length, 2);
+  live.stop();
+});
+
+test('Live reuses the frame streamed during context verification without waiting for a second frame', async () => {
+  let release;
+  const checking = new Promise((r) => {
+    release = r;
+  });
+  const { live, packets, receive } = harness({
+    useTool: async (_id, _action, _signal, _intent, done) => {
+      done();
+      await checking;
+      return { verified: true, context: { controls: [] } };
+    },
+  });
+  receive({
+    toolCall: {
+      functionCalls: [{ name: 'astra_desktop', id: 'a', args: { action: 'newTab', app: 'Aside' } }],
+    },
+  });
+  await tick();
+  await new Promise((r) => setTimeout(r, 160));
+  live.input('video', [1, 2, 3], Date.now());
+  release();
+  await tick();
+  assert.match(packets.at(-1).toolResponse.functionResponses[0].response.view, /later display frame/);
   live.stop();
 });

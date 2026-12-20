@@ -29,9 +29,23 @@ function companion() {
     if (win && !win.isDestroyed()) win.hide();
     x = y = undefined;
   }
-  function update(show, options, pinDisplay) {
-    stop();
-    if (!show || !options.pointer) return;
+  let tracking, displayId;
+  function update(status, options, pinDisplay) {
+    if (!options.pointer || status.acting) {
+      tracking = null;
+      stop();
+      if (!options.pointer && win && !win.isDestroyed()) win.destroy();
+      return;
+    }
+    // Never tear down the companion for ordinary menu / microphone updates.
+    // Follow the Mac cursor only while idle. Hold position between tool calls.
+    const busy = status.live ? status.liveBusy : status.working;
+    const pinned = pinDisplay && screen.getAllDisplays().find((d) => d.id === options.displayId);
+    const resting = busy && status.resting;
+    const key = JSON.stringify([busy, resting, options.follow, options.speed, pinned?.id, options.displays]);
+    if (tracking === key && win && !win.isDestroyed() && timer) return;
+    tracking = key;
+    clearInterval(timer);
     if (!win || win.isDestroyed()) {
       loaded = false;
       win = new BrowserWindow({
@@ -48,22 +62,39 @@ function companion() {
       });
       win.setIgnoreMouseEvents(true);
       win.setContentProtection(true);
-      win.setAlwaysOnTop(true, 'floating');
+      win.setAlwaysOnTop(true, 'screen-saver');
       win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+      const view = win;
       win.once('ready-to-show', () => {
+        if (view !== win || view.isDestroyed()) return;
         loaded = true;
         if (timer) win.showInactive();
       });
-      void win.loadFile(join(__dirname, '../renderer/pointer.html'));
+      void win.loadFile(join(__dirname, '../renderer/pointer.html')).catch(() => {
+        if (!view.isDestroyed()) view.destroy();
+      });
     }
     const ease = { slow: 0.13, normal: 0.27, fast: 0.53 }[options.speed];
-    const pinned = pinDisplay && screen.getAllDisplays().find((d) => d.id === options.displayId);
+    const follow = options.follow && !busy;
     function move() {
+      if (!win || win.isDestroyed()) return;
       const mouse = screen.getCursorScreenPoint();
-      const nearby = screen.getDisplayNearestPoint(mouse);
-      const display = pinned || (options.follow ? nearby : screen.getPrimaryDisplay());
-      const target = position(mouse, display.workArea, options.follow && display.id === nearby.id);
-      const snap = x === undefined || Math.hypot(target.x - x, target.y - y) > 480;
+      const ref =
+        resting || (busy && Number.isFinite(x) ? { x: Math.round(x + 22), y: Math.round(y + 22) } : mouse);
+      const nearby = screen.getDisplayNearestPoint(ref);
+      const display = pinned || (follow || busy ? nearby : screen.getPrimaryDisplay());
+      const area = display.workArea;
+      const hold = busy && display.id === nearby.id;
+      const target = hold
+        ? resting
+          ? { x: resting.x + 8, y: resting.y + 8 }
+          : { x: x ?? mouse.x + 16, y: y ?? mouse.y + 13 }
+        : position(mouse, area, follow && display.id === nearby.id);
+      target.x = Math.max(area.x, Math.min(target.x, area.x + area.width - 44));
+      target.y = Math.max(area.y, Math.min(target.y, area.y + area.height - 44));
+      const snap =
+        displayId !== display.id || x === undefined || Math.hypot(target.x - x, target.y - y) > 480;
+      displayId = display.id;
       const blend = (a, b) => (snap || Math.abs(b - a) < 0.7 ? b : a + (b - a) * ease);
       const nx = blend(x, target.x),
         ny = blend(y, target.y);
@@ -73,8 +104,8 @@ function companion() {
       y = ny;
     }
     move();
-    if (loaded) win.showInactive();
-    timer = setInterval(move, options.follow ? 24 : 1500);
+    if (loaded && !win.isVisible()) win.showInactive();
+    timer = setInterval(move, follow ? 24 : 800);
     timer.unref();
   }
   return {
@@ -102,7 +133,7 @@ function createMenu({ command, panic, quit }) {
     const key = JSON.stringify([status, options]);
     if (previous === key) return;
     previous = key;
-    const { docked, working, sharing, mic, listening, bypass, live, approval } = status;
+    const { working, sharing, mic, listening, bypass, live, approval } = status;
     const index = options.displays?.findIndex((d) => d.id === options.displayId) ?? -1;
     const specific =
       sharing &&
@@ -111,6 +142,7 @@ function createMenu({ command, panic, quit }) {
       index >= 0 &&
       options.displays.length > 1;
     const label = [
+      status.choosing ? 'Choose 1–' + status.choosing : status.attention && !approval ? 'Check Astra' : '',
       bypass ? 'Bypass' : '',
       live
         ? status.liveReady
@@ -177,11 +209,7 @@ function createMenu({ command, panic, quit }) {
       { label: 'Stop and clear session', accelerator: 'CommandOrControl+Escape', click: panic },
       { label: 'Quit AstraOne', click: quit },
     ]);
-    pointer.update(
-      !status.acting && docked && !working && !listening && !approval && !live,
-      options,
-      specific,
-    );
+    pointer.update(status, options, specific);
   }
   return {
     refresh,

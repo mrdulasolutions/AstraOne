@@ -46,7 +46,9 @@ Astra can mark two to nine matching buttons for 15 seconds. Click a marker. With
 
 - “Click Show more under Summary in Aside then fill the Project name field with Blue Ridge.” Astra verifies the first step before looking for a uniquely labeled field in the same browser. In Ask first, approve each action separately. No form submission is requested.
 - “Go to the third tab.” With a supported Chromium browser in front, try “Next tab” and “Again”.
-- “Scroll down.” Follow with “A little more” or “The other way” within 15 seconds in the same browser and session. Only scrolling, zoom and relative tab changes support these follow-ups.
+- “Scroll down.” Follow with “A little more” or “The other way” within 30 seconds in the same browser window and session in 1.1. Only scrolling, zoom and tab navigation support these follow-ups.
+- “Select the second tab in Aside without switching apps.” Keep a single visible Aside window fully within one selected display. You can keep working in another app.
+- “What can I do here?” Try this in standard mode. Find the app guides in **Workspace** and edit named routines under **Shortcuts**.
 - When you change providers or end a shared Gemini Live session, review the destination and display. Choose **Resume sharing** to start a new direct stream or **Keep off** to continue without screen input. Full Bypass must be enabled again separately.
 - “Click Show more under AI Overview in Aside.” Astra looks for the named section on the page. If the section is missing from Accessibility, specify a different visible label.
 - “Switch to the next tab in Aside.” Astra checks the new active tab by ID. Numbered tabs start at one.

@@ -33,6 +33,10 @@ Everyday commands can run locally. For tasks that need a model, choose OpenAI, C
 
 Both installers are signed and notarized. Open **Apple menu → About This Mac** and look for **Chip** or **Processor**. Choose Apple silicon for any Apple M-series chip. [Seeing a macOS 28 compatibility warning?](docs/wiki/FAQ.md#why-does-macos-say-an-update-is-required)
 
+## In the 1.1 preview
+
+Keep writing in Pages and say **“Select the second tab in Aside without switching apps.”** Ask **“What can I do here?”** to explore 16 app guides. Save the steps you repeat in a browser and supply a different value each time. [Try the local candidate and see the new settings](docs/v1.1-plan.md#try-the-local-candidate). The public downloads above are still version 1.0.
+
 ## One command, two matching buttons
 
 Say **“Click Show more.”** If two buttons match, Astra can mark them on the page. Click a marker or say **“Number two”** with standard hands-free listening. Astra checks that the same control is still there before pressing it.
@@ -141,7 +145,7 @@ Model support for images and tools varies. [Compare providers](docs/wiki/Connect
 
 ## Try Astra before giving it a real task
 
-Open **Settings → Benchmark → Run practice**. Astra tries 16 requests in an isolated Chromium window. Watch how it handles duplicate buttons, delayed fields, disabled controls and focus changes. No microphone, personal windows or model credits are involved.
+Open **Settings → Benchmark → Run practice**. Version 1.0 tries 16 requests in an isolated Chromium window. The [1.1 preview](docs/v1.1-plan.md#read-the-benchmark) runs 74 requests across 30 scenarios. Watch how it handles duplicate buttons, delayed fields, disabled controls and focus changes. No microphone, personal windows or model credits are involved.
 
 <p align="center">
   <a href="docs/screenshots.md#benchmark"><img src="docs/screenshots/practice.png" width="490" alt="Practice results for eight paired scenarios, with verification times and zero model calls"></a>

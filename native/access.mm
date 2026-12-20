@@ -129,8 +129,8 @@ static napi_value windowAnchor(napi_env env, napi_callback_info info) {
     napi_get_null(env, &none);
     if (!AXIsProcessTrusted())
       return none;
-    size_t argc = 1;
-    napi_value argv[1];
+    size_t argc = 2;
+    napi_value argv[2];
     napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
     char target[256] = {};
     if (argc && napi_get_value_string_utf8(env, argv[0], target, sizeof(target), nullptr) != napi_ok)
@@ -161,6 +161,32 @@ static napi_value windowAnchor(napi_env env, napi_callback_info info) {
     napi_create_double(env, round(pos.y + MIN(26, size.height / 2)), &y);
     napi_set_named_property(env, result, "x", x);
     napi_set_named_property(env, result, "y", y);
+    // A short follow-up needs an exact window, not just the previous app.
+    // Match AX geometry to a single on-screen window. Refuse stacked twins.
+    bool pin = false;
+    if (argc == 2 && napi_get_value_bool(env, argv[1], &pin) == napi_ok && pin) {
+      CGWindowID match = kCGNullWindowID;
+      NSArray *windows = CFBridgingRelease(CGWindowListCopyWindowInfo(
+          kCGWindowListOptionOnScreenOnly, kCGNullWindowID));
+      for (NSDictionary *row in windows) {
+        if ([row[(__bridge NSString *)kCGWindowOwnerPID] intValue] != app.processIdentifier ||
+            [row[(__bridge NSString *)kCGWindowLayer] intValue] != 0)
+          continue;
+        CGRect bounds;
+        if (!CGRectMakeWithDictionaryRepresentation(
+                (__bridge CFDictionaryRef)row[(__bridge NSString *)kCGWindowBounds], &bounds) ||
+            !CGRectEqualToRect(CGRectIntegral(frame), CGRectIntegral(bounds)))
+          continue;
+        if (match != kCGNullWindowID) return none;
+        match = [row[(__bridge NSString *)kCGWindowNumber] unsignedIntValue];
+      }
+      if (!match) return none;
+      NSString *identity = [NSString stringWithFormat:@"%d:%u:%@", app.processIdentifier, match,
+                            NSStringFromRect(frame)];
+      napi_value key;
+      napi_create_string_utf8(env, identity.UTF8String, NAPI_AUTO_LENGTH, &key);
+      napi_set_named_property(env, result, "identity", key);
+    }
     return result;
   }
 }

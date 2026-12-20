@@ -67,6 +67,83 @@ function createBenchmarkPage(api) {
     return ms >= 1000 ? (ms / 1000).toFixed(2) + ' s' : Math.round(ms) + ' ms';
   }
 
+  function practiceSummary(report, timing, ordered) {
+    const { groups, trials, verified, requests, p95Ms } = report.summary;
+    const t = report.timings;
+    const stages = [
+      ['Ready', t.readinessMs],
+      ['Planning', t.routeMs],
+      ['Accessibility', t.accessMs],
+      ['Actions', t.applyMs],
+      ['Verification', t.verifyMs],
+    ];
+    const counts = choiceText(
+      'practiceCounts',
+      verified +
+        ' of ' +
+        trials +
+        ' variants passed · ' +
+        requests +
+        ' requests · ' +
+        time(p95Ms) +
+        ' per variant at the 95th percentile',
+    );
+    const times = choiceText(
+      'practiceStages',
+      stages.map(([label, value]) => label + ' ' + time(value)).join(' · '),
+    );
+    const scope = choiceText(
+      'practiceStages',
+      'Row times combine both variants. Total includes setup and resets. Routing checks stop before app control.',
+    );
+    const bar = choiceText('practiceFilters', '');
+    bar.setAttribute('role', 'group');
+    bar.setAttribute('aria-label', 'Filter practice results');
+    const filters = [
+      ['All', () => true],
+      ...groups.map((group) => [
+        group.name + ' ' + group.passed + '/' + group.total,
+        (row) => row.group === group.name,
+      ]),
+    ];
+    if (report.passed < report.total)
+      filters.push(['Failed ' + (report.total - report.passed), (row) => !row.passed]);
+    for (const [label, accept] of filters) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label;
+      button.setAttribute('aria-pressed', String(!bar.childElementCount));
+      button.setAttribute('aria-controls', 'benchmarkRows');
+      button.onclick = () => {
+        for (const option of bar.children) option.setAttribute('aria-pressed', String(option === button));
+        for (const [index, tr] of Array.from($('benchmarkRows').rows).entries())
+          tr.hidden = !accept(ordered[index]);
+      };
+      bar.append(button);
+    }
+    timing.append(counts, times, scope, bar);
+  }
+
+  function practiceDetail(detail, row) {
+    for (const [index, trial] of row.trials.entries()) {
+      const section = choiceText('practiceTrial', '');
+      const result = trial.passed ? 'Passed' : 'Failed';
+      section.append(
+        choiceText(
+          trial.passed ? 'passed' : 'failed',
+          'Variant ' + (index + 1) + ' · ' + result + ' · ' + time(trial.ms),
+        ),
+      );
+      for (const turn of trial.turns) {
+        const line = choiceText('practicePrompt', '');
+        line.append(choiceText('', turn.prompt), choiceText('turnTime', time(turn.ms)));
+        section.append(line);
+      }
+      if (trial.advice) section.append(choiceText('practiceAdvice', trial.advice));
+      detail.append(section);
+    }
+  }
+
   function render(report, name) {
     const { model, passed, total, medianMs, elapsedMs, calls, rows } = report;
     const windowTest = report.id === 'practice';
@@ -76,26 +153,17 @@ function createBenchmarkPage(api) {
     $('benchmarkName').textContent = 'Last run · ' + name + (simulated ? '' : ' · ' + model);
     const timing = $('benchmarkTiming');
     timing.hidden = !windowTest;
-    if (windowTest) {
-      const t = report.timings;
-      const stages = [
-        ['Window ready', t.readinessMs],
-        ['Routing', t.routeMs],
-        ['Accessibility', t.accessMs],
-        ['Page actions', t.applyMs],
-        ['Verification', t.verifyMs],
-      ];
-      timing.textContent =
-        stages.map(([label, value]) => label + ' ' + time(value)).join(' · ') +
-        '. Each row covers two phrasings. Total time includes setup and resets.';
-    }
+    timing.replaceChildren();
+    const ordered = windowTest ? rows.toSorted((a, b) => Number(a.passed) - Number(b.passed)) : rows;
+    if (windowTest) practiceSummary(report, timing, ordered);
+    $('benchmarkRows').closest('table').tHead.rows[0].cells[3].textContent = windowTest ? 'Variants' : 'Calls';
     $('benchmarkPassed').textContent = passed + ' / ' + total;
     $('benchmarkPassed').classList.toggle('perfect', passed === total);
     $('benchmarkMedian').textContent = untested === total ? '—' : time(medianMs);
     $('benchmarkTotal').textContent = time(elapsedMs);
     $('benchmarkCalls').textContent = String(calls);
     $('benchmarkRows').replaceChildren(
-      ...rows.map((row) => {
+      ...ordered.map((row) => {
         const tr = document.createElement('tr');
         const scenario = document.createElement('th');
         scenario.scope = 'row';
@@ -105,6 +173,7 @@ function createBenchmarkPage(api) {
           const title = document.createElement('summary');
           title.textContent = row.name;
           detail.append(title, choiceText('benchmarkDetail', row.detail));
+          if (windowTest) practiceDetail(detail, row);
           scenario.append(detail);
         } else scenario.textContent = row.name;
         tr.append(scenario);
@@ -113,7 +182,9 @@ function createBenchmarkPage(api) {
           : choiceText(row.passed ? 'passed' : 'failed', row.passed ? 'Pass' : 'Fail');
         tr.insertCell().append(status);
         tr.insertCell().textContent = skipped(row) ? '—' : time(row.ms);
-        tr.insertCell().textContent = String(row.calls);
+        tr.insertCell().textContent = windowTest
+          ? row.trials.filter((trial) => trial.passed).length + ' / ' + row.trials.length
+          : String(row.calls);
         return tr;
       }),
     );
@@ -124,7 +195,8 @@ function createBenchmarkPage(api) {
         ' of ' +
         total +
         ' scenarios passed.' +
-        (untested ? ' ' + untested + ' skipped.' : ''),
+        (untested ? ' ' + untested + ' skipped.' : '') +
+        (windowTest && passed < total ? ' See the failed scenarios first for suggested checks.' : ''),
     );
   }
 
@@ -214,6 +286,7 @@ function createBenchmarkPage(api) {
       available = null;
       results.hidden = true;
       $('benchmarkRows').replaceChildren();
+      $('benchmarkTiming').replaceChildren();
       model.value = '';
     },
   };

@@ -13,6 +13,7 @@
     <link rel="stylesheet" href="updates.css" />
     <link rel="stylesheet" href="choices.css" />
     <link rel="stylesheet" href="benchmark.css" />
+    <link rel="stylesheet" href="workspace.css" />
   </head>
   <body class="compact">
     <main class="pill-shell">
@@ -196,6 +197,8 @@
             <svg aria-hidden="true"><use href="assets/icons.svg#orbit" /></svg>Models</button
           ><button data-page="tools">
             <svg aria-hidden="true"><use href="assets/icons.svg#shield-check" /></svg>Permissions</button
+          ><button data-page="workspace">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 10h18M11 10v10"/></svg>Workspace</button
           ><button data-page="layout">
             <svg aria-hidden="true"><use href="assets/icons.svg#keyboard" /></svg>Shortcuts</button
           ><button data-page="privacy">
@@ -314,8 +317,8 @@
                 <strong>Practice window</strong>
                 <span>Offline</span>
                 <p id="practiceScope">
-                  Try 16 requests on buttons, fields and page tabs in a hidden Chromium window.
-                  This tests Chromium accessibility. Other apps and macOS Accessibility are outside the test.
+                  Try multi-step requests and recovery checks in a hidden Chromium window. Desktop routing
+                  checks use mock actions. Practice uses no macOS input, screen capture or microphone.
                 </p>
               </div>
               <button id="runPractice" aria-describedby="practiceScope">Run practice</button>
@@ -953,8 +956,47 @@
               <div class="acp-tool-list" id="acpToolList" hidden></div>
             </div>
           </section>
+          <section id="workspace" hidden>
+            <h2>Workspace</h2>
+            <div class="group">
+              <label class="setting"><span>Keep track of navigation
+                <em>For 30 seconds, say “A little more” or “Actually, the third tab” in the same window. A change of app or display ends the follow-up.</em></span>
+                <input id="continuity" type="checkbox" />
+              </label>
+              <div class="setting"><span id="workspaceStatus"></span><button id="forgetWorkspace">Clear context</button></div>
+            </div>
+            <p class="wsHint">Context stays in memory. During direct sharing with Full Bypass, Astra prepares supported apps as you switch. No window titles or document text are saved.</p>
+            <h3>App guides</h3>
+            <div class="wsProfile">
+              <label for="profileApp">Choose an app</label>
+              <select id="profileApp"></select>
+              <p id="profileSummary"></p>
+              <div id="profileExamples"></div>
+              <p id="profileVerification"></p>
+            </div>
+            <p class="wsHint">Ask “What can I do here?” for examples in the current app. Use standard voice or text.</p>
+          </section>
           <section id="layout" hidden>
             <h2>Shortcuts</h2>
+            <div class="wsTitle"><strong>Browser routines</strong><button id="newRoutine">New routine</button></div>
+            <p class="wsHint">Open a section and fill one field without submitting. Save labels on this Mac, then give a fresh value with standard voice or text.</p>
+            <div id="savedRoutines" class="group"></div>
+            <div id="suggestRoutine" class="setting group" hidden>
+              <span>Last verified workflow<em id="suggestionText"></em></span>
+              <button id="useSuggestion">Use labels</button>
+            </div>
+            <form id="routineEditor" class="group" hidden>
+              <label>Routine name<input id="routineName" required maxlength="36" placeholder="Project" /></label>
+              <label>Browser<select id="routineApp"></select></label>
+              <label>Button<select id="routineButton"></select></label>
+              <label>Section<input id="sectionLabel" required maxlength="48" placeholder="Summary" /></label>
+              <label>Field label<input id="fieldLabel" required maxlength="48" placeholder="Project name" /></label>
+              <p class="wsHint" id="routinePreview"></p>
+              <div class="wsActions"><button type="button" id="cancelRoutine">Cancel</button><button class="primary">Save routine</button></div>
+            </form>
+            <p id="routineStatus" role="status"></p>
+            <details class="legacyRoutine">
+            <summary>Quick routine for Aside</summary>
             <div class="group" id="routine">
               <strong>Aside routine</strong>
               <p>On the open page, press Show more in a section, verify the change and fill one field. Astra stops before submitting.</p>
@@ -966,6 +1008,8 @@
               </div>
               <p id="routineNote" role="status">Only the labels are saved on this Mac. Use standard voice or text.</p>
             </div>
+            </details>
+            <h3>Keyboard shortcuts</h3>
             <div class="shortcuts">
               <p>Send or redirect <kbd>Enter</kbd></p>
               <p>Talk from any app <kbd>⌘ Shift Space</kbd></p>
@@ -1033,6 +1077,7 @@
     <script src="settings.js"></script>
     <script src="benchmark.js"></script>
     <script src="../shared/commands.js"></script>
+    <script src="workspace.js"></script>
     <script src="overlay.js"></script>
     <script src="updates.js"></script>
   </body>

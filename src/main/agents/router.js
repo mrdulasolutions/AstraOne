@@ -124,6 +124,7 @@ function createRouter(deps) {
     }
     if (command && (opts.control === false || opts.screen?.viewOnly))
       throw Error('Desktop actions are off. Leave Guide mode and view-only sharing to control an app.');
+    const assertTarget = command && deps.bindLocal?.(opts.prompt, command);
     let providerId = opts.providerId || 'openrouter';
     let model = opts.model;
     let provider = providers[providerId];
@@ -272,6 +273,7 @@ function createRouter(deps) {
         text,
         iterations,
         ...(needsAttention ? { needsAttention: true } : {}),
+        ...(command && (Array.isArray(command) || command.action === 'fillField') ? { localOnly: true } : {}),
         ...(opts.backup && providerId === opts.backup.id ? { usedBackup: providerId } : {}),
       };
     }
@@ -528,7 +530,9 @@ function createRouter(deps) {
             return stoppedSequence();
           const t0 = Date.now();
           try {
+            if (assertTarget) assertTarget();
             const result = await tool.handler(tc.arguments || {}, {
+              assertTarget: assertTarget || undefined,
               runId,
               callId,
               signal: controller.signal,
@@ -594,6 +598,7 @@ function createRouter(deps) {
             });
             if (command) {
               if (steps.length === 1) deps.didLocal?.(tc.arguments, result);
+              else if (verified && iter === steps.length - 1) deps.didWorkflow?.(steps, opts.prompt);
               localResults.push(verified ? result.message : 'Unverified · ' + result.message);
               if (iter + 1 < steps.length) {
                 if (verified) continue;

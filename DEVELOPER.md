@@ -63,6 +63,8 @@ The [v1 plan](docs/v1-plan.md) tracks the trial. `src/main/grounding.js` ranks l
 
 The native worker can hold references to two through nine matching press targets for 15 seconds. Only a local or Live request can offer this choice. The renderer receives a request ID and count. An explicit selection must still pass a fresh scan and checks on identity, geometry, focus and ancestry. A stale choice cannot be used to press a replacement control.
 
+The workflow parser accepts the original Aside shortcut and named routines validated by `src/main/routines.js`. Workspace pins short navigation corrections and two-step workflows to a window and display session. Only a successfully verified pair can suggest reusable labels. App profiles in `src/shared/appSkills.js` guide ranking and prompt construction. They grant no permissions.
+
 The optional Aside routine stores a section and field label. The parser builds exactly two web-scoped operations from the saved labels and a fresh value. It uses the same approval and verification path as a spoken two-step command. A missing field can trigger another read, never a repeated press.
 
 ## Test matrix
@@ -74,6 +76,8 @@ The in-app **Run practice** benchmark uses an isolated hidden Chromium window an
 
 | Command | Coverage |
 | --- | --- |
+| `npm run test:practice` | 30 scenarios and 60 variants in hidden Chromium with no provider or real desktop input |
+| `npm run test:workspace` | Hidden Settings UI and preload with simulated IPC for app guides, saved routines and history isolation plus the real practice results view. Both hidden tests accept `ASTRA_ASAR` pointing to a packaged app.asar. |
 | `npm run benchmark:targets` | Generated controls on three mixed-scale layouts, comparing first-48 inclusion with ranked inclusion and checking point accuracy |
 | `ASTRA_SYNTHETIC_SPEECH=1 npm run check` | Include the optional macOS speech timing fixture. Install local speech models first. Measures audio time to a boundary, excluding recognition compute and task time. |
 | `npm run check` | Repository metadata and links, direct dependency licenses, Node unit tests |

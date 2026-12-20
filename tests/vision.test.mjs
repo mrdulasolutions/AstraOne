@@ -372,3 +372,32 @@ test(
     assert.equal(data.byteLength, 0, 'raw pixels transfer to the worker');
   },
 );
+
+test('Vision prepares once on generated pixels, then checks session validity before requesting a fresh crop', async () => {
+  const ipcMain = new EventEmitter();
+  let finish;
+  const owner = { id: 'test', display: 7, area: {x: 0, y: 0, width: 100, height: 100} };
+  const inputs = [], requests = [];
+  const webContents = {mainFrame:{},isDestroyed:()=>false,send:(channel)=>requests.push(channel)};
+  const service = createVision({
+    ipcMain, getWindow:()=>({webContents}), getOwner:()=>owner,
+    getDisplays:()=>[{id:7,bounds:owner.area}],
+    recognize(frame) { inputs.push(frame); return new Promise(resolve=>{finish=resolve;}); },
+  });
+  const first = service.prepare();
+  assert.equal(first,service.prepare());
+  await Promise.resolve();
+  assert.equal(inputs.length,1);
+  assert.equal(inputs[0].pixels.byteLength,320*96*4);
+  const abort=new AbortController();
+  const read=service.inspect({},abort.signal);
+  abort.abort();
+  await assert.rejects(read,{name:'AbortError'});
+  assert.deepEqual(requests,[]);
+  const second=service.inspect({});
+  owner.viewOnly=true;
+  finish([]);
+  assert.equal(await first,true);
+  await assert.rejects(second,/direct|changed/);
+  assert.deepEqual(requests,[]);
+});

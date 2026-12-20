@@ -18,6 +18,10 @@ function fixture(t, timeout) {
     exports.warmUp = bundle => bundle === 'com.google.Chrome';
     exports.control = (bundle, action, label, text, flag, animate, area, context, webOnly, choose) => {
       if (action !== 'pressControl') return !choose;
+      if (label === 'uncertain') {
+        animate(10,20);
+        return false;
+      }
       if (!choose) throw Error('Multiple controls match.');
       const options = [
         { number: 1, x: 331, y: 210, context: 'Reviews' },
@@ -124,4 +128,15 @@ test('Stop and selection timeout release a suspended worker even when the choose
     await assert.rejects(result, cancel ? /abort/i : /expired/);
     assert.equal(decision.aborted, true);
   }
+});
+
+test('Unverified presses are reported once and never replayed by the worker bridge', async (t) => {
+  const { control } = fixture(t);
+  let presses = 0;
+  const result = await control({ ...press, label: 'uncertain' }, front, new AbortController().signal, () => {
+    presses++;
+  });
+  assert.equal(presses, 1);
+  assert.equal(result.verified, false);
+  assert.match(result.message, /could not be verified/);
 });

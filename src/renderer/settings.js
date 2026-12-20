@@ -16,7 +16,7 @@ function describeModel(spec, id) {
       ' receives your request, recent messages, tool results and a frame from any shared display. Idle frames stay on this Mac.';
 }
 function displayOptions() {
-  for (const key of ['pointer', 'follow', 'annotations', 'showMarks']) $(key).checked = preferences[key];
+  for (const key of ['pointer', 'follow', 'annotations', 'showMarks', 'continuity']) $(key).checked = preferences[key];
   $('follow').disabled = !preferences.pointer;
   $('showMarks').disabled = !preferences.annotations;
   for (const b of document.querySelectorAll('[data-speed]')) {
@@ -54,6 +54,7 @@ async function changeOptions(changes) {
     feed.stop();
   }
   displayOptions();
+  if (Object.hasOwn(changes, 'continuity')) void workspacePage.refresh();
 }
 function engines() {
   for (const b of document.querySelectorAll('[data-engine]')) {
@@ -203,7 +204,7 @@ function wireSettings() {
   });
 
   displayOptions();
-  for (const key of ['pointer', 'follow', 'annotations', 'showMarks'])
+  for (const key of ['pointer', 'follow', 'annotations', 'showMarks', 'continuity'])
     $(key).onchange = () => changeOptions({ [key]: $(key).checked });
   for (const b of document.querySelectorAll('[data-speed]'))
     b.onclick = () => changeOptions({ speed: b.dataset.speed });

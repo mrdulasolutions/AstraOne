@@ -38,7 +38,7 @@ const aliases = [
     'select_tab',
     'selectTab',
     'Switch to a tab by position in Aside, Chrome, Brave or Edge. The browser verifies the active tab.',
-    ['app', 'tab'],
+    ['app', 'tab', 'background'],
     ['tab'],
   ),
 ];
@@ -110,6 +110,7 @@ function resolveCall(name, raw, frontId) {
       );
     args.action = alias.action;
   }
+  if (args.background === true && !args.app) throw Error('Name the browser for background tab control.');
   const front = commands.foreground(frontId);
   const website = /^google(?: search)?$/i.test(args.app);
   const closeShortcut =

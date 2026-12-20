@@ -291,6 +291,7 @@ struct AXSearch {
   NSString *context = @"";
   NSMutableArray *matches = [NSMutableArray array];
   NSMutableArray *options = nil;
+  NSMutableArray *documents = nil;
   CGRect pinnedFrame = CGRectNull;
   NSString *pinnedRole = nil;
   bool fields = false;
@@ -375,6 +376,7 @@ static NSString *scan(AXUIElementRef element, AXSearch &query, CGRect clip, bool
       return @"";
   }
   if ([role isEqual:@"AXWebArea"]) {
+    [query.documents addObject:(__bridge id)element];
     web = true;
     context = @"";
     source = nil;
@@ -447,6 +449,58 @@ static napi_value failure(napi_env env, const char *reason) {
 static bool sameNode(id oldNode, id newNode) {
   return oldNode && newNode && CFEqual((__bridge CFTypeRef)oldNode, (__bridge CFTypeRef)newNode);
 }
+static bool sameDocuments(NSArray *original, NSArray *now) {
+  if (!original.count || original.count != now.count)
+    return false;
+  for (NSUInteger i = 0; i < original.count; i++)
+    if (!sameNode(original[i], now[i]))
+      return false;
+  return true;
+}
+// Only a missing, explicitly web-scoped label can recover from delayed
+// rendering. A changed window or web document invalidates the observation.
+static bool findNamedControl(AXUIElementRef app, id window, AXSearch &q) {
+  if (q.webOnly)
+    q.documents = [NSMutableArray array];
+  scan((__bridge AXUIElementRef)window, q, q.area);
+  if (!q.documents.count || q.incomplete || q.matches.count)
+    return true;
+  NSArray *original = [q.documents copy];
+  double end = MIN(q.deadline, NSProcessInfo.processInfo.systemUptime + .85);
+  for (double delay : {.045, .095, .19, .32}) {
+    if (cancelled(q) || NSProcessInfo.processInfo.systemUptime + delay > end)
+      break;
+    [NSThread sleepForTimeInterval:delay];
+    if (cancelled(q) || !sameNode(window, attribute(app, kAXFocusedWindowAttribute)) ||
+        ![attribute(app, kAXFrontmostAttribute) isEqual:@YES])
+      return false;
+    [q.documents removeAllObjects];
+    q.remaining = maxControlNodes;
+    scan((__bridge AXUIElementRef)window, q, q.area);
+    if (q.incomplete)
+      break;
+    if (!sameDocuments(original, q.documents))
+      return false;
+    if (q.matches.count)
+      break;
+  }
+  return !cancelled(q);
+}
+
+enum class AXProof { None, Expanded, Selected, Checked, Caption, Text };
+struct StableProof {
+  AXProof last = AXProof::None;
+  double since = 0;
+  bool observed(AXProof proof, double now) {
+    if (proof != last) {
+      last = proof;
+      since = now;
+      return false;
+    }
+    return proof != AXProof::None && now - since >= .055;
+  }
+};
+
 // Refresh state on relevant notifications. Some editors never post changes,
 // so also sample with bounded backoff. A notification is not proof of success.
 class AXChanges {
@@ -496,7 +550,7 @@ public:
     double delay = .018;
     while (valid()) {
       if (check())
-        return true;
+        return valid();
       const auto wait = MIN(delay, end - NSProcessInfo.processInfo.systemUptime);
       if (wait <= 0)
         break;
@@ -508,11 +562,20 @@ public:
     }
     return false;
   }
+  // Sample twice across a settling interval. No input occurs during recovery,
+  // including when the app timed out while acknowledging the original write.
+  template <typename Valid, typename Read> bool confirm(double seconds, Valid valid, Read read) {
+    StableProof proof;
+    return until(seconds, valid, [&]() {
+      AXProof observation = read();
+      return proof.observed(observation, NSProcessInfo.processInfo.systemUptime);
+    });
+  }
 };
 
 // Validate the exact AX ancestry again after animations and focus changes.
 // If a view was reparented or a heading replaced, never follow it.
-static bool unchanged(AXUIElementRef node, const AXSearch &q) {
+static bool unchanged(AXUIElementRef node, const AXSearch &q, bool checkLabel = true) {
   NSDictionary *a = metadata(node);
   if (unsafeNode(a) || [a[@"AXEnabled"] isEqual:@NO])
     return false;
@@ -523,7 +586,7 @@ static bool unchanged(AXUIElementRef node, const AXSearch &q) {
     return CGRectIsInfinite(q.area) || within(q.area, boundsOf(a));
   if (!(q.fields ? fieldRole(a[@"AXRole"]) : buttonRole(a[@"AXRole"])) ||
       !within(q.matchedClip, boundsOf(a)) ||
-      !labelMatches(controlLabel(node, q.matchedClip, !q.fields), q.label))
+      (checkLabel && !labelMatches(controlLabel(node, q.matchedClip, !q.fields), q.label)))
     return false;
   AXUIElementRef child = node;
   bool web = false;
@@ -644,6 +707,33 @@ static bool toggled(NSDictionary *before, NSDictionary *after, NSString *key) {
   return [before[key] isKindOfClass:NSNumber.class] && [after[key] isKindOfClass:NSNumber.class] &&
          ![before[key] isEqual:after[key]];
 }
+// A transient spinner, arbitrary rename or focused button is not evidence of
+// success. Prefer explicit AX state over fallback disclosure captions.
+static AXProof pressProof(NSDictionary *before, NSDictionary *after, NSString *role,
+                          NSString *label, NSString *updated) {
+  NSString *from = cleanLabel(label).lowercaseString;
+  NSDictionary *pairs = @{@"show more": @"show less", @"see more": @"see less",
+                          @"read more": @"read less", @"expand": @"collapse",
+                          @"show details": @"hide details"};
+  NSString *inverse = pairs[from];
+  bool opens = inverse != nil;
+  if (!inverse)
+    inverse = [pairs allKeysForObject:from].firstObject;
+  if (inverse && [after[@"AXExpanded"] isKindOfClass:NSNumber.class] &&
+      [after[@"AXExpanded"] boolValue] != opens)
+    return AXProof::None;
+  if (toggled(before, after, @"AXExpanded"))
+    return AXProof::Expanded;
+  if (([role isEqual:@"AXCheckBox"] || [role isEqual:@"AXRadioButton"]) &&
+      toggled(before, after, @"AXValue"))
+    return AXProof::Checked;
+  if (([role isEqual:@"AXTab"] || [role isEqual:@"AXRadioButton"]) &&
+      toggled(before, after, @"AXSelected"))
+    return AXProof::Selected;
+  if (inverse && !before[@"AXExpanded"] && labelMatches(updated, inverse))
+    return AXProof::Caption;
+  return AXProof::None;
+}
 static bool settable(AXUIElementRef node, CFStringRef key) {
   Boolean writable = false;
   return AXUIElementIsAttributeSettable(node, key, &writable) == kAXErrorSuccess && writable;
@@ -735,19 +825,8 @@ static napi_value control(napi_env env, napi_callback_info info) {
     if (press && argc >= 10 && napi_typeof(env, argv[9], &choiceType) == napi_ok && choiceType == napi_function)
       query.options = [NSMutableArray array];
     if (label.length) {
-      scan((__bridge AXUIElementRef)window, query, query.area);
-      // An expanding section can reveal its field after AX reports the
-      // disclosure change. Retry a missing label only, never an input.
-      double until = NSProcessInfo.processInfo.systemUptime + .85;
-      while (query.fields && query.webOnly && !query.incomplete && !query.matches.count &&
-             !cancelled(query) && NSProcessInfo.processInfo.systemUptime < until) {
-        [NSThread sleepForTimeInterval:.10];
-        if (cancelled(query) || !sameNode(window, attribute(app, kAXFocusedWindowAttribute)) ||
-            NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier != pid)
-          return failure(env, "The target changed. No input was sent.");
-        query.remaining = maxControlNodes;
-        scan((__bridge AXUIElementRef)window, query, query.area);
-      }
+      if (!findNamedControl(app, window, query))
+        return failure(env, "The target changed during inspection. No input was sent.");
       if (query.incomplete)
         return failure(env, "The accessibility scan was incomplete. No action was taken.");
       if (query.matches.count > 1 && query.options) {
@@ -821,18 +900,22 @@ static napi_value control(napi_env env, napi_callback_info info) {
         return failure(env, "The selected button changed. No press was sent.");
       if (!current())
         return failure(env, "Focus changed before pressing the control.");
-      if (AXUIElementPerformAction(node, kAXPressAction) != kAXErrorSuccess)
+      AXError result = AXUIElementPerformAction(node, kAXPressAction);
+      if (result != kAXErrorSuccess && result != kAXErrorCannotComplete)
         return failure(env, "Could not confirm a press. Check the control before retrying.");
-      return boolean(env, changes.until(1.4, current, [&]() {
+      // After the press a disclosure can resize. Its original identity,
+      // ancestry, visible clip and requested section still have to match.
+      query.pinnedFrame = CGRectNull;
+      return boolean(env, changes.confirm(1.4, current, [&]() {
         NSDictionary *a = metadata(node);
         if (unsafeNode(a) || ![a[@"AXRole"] isEqual:role] || !within(query.matchedClip, boundsOf(a)))
-          return false;
+          return AXProof::None;
         NSDictionary *after = batch(node, keys);
-        for (NSString *key in keys)
-          if (toggled(prior, after, key))
-            return true;
-        NSString *updated = cleanLabel(controlLabel(node, query.matchedClip, true));
-        return updated.length && !labelMatches(updated, label);
+        if (!after)
+          return AXProof::None;
+        NSString *updated = !prior[@"AXExpanded"] ? controlLabel(node, query.matchedClip, true) : nil;
+        AXProof proof = pressProof(prior, after, role, label, updated);
+        return proof != AXProof::None && unchanged(node, query, false) ? proof : AXProof::None;
       }));
     }
     bool replace = label.length > 0;
@@ -862,7 +945,9 @@ static napi_value control(napi_env env, napi_callback_info info) {
     CFIndex offset = replace ? kCFNotFound : caretOffset(node);
     auto inserted = [&]() {
       return offset >= 0 &&
-             changes.until(1.25, focused, [&]() { return confirmedInsertion(node, offset, text); });
+             changes.confirm(1.25, focused, [&]() {
+               return confirmedInsertion(node, offset, text) ? AXProof::Text : AXProof::None;
+             });
     };
     // AX setters avoid keystroke shortcuts. Documents that only expose a caret
     // get Unicode keyboard input addressed to the original process.
@@ -872,11 +957,13 @@ static napi_value control(napi_env env, napi_callback_info info) {
       if (!focused())
         return failure(env, "Focus changed before typing.");
       AXError result = AXUIElementSetAttributeValue(node, key, (__bridge CFStringRef)text);
-      if (result != kAXErrorSuccess)
+      if (result != kAXErrorSuccess && result != kAXErrorCannotComplete)
         return failure(env, "Text insertion was not confirmed. Check the field before retrying.");
       if (replace)
-        return boolean(env, changes.until(1.25, focused, [&]() {
-          return [attribute(node, kAXValueAttribute) isEqual:text];
+        return boolean(env, changes.confirm(1.25, focused, [&]() {
+          return unchanged(node, query, false) && [attribute(node, kAXValueAttribute) isEqual:text]
+                     ? AXProof::Text
+                     : AXProof::None;
         }));
       return boolean(env, inserted());
     }

@@ -393,6 +393,7 @@ app
       if (page === 'voice') await until('systemVoices.length>0');
       await shot(page);
       if (page === 'layout') {
+        await run('document.querySelector(".legacyRoutine").open=true');
         await run('$("routineSection").value="Summary"; $("routineField").value="Project name"');
         await click('saveRoutine');
         await until('!$("clearRoutine").hidden');
@@ -457,8 +458,14 @@ app
         assert.equal(sources, captures);
         await shot('benchmark-results');
         await click('runPractice');
-        await until('!$("benchmarkResults").hidden && $("benchmarkRows").rows.length>=6', 15000);
-        assert.equal(await run('$("benchmarkPassed").textContent'), '8 / 8');
+        await until('!$("benchmarkResults").hidden && $("benchmarkRows").rows.length>=20', 15000);
+        const scenarioCount = await run('$("benchmarkRows").rows.length');
+        assert.equal(await run('$("benchmarkPassed").textContent'), scenarioCount + ' / ' + scenarioCount);
+        assert.match(await run('$("benchmarkTiming").textContent'), /Routing only/);
+        assert.equal(await run('$("benchmarkRows").querySelectorAll(".practiceTrial").length'), scenarioCount * 2);
+        await run('document.querySelector(".practiceFilters button:last-child").click()');
+        assert.equal(await run('Array.from($("benchmarkRows").rows).filter(r => !r.hidden).length'), 8);
+        await run('document.querySelector(".practiceFilters button:first-child").click()');
         assert.equal(await run('$("benchmarkCalls").textContent'), '0');
         assert.equal(requests.length, calls);
         assert.equal(sources, captures);

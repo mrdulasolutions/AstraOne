@@ -5,7 +5,8 @@ const { Worker } = require('node:worker_threads');
 const { isDeepStrictEqual } = require('node:util');
 
 const { position, inspectionTargets, inside } = require('../../displayLayout');
-const { resolve: resolveApp, foreground, skillFor } = require('../../../shared/commands');
+const { resolve: resolveApp, foreground } = require('../../../shared/commands');
+const { guidanceFor: skillFor } = require('../../../shared/appSkills');
 const { shortlist } = require('../../grounding');
 const marks = ['circle', 'highlight', 'point'];
 const finderActions = ['openFolder', 'revealItem', 'findFiles'];
@@ -98,6 +99,11 @@ const definitions = [
         maxLength: 120,
         description: 'Exact accessibility label for pressControl or fillField.',
       },
+      background: {
+        type: 'boolean',
+        description:
+          'For newTab, selectTab or closeTab, true requires a named Chromium browser with one existing background window on a permitted display.',
+      },
       tab: {
         type: 'string',
         maxLength: 8,
@@ -173,12 +179,19 @@ function validate(id, args) {
   }
   if (!mark && (args.region !== undefined || args.displayId !== undefined))
     throw Error('Invalid inspection scope.');
+  if (
+    args.background !== undefined &&
+    (typeof args.background !== 'boolean' ||
+      !['newTab', 'selectTab', 'closeTab'].includes(a) ||
+      resolveApp(args.app)?.browser !== 'chromium')
+  )
+    throw Error('Background control requires a named Chromium browser tab action.');
   if (a === 'selectTab') {
     if (
       resolveApp(args.app)?.browser !== 'chromium' ||
       typeof args.tab !== 'string' ||
       !/^(next|previous|first|last|[1-9]\d?)$/.test(args.tab) ||
-      Object.keys(args).some((k) => !['action', 'app', 'tab'].includes(k))
+      Object.keys(args).some((k) => !['action', 'app', 'tab', 'background'].includes(k))
     )
       throw Error('Choose a Chromium browser and tab position.');
     return;
@@ -204,11 +217,12 @@ function validate(id, args) {
   }
   const named = a === 'activateApp' || a === 'newTab' || a === 'newDocument' || a === 'closeTab';
   if (
-    a === 'closeTab' &&
-    (resolveApp(args.app)?.browser !== 'chromium' ||
-      Object.keys(args).some((k) => !['app', 'action'].includes(k)))
+    ['newTab', 'closeTab'].includes(a) &&
+    Object.keys(args).some((k) => !['app', 'action', 'background'].includes(k))
   )
-    throw Error('closeTab takes only the browser app and closes its active tab.');
+    throw Error('Provide only the browser name and optional background mode.');
+  if (a === 'closeTab' && resolveApp(args.app)?.browser !== 'chromium')
+    throw Error('closeTab requires a Chromium browser.');
   if (
     a === 'newDocument' &&
     (resolveApp(args.app)?.name !== 'Pages' || Object.keys(args).some((k) => !['action', 'app'].includes(k)))
@@ -300,11 +314,14 @@ function preview(args) {
   const name = resolveApp(args.app)?.name;
   if (args.action === 'newDocument')
     return 'Create one unsaved document from Blank in Pages. macOS may ask for Automation access.';
-  if (args.action === 'selectTab') return 'Select tab ' + args.tab + ' in ' + name + '.';
+  const browser = name + (args.background ? ' in the background' : '');
+  if (args.action === 'selectTab') return 'Select tab ' + args.tab + ' in ' + browser + '.';
   if (closesTab(args))
-    return 'Close the active tab in ' + name + ' and verify the other tabs remain. The last tab stays open.';
+    return (
+      'Close the active tab in ' + browser + ' and verify the other tabs remain. The last tab stays open.'
+    );
   if (opensTab(args))
-    return 'Open and verify a new tab in ' + name + '. macOS may ask for Automation access.';
+    return 'Open and verify a new tab in ' + browser + '. macOS may ask for Automation access.';
   if (args.action === 'activateApp') return 'Bring ' + name + ' to the foreground.';
   const destination =
     (args.context ? ' under “' + args.context + '”' : '') +
@@ -364,10 +381,36 @@ function checkWindow(env, app, required = true) {
     throw Error('Focus the target window on the selected display or switch displays before continuing.');
 }
 
+// Keep a scope snapshot across dispatch. Switching to another feed (even on
+// the same display), a private picker, or a changed layout invalidates it.
+function tabScope(env, args) {
+  const read = () => (env.tabScope ? env.tabScope() : { bounds: env.displayArea?.() || env.bounds?.() });
+  const initial = read();
+  if (!initial || (env.tabScope && !initial.bounds) || initial.owner?.signal?.aborted)
+    throw Error('Choose an available display for browser control. No tab action was sent.');
+  const area = structuredClone(initial.bounds);
+  const owner = initial.owner;
+  const front = env.currentApp?.();
+  if (args.background && front === resolveApp(args.app)?.id)
+    throw Error('The requested browser is already active. No background action was sent.');
+  const scopeCurrent = () => {
+    const now = read();
+    return (
+      !!now &&
+      now.owner === owner &&
+      !owner?.signal?.aborted &&
+      isDeepStrictEqual(area, now.bounds) &&
+      (!front || env.currentApp() === front)
+    );
+  };
+  return { area, options: { background: args.background === true, scopeCurrent } };
+}
+
 async function execute(args, env, signal, bypass = false, allowChoice = false, trace) {
   validate('astra.desktop', args);
   if (bypass && env.grantSignal) signal = AbortSignal.any([signal, env.grantSignal()]);
   signal.throwIfAborted();
+  env.assertTarget?.();
   if (args.action === 'inspectText' || args.action === 'locateText') {
     if (!env.readVision) throw Error('Text inspection requires a direct shared display on macOS.');
     const result = await env.readVision(args, signal);
@@ -407,8 +450,11 @@ async function execute(args, env, signal, bypass = false, allowChoice = false, t
     if (!target) throw Error('Could not identify the target window. No input was sent.');
   }
   const app = resolveApp(finderActions.includes(args.action) ? 'Finder' : args.app);
+  // AX may not expose a focused window in a background browser. If it
+  // does, reject a scope mismatch early. The script always checks bounds.
   if (app && !finderActions.includes(args.action) && args.action !== 'newDocument')
-    checkWindow(env, args.app, closesTab(args) || args.action === 'selectTab');
+    checkWindow(env, args.app, false);
+  const tab = opensTab(args) || closesTab(args) || args.action === 'selectTab' ? tabScope(env, args) : null;
   // Never pass keystrokes, typed content or inspection results to the overlay.
   const begin = (point) =>
     env.actionPointer?.begin(
@@ -425,7 +471,7 @@ async function execute(args, env, signal, bypass = false, allowChoice = false, t
   const namedPress = args.action === 'pressControl';
   let visual = namedPress ? null : begin(point);
   const beforePress =
-    namedPress && (env.actionPointer || trace)
+    namedPress && (env.actionPointer || trace || env.assertTarget)
       ? async (center) => {
           signal.throwIfAborted();
           const area = env.displayArea?.();
@@ -434,6 +480,7 @@ async function execute(args, env, signal, bypass = false, allowChoice = false, t
           visual = begin(center);
           if (visual) await visual.landed;
           signal.throwIfAborted();
+          env.assertTarget?.();
           trace?.mark('Press requested');
         }
       : undefined;
@@ -443,8 +490,9 @@ async function execute(args, env, signal, bypass = false, allowChoice = false, t
     if (visual && point) await visual.landed;
     else if (visual) void Promise.resolve(visual.landed).catch(() => {});
     signal.throwIfAborted();
+    env.assertTarget?.();
     trace?.mark('Action started');
-    const result = await dispatch(args, env, signal, bypass, point, target, beforePress, allowChoice);
+    const result = await dispatch(args, env, signal, bypass, point, target, beforePress, allowChoice, tab);
     signal.throwIfAborted();
     visual?.finish(result?.verified === true ? 'verified' : args.action === 'inspect' ? 'read' : 'sent');
     return result;
@@ -454,16 +502,17 @@ async function execute(args, env, signal, bypass = false, allowChoice = false, t
   }
 }
 
-async function dispatch(args, env, signal, bypass, point, target, beforePress, allowChoice) {
+async function dispatch(args, env, signal, bypass, point, target, beforePress, allowChoice, tab) {
   if (finderActions.includes(args.action)) return env.applications.finder(args, signal);
   if (args.action === 'newDocument') return env.applications.newDocument(signal);
-  if (closesTab(args) || opensTab(args)) checkWindow(env, args.app, closesTab(args));
+  if (closesTab(args) || opensTab(args)) checkWindow(env, args.app, false);
   if (args.action === 'selectTab') {
-    checkWindow(env, args.app);
-    return env.applications.selectTab(args.app, args.tab, signal, env.displayArea?.());
+    checkWindow(env, args.app, false);
+    env.assertTarget?.();
+    return env.applications.selectTab(args.app, args.tab, signal, tab.area, tab.options);
   }
-  if (closesTab(args)) return env.applications.closeTab(args.app, signal, env.displayArea?.());
-  if (opensTab(args)) return env.applications.newTab(args.app, signal, env.displayArea?.());
+  if (closesTab(args)) return env.applications.closeTab(args.app, signal, tab.area, tab.options);
+  if (opensTab(args)) return env.applications.newTab(args.app, signal, tab.area, tab.options);
   if (args.action === 'activateApp') return env.applications.activate(args.app, signal);
   const lostFocus = () => args.app && !env.applications.isFront(args.app);
   if (!env.access())
@@ -475,15 +524,14 @@ async function dispatch(args, env, signal, bypass, point, target, beforePress, a
       await pause(3000, null, { signal });
     }
     signal.throwIfAborted();
+    env.assertTarget?.();
     if (lostFocus()) throw Error('The target app lost focus. No input was sent.');
     if (env.focused()) throw new Error('No destination selected. Switch apps after approving.');
     checkWindow(env, args.app);
     if (args.action === 'inspect') {
-      const snapshot = await (env.readControls || inspect)(
-        signal,
-        resolveApp(args.app)?.id,
-        env.displayArea?.(),
-      );
+      const id = resolveApp(args.app)?.id || env.currentApp?.();
+      const observedApp = foreground(id) || { id };
+      const snapshot = await (env.readControls || inspect)(signal, id, env.displayArea?.());
       signal.throwIfAborted();
       if (lostFocus()) throw Error('The target app lost focus. Inspection stopped.');
       checkWindow(env, args.app);
@@ -491,8 +539,13 @@ async function dispatch(args, env, signal, bypass, point, target, beforePress, a
         ? { ...snapshot, controls: snapshot.controls.filter((control) => control.web === true) }
         : snapshot;
       if (!env.bounds) return result;
-      const skill = skillFor(args.app || result.app);
-      if (args.query) return { app: result.app, skill, ...shortlist(result, env.bounds(), args.query) };
+      const skill = skillFor(observedApp, args.query);
+      if (args.query)
+        return {
+          app: result.app,
+          skill,
+          ...shortlist(result, env.bounds(), args.query, undefined, observedApp),
+        };
       const mapped = inspectionTargets(result, env.bounds());
       if (env.displayArea?.()) mapped.controls = mapped.controls.filter((c) => c.target);
       return skill ? { ...mapped, skill } : mapped;
@@ -504,6 +557,7 @@ async function dispatch(args, env, signal, bypass, point, target, beforePress, a
     ) {
       if (!env.applications?.control) throw Error('Accessibility controls require macOS.');
       const choose = allowChoice === true && args.action === 'pressControl' ? env.chooseControl : undefined;
+      env.assertTarget?.();
       return env.applications.control(args, signal, beforePress, env.displayArea?.(), choose);
     }
   }
@@ -518,18 +572,21 @@ async function dispatch(args, env, signal, bypass, point, target, beforePress, a
       if (lostFocus() || env.focused() || driver.getActiveWindow() !== target)
         throw new Error('Typing stopped because focus changed.');
       checkWindow(env, args.app);
+      env.assertTarget?.();
       driver.typeString(ch);
       await pause(5, null, { signal });
     }
   } else if (args.action === 'key') {
     if (lostFocus()) throw Error('The target app lost focus. No key was sent.');
     checkWindow(env, args.app);
+    env.assertTarget?.();
     if (args.modifiers?.length) driver.keyTap(args.key, args.modifiers);
     else driver.keyTap(args.key);
   } else {
     const p = position(args, env.bounds());
     if (p.x !== point.x || p.y !== point.y) throw Error('The display changed. No input was sent.');
     if (env.covered(p)) throw new Error('Move AstraOne away from the target and retry.');
+    env.assertTarget?.();
     if (env.pointerEvent) {
       env.pointerEvent(p.x, p.y, target, args.action, args.amount || 0);
       return { dispatched: args.action, verified: false };
@@ -618,9 +675,9 @@ async function observeForeground(env, signal, intent) {
     const snapshot = await Promise.race([(env.readControls || inspect)(stop, app.id, scope.area), cancelled]);
     if (stop.aborted || !Array.isArray(snapshot?.controls)) return null;
     if (!isDeepStrictEqual(before, targetScope(env, app, true))) return null;
-    const ranked = shortlist(snapshot, before.area || before.bounds, intent, 12);
+    const ranked = shortlist(snapshot, before.area || before.bounds, intent, 12, app);
     if (stop.aborted || performance.now() >= deadline) return null;
-    return { app: app.name, skill: skillFor(app), ...ranked };
+    return { app: app.name, skill: skillFor(app, intent), ...ranked };
   } catch {
     return null;
   } finally {
@@ -632,6 +689,12 @@ async function observeForeground(env, signal, intent) {
 // A model working in a shared session can orient itself after opening an app.
 // Never activate an app to fetch context. Drop the entire result on focus loss.
 async function withAppContext(args, result, env, signal, intent) {
+  if (
+    result?.background ||
+    args.background ||
+    (result?.verified === false && (opensTab(args) || closesTab(args) || args.action === 'selectTab'))
+  )
+    return result;
   const name = finderActions.includes(args.action) ? 'Finder' : args.app;
   const app = resolveApp(name);
   if (
@@ -662,8 +725,8 @@ async function withAppContext(args, result, env, signal, intent) {
       ...result,
       context: {
         app: app.name,
-        skill: skillFor(app),
-        ...shortlist(snapshot, env.bounds(), intent || args.label),
+        skill: skillFor(app, intent || args.label),
+        ...shortlist(snapshot, env.bounds(), intent || args.label, undefined, app),
       },
     };
   } catch {
@@ -685,7 +748,11 @@ function register(registry, env) {
     ...definitions[1],
     alwaysConfirm: true,
     renderPreview: preview,
-    handler: (args, { signal, bypass, hasScreen, contextual, intent, allowChoice, trace, afterAction }) => {
+    handler: (
+      args,
+      { signal, bypass, hasScreen, contextual, intent, allowChoice, trace, afterAction, assertTarget },
+    ) => {
+      const targetEnv = assertTarget ? { ...env, assertTarget } : env;
       if (
         !hasScreen &&
         ['inspectText', 'locateText', 'move', 'click', 'rightClick', 'doubleClick', 'scroll'].includes(
@@ -695,9 +762,10 @@ function register(registry, env) {
         throw Error(
           'Start screen sharing before sending pointer input or reading text. No action was taken.',
         );
-      if (!contextual || !bypass || !hasScreen) return execute(args, env, signal, bypass, allowChoice, trace);
+      if (!contextual || !bypass || !hasScreen)
+        return execute(args, targetEnv, signal, bypass, allowChoice, trace);
       const grant = env.grantSignal ? AbortSignal.any([signal, env.grantSignal()]) : signal;
-      return execute(args, env, grant, bypass, allowChoice, trace).then((result) => {
+      return execute(args, targetEnv, grant, bypass, allowChoice, trace).then((result) => {
         afterAction?.();
         return withAppContext(args, result, env, grant, intent);
       });

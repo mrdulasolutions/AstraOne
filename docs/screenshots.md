@@ -83,7 +83,9 @@ To repeat a specific edit, open **Shortcuts** and save **Summary** and **Project
 
 ## Benchmark
 
-**Run practice** tries 16 requests across eight scenarios. It uses a hidden Chromium page and checks the outcome of each action. No model requests, microphone or personal windows are involved. The timings below measure the test page. Model latency and native Mac controls require separate testing.
+[View the 1.1 trial screenshots](v1.1-plan.md#try-the-local-candidate) for Workspace, named routines and the expanded benchmark.
+
+In version 1.0, **Run practice** tries 16 requests across eight scenarios. It uses a hidden Chromium page and checks the outcome of each action. No model requests, microphone or personal windows are involved. The timings below measure the test page. Model latency and native Mac controls require separate testing.
 
 <p align="center">
   <a href="screenshots/benchmark.png"><img src="screenshots/benchmark.png" width="48%" alt="Offline practice and four-task comparison controls"></a>

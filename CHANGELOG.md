@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0-rc.1 · Local candidate
+
+- Ask “What can I do here?” for commands specific to the current app. Explore all 16 guides in Workspace.
+- Correct recent navigation within 30 seconds in the same window. Ask Astra to change tabs in one background Chromium window while you keep typing elsewhere.
+- Verify presses against the intended control. When a field is slow to appear, read again without repeating the press.
+- Keep up to 12 editable browser routines on this Mac. Save suggested labels after a verified workflow, then supply a new value every time.
+- Run 30 practice scenarios with grouped results, individual outcomes and timing. [See the trial guide](docs/v1.1-plan.md#try-the-local-candidate).
+
 ## [1.0.0](https://github.com/mrdulasolutions/AstraOne/releases/tag/v1.0.0) · Stable
 
 - Control your Mac by voice or text. Find controls by name and section, resolve duplicate matches with numbered choices, and follow short navigation commands with “A little more.”

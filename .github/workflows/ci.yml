@@ -49,3 +49,8 @@ jobs:
           '
       - name: Check documentation, licenses and behavior
         run: npm run check
+      - name: Check hidden workspace and offline practice
+        run: |
+          npm run test:practice
+          npm run test:workspace
+          npm run benchmark:targets

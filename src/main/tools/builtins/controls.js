@@ -138,7 +138,7 @@ async function control(args, bundle, signal, beforePress, area, choose) {
       stop.addEventListener('abort', abort, { once: true });
     });
     stop.throwIfAborted();
-    const action = args.action === 'pressControl' ? 'Press' : 'Text';
+    const action = args.action === 'pressControl' ? 'press' : 'text change';
     return {
       dispatched: args.action,
       verified,
@@ -148,7 +148,7 @@ async function control(args, bundle, signal, beforePress, area, choose) {
           : args.label
             ? 'The field now contains the requested text.'
             : 'Text inserted and verified.'
-        : action + ' sent. Check the result before repeating.',
+        : 'The ' + action + ' could not be verified. Check the result before repeating.',
     };
   } finally {
     stop.removeEventListener('abort', abort);

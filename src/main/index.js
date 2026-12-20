@@ -45,12 +45,19 @@ const desktop = require('./tools/builtins/desktop');
 const { mark, clearGuide } = require('./guide');
 const { createSession } = require('./agents/session');
 const choices = require('./controlChoices').createChoices((value) => emitToRenderer('glass:choosing', value));
-let lastAction,
-  prepareForeground = () => {};
+const routines = require('./routines');
+const profiles = require('../shared/appSkills');
+const { createWorkspace, tabScope } = require('./workspace');
+let prepareForeground = () => {}, prepareVision = () => {};
+let suggestion;
+function forgetSession() {
+  workspace.clear();
+  suggestion = undefined;
+}
 let grantController = new AbortController();
 const inputSession = createSession({
   onChange: (enabled) => {
-    lastAction = undefined;
+    forgetSession();
     grantController.abort();
     grantController = new AbortController();
     emitToRenderer('glass:bypass', enabled);
@@ -80,19 +87,49 @@ function currentApp() {
   const front = nativeAccess?.frontBundle?.();
   return mainWindow?.isFocused() && previousApp ? previousApp : front;
 }
-const plan = nativeAccess
-  ? (prompt) => {
-      const front = currentApp();
-      if (desktopCommands.routineRequest(prompt))
-        return desktopCommands.planRoutine(prompt, front, loadPrefs().asideRoutine);
-      const recent =
-        lastAction?.front === front && lastAction?.owner === feed && performance.now() < lastAction.until;
-      return (
-        desktopCommands.planSequence(prompt, front) ||
-        desktopCommands.plan(prompt, front, recent ? lastAction.args : undefined)
-      );
-    }
-  : null;
+function activeScope() {
+  return tabScope(feed || live, displayRequest, screen.getAllDisplays(), options.displayId);
+}
+const workspace = createWorkspace({
+  currentApp, getScope: activeScope,
+  windowInfo: (id) => nativeAccess?.windowAnchor?.(id, true),
+});
+function plan(prompt) {
+  if (!nativeAccess) return null;
+  const front = currentApp();
+  if (desktopCommands.routineRequest(prompt)) return routines.plan(prompt, front, loadPrefs());
+  if (desktopCommands.continuation(prompt)) return workspace.follow(prompt)?.action;
+  return desktopCommands.planSequence(prompt, front) || desktopCommands.plan(prompt, front);
+}
+function localPlan(prompt) {
+  const action = plan(prompt);
+  if (!desktopCommands.continuation(prompt)) workspace.clear();
+  if (!action) {
+    if (desktopCommands.routineRequest(prompt))
+      throw Error('Open the saved browser window and say “Run routine Project with Blue Ridge”. Check the name in Shortcuts.');
+    if (desktopCommands.continuation(prompt))
+      throw Error('No matching navigation in this window. Name the tab or scroll direction again.');
+    if (desktopCommands.backgroundRequest(prompt))
+      throw Error('Name an open Aside, Chrome, Edge or Brave window and a tab action.');
+  }
+  return action;
+}
+function bindLocal(prompt, action) {
+  const follow = desktopCommands.continuation(prompt);
+  if (!follow && !Array.isArray(action)) return;
+  const token = follow ? workspace.follow(prompt)?.token : workspace.pin(action[0].app);
+  const assertTarget = () => {
+    if (!workspace.valid(token))
+      throw Error('Window or display changed. Focus the intended window and try again.');
+  };
+  assertTarget();
+  return assertTarget;
+}
+function workspaceHelp() {
+  const profile = profiles.profileFor({ id: currentApp() });
+  if (!profile) return 'Try “Open Downloads in Finder” or “Create a blank document in Pages”. Find app guides in Settings → Workspace.';
+  return profile.name + ' · ' + profile.summary + '\n\nTry “' + profile.examples.join('” or “') + '”.';
+}
 let installedApps = [];
 const access =
   process.platform === 'darwin'
@@ -552,6 +589,7 @@ function desktopOptions(prefs) {
   return {
     pointer: prefs.pointer !== false,
     follow: prefs.follow !== false,
+    continuity: prefs.continuity !== false,
     speed: prefs.speed || 'normal',
     annotations: prefs.annotations !== false,
     showMarks: !!prefs.showMarks,
@@ -586,6 +624,10 @@ function saveOptions(changes) {
     if (scope === 'all') prefs.allDisplayIds = changes.allDisplayIds;
     else delete prefs.allDisplayIds;
     if (single) prefs.displayId = changes.displayId;
+  }
+  if (typeof changes.continuity === 'boolean') {
+    prefs.continuity = changes.continuity;
+    forgetSession();
   }
   for (const key of ['pointer', 'follow', 'annotations', 'showMarks'])
     if (typeof changes[key] === 'boolean') prefs[key] = changes[key];
@@ -716,7 +758,7 @@ function moveWin(dir) {
 }
 
 function cancelRun() {
-  lastAction = undefined;
+  forgetSession();
   choices.cancel();
   actionPointer.clear();
   const ok = agentRouter?.cancel();
@@ -991,7 +1033,9 @@ function initAgentStack() {
     getOwner: () => (displayRequest ? null : feed || live),
     getDisplays: () => screen.getAllDisplays(),
   });
+  prepareVision = vision.prepare;
   const desktopEnv = {
+    tabScope: activeScope,
     chooseControl: (items, signal) =>
       choices.chooseControl(items, AbortSignal.any([signal, grantController.signal])),
     currentApp,
@@ -1065,29 +1109,15 @@ function initAgentStack() {
   };
   desktop.register(toolRegistry, desktopEnv);
   agentRouter = createRouter({
-    plan:
-      plan &&
-      ((prompt) => {
-        const action = plan(prompt);
-        lastAction = undefined;
-        if (!action && desktopCommands.routineRequest(prompt))
-          throw Error(
-            'Open the target page in Aside and say “Run routine with Blue Ridge”. Set the labels in Shortcuts first.',
-          );
-        return action;
-      }),
+    plan: localPlan,
+    bindLocal,
     didLocal(args, result) {
-      const front = currentApp();
-      if (!front || front !== desktopCommands.resolve(args.app)?.id) return;
-      // Retain only repeatable navigation, never typed text, clicks or destructive actions.
-      if (
-        (args.action === 'selectTab' && result?.verified && ['next', 'previous'].includes(args.tab)) ||
-        (args.action === 'key' &&
-          result?.dispatched === 'key' &&
-          ['pageup', 'pagedown', 'up', 'down', '=', '-'].includes(args.key))
-      ) {
-        lastAction = { args, front, owner: feed, until: performance.now() + 15000 };
-      }
+      if (options.continuity) workspace.remember(args, result);
+    },
+    didWorkflow(steps, prompt) {
+      if (!options.continuity || desktopCommands.routineRequest(prompt)) return;
+      const labels = routines.suggest(steps);
+      suggestion = labels && { labels, until: performance.now() + 300000 };
     },
     currentApp,
     checkSequenceTarget: (app) => desktop.checkSequenceTarget(desktopEnv, app),
@@ -1173,6 +1203,10 @@ function setupIpc() {
       return;
     const wasDocked = activity.docked;
     const { openSize, ...status } = state;
+    const direct = feed || live;
+    if (options.continuity && status.screenReady && !activity.screenReady &&
+        status.control && direct && !direct.viewOnly && (direct.area || direct.layout))
+      void prepareVision();
     const preparing = (status.listening && !activity.listening) || (status.liveBusy && !activity.liveBusy);
     activity = status;
     if (preparing) prepareForeground();
@@ -1293,6 +1327,32 @@ function setupIpc() {
   });
   const fromMainFrame = (event) =>
     event.sender === mainWindow?.webContents && event.senderFrame === mainWindow.webContents.mainFrame;
+  ipcMain.handle('glass:workspace', (event, request) => {
+    if (!fromMainFrame(event) || !mainWindow.isVisible()) return null;
+    const prefs = loadPrefs();
+    if (request) {
+      if (!activity.settings || agentRouter.isRunning() || live) return null;
+      try {
+        if (request.action === 'forget') forgetSession();
+        else {
+          prefs.routines = routines.change(prefs.routines, request);
+          savePrefs(prefs);
+          suggestion = undefined;
+        }
+      } catch (err) {
+        return { error: err.message };
+      }
+    }
+    const { front, seconds } = workspace.state();
+    if (suggestion && performance.now() >= suggestion.until) suggestion = undefined;
+    return {
+      profiles: profiles.listProfiles(), current: profiles.profileFor({ id: front })?.name,
+      buttons: routines.buttons, browsers: routines.browsers, routines: routines.list(prefs.routines),
+      suggestion: suggestion?.labels,
+      suggestionMs: suggestion ? Math.max(0, Math.ceil(suggestion.until - performance.now())) : 0,
+      seconds,
+    };
+  });
   ipcMain.handle('glass:saveRoutine', (event, value) => {
     if (
       !fromMainFrame(event) ||
@@ -1718,9 +1778,10 @@ function setupIpc() {
 
   ipcMain.handle(
     'glass:canPlan',
-    (event, prompt) => event.sender === mainWindow?.webContents && !!plan?.(prompt),
+    (event, prompt) => fromMainFrame(event) && (desktopCommands.helpRequest(prompt) || !!plan(prompt)),
   );
-  ipcMain.handle('glass:runAgent', async (_e, payload = {}) => {
+  ipcMain.handle('glass:runAgent', async (event, payload = {}) => {
+    if (!fromMainFrame(event)) return { ok: false, error: 'Unexpected sender.' };
     if (!agentRouter || !sessionAvailable()) return { ok: false, error: 'Overlay is hidden' };
     const prefs = loadPrefs();
     const providerId = String(payload.providerId || prefs.provider || 'openrouter');
@@ -1728,7 +1789,9 @@ function setupIpc() {
     if (payload.screenId && (displayRequest || feed?.id !== payload.screenId || feed.provider !== providerId))
       return { ok: false, error: 'Screen session ended. Start sharing again.' };
     const model = getModel(prefs, providerId);
-    if (!model && !plan?.(payload.prompt)) {
+    if (desktopCommands.helpRequest(payload.prompt))
+      return { ok: true, text: workspaceHelp(), localOnly: true };
+    if (!model && !plan(payload.prompt)) {
       return {
         ok: false,
         error: `No model id set for provider "${providerId}". Open ⚙ Settings and pick one.`,
@@ -1744,7 +1807,7 @@ function setupIpc() {
         prompt: String(payload.prompt || ''),
         screen: payload.screenId ? feed : null,
         control: !!payload.control,
-        history: Array.isArray(payload.history) ? payload.history : [],
+        history: Array.isArray(payload.history) ? payload.history.filter((turn) => !turn?.localOnly) : [],
       });
       return { ok: true, ...out, timing: trace.finish(!out.needsAttention) };
     } catch (err) {
@@ -2125,6 +2188,23 @@ else
       savePrefs,
     });
     initAgentStack();
+    // Poll only the front bundle, never text, pixels or window titles. During
+    // a permitted share, prepare the new app once. Ignore our own menu.
+    let observed;
+    const monitor = setInterval(() => {
+      if (!options.continuity || !mainWindow || mainWindow.isDestroyed()) return;
+      const sharing = activity.screenReady && activity.control && inputSession.active() &&
+        (feed || live) && !displayRequest && !activity.settings;
+      if (!sharing && !workspace.tracking()) {
+        observed = undefined;
+        return;
+      }
+      const front = workspace.observe();
+      if (sharing && observed !== front) prepareForeground();
+      observed = sharing ? front : undefined;
+    }, 500);
+    monitor.unref();
+    app.once('before-quit', () => clearInterval(monitor));
     createWindow();
     require('./updates').setupUpdates({
       loadPrefs,

@@ -2,6 +2,8 @@
 
 const { createHash } = require('node:crypto');
 const { inspectionTargets } = require('./displayLayout');
+const { cueFor, targetQuery } = require('../shared/appSkills');
+const { resolve } = require('../shared/commands');
 
 // Rank observations only. No score authorizes input. The native worker must
 // independently resolve one actionable target in the current window.
@@ -23,12 +25,44 @@ function terms(text) {
   );
 }
 
-function shortlist(snapshot, bounds, query, limit = 48) {
-  const intent = normalize(String(query || '').slice(-640));
+// Match UI conventions only in a known app. Keep all observations, including
+// disabled and ambiguous alternatives, subject to the existing display scope.
+const roles = {
+  field: /^(?:AXTextField|AXSearchField|AXComboBox|AXTextArea|textbox|combobox|searchbox)$/i,
+  editor: /^(?:AXTextArea|textbox)$/i,
+  button: /^(?:AXButton|AXCheckBox|AXRadioButton|AXDisclosureTriangle|button|checkbox|radio)$/i,
+};
+function profileScore(cue, item, text, matched) {
+  if (!cue) return 0;
+  const alias = cue.labels.includes(text);
+  let score = alias ? 18 : 0;
+  if (!alias && !matched) return 0;
+  if (cue.role && roles[cue.role].test(item.role)) score += 12;
+  if (item.context && cue.sections?.includes(normalize(item.context))) score += 16;
+  if (cue.scope) score += (cue.scope === 'page') === (item.web === true) ? 22 : -22;
+  return score;
+}
+
+function shortlist(snapshot, bounds, query, limit = 48, app = snapshot.app) {
+  const intent = normalize(targetQuery(query));
+  const cue = cueFor(app, query);
+  if (cue) {
+    cue.labels = cue.labels.map(normalize);
+    cue.sections = cue.sections?.map(normalize);
+  }
+  const section = intent.match(/\b(?:under|beneath|within) (?:the )?(.+?)(?: in .+)?$/)?.[1];
   const tokens = terms(intent);
   const rows = [];
   for (const item of inspectionTargets(snapshot, bounds).controls) {
     if (!item.target || !item.label || item.size[0] <= 1 || item.size[1] <= 1) continue;
+    if (
+      item.hidden ||
+      item.protected ||
+      item.visible === false ||
+      item.role === 'AXSecureTextField' ||
+      item.subrole === 'AXSecureTextField'
+    )
+      continue;
     const { role, label, context, target, enabled, expanded, selected, web } = item;
     const text = normalize(label);
     const heading = terms(context);
@@ -39,7 +73,10 @@ function shortlist(snapshot, bounds, query, limit = 48) {
     if (words.size && (' ' + intent + ' ').includes(' ' + text + ' ')) relevance += 40;
     if (matches) relevance += matches * 5 + (10 * matches) / words.size;
     for (const word of tokens) if (heading.has(word)) relevance += 3;
-    if (enabled === false) relevance -= 1;
+    relevance += profileScore(cue, item, text, matches);
+    // An explicitly requested section outweighs the usual location in this app.
+    if (section && matches && normalize(context) === section) relevance += 80;
+    if (enabled === false) relevance -= 25;
     // Never pass values, selected document text, raw AX objects or global points.
     rows.push({ relevance, control: { role, label, context, web, target, enabled, expanded, selected } });
   }
@@ -67,7 +104,21 @@ const instructions =
 // Repeating a navigation key may be intentional. Guard editing shortcuts and
 // writes where a second dispatch could duplicate or reverse the first change.
 function inputKey(args) {
-  const { action, app, label, context, x, y, text, key, modifiers } = args || {};
+  const { action, app, label, context, x, y, text, key, modifiers, tab } = args || {};
+  // Match the same browser operations as desktop dispatch. Changing the app
+  // alias, shortcut spelling or background flag cannot clear an uncertain input.
+  const target = resolve(app);
+  let operation = action;
+  if (action === 'key' && modifiers?.length === 1 && modifiers[0] === 'cmd') {
+    if (key === 't' && target?.browser) operation = 'newTab';
+    if (key === 'w' && target?.browser === 'chromium') operation = 'closeTab';
+  }
+  if (['newTab', 'closeTab', 'selectTab'].includes(operation)) {
+    const position = operation === 'selectTab' ? (tab === 'first' ? '1' : String(tab)) : '';
+    return createHash('sha256')
+      .update(JSON.stringify([operation, target?.id || normalize(app), position]))
+      .digest('hex');
+  }
   const shortcut =
     action === 'key' &&
     Array.isArray(modifiers) &&
@@ -86,7 +137,7 @@ function inputKey(args) {
         ? [normalize(label), normalize(context), text]
         : [x, y];
   return createHash('sha256')
-    .update(JSON.stringify([action, normalize(app), ...payload]))
+    .update(JSON.stringify([action, target?.id || normalize(app), ...payload]))
     .digest('hex');
 }
 

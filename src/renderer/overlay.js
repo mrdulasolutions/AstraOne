@@ -195,6 +195,7 @@ let epoch = 0,
   speechEpoch = 0;
 const api = window.glass;
 const benchmarkPage = createBenchmarkPage(api);
+const workspacePage = createWorkspacePage(api);
 function showRoutine(config) {
   $('routineSection').value = config?.section || '';
   $('routineField').value = config?.field || '';
@@ -336,6 +337,7 @@ function selectPage(page) {
   setupPage(page);
   updateMenu();
   guide.watch();
+  if (page === 'workspace' || page === 'layout') void workspacePage.refresh();
   if (page === 'tools') {
     void loadTools();
     void loadAuditLog();
@@ -360,6 +362,7 @@ function openSettings(page = 'models', setup = false) {
   syncPromptSize();
 }
 function closeSettings() {
+  workspacePage.close();
   benchmarkPage.close();
   closeMenus();
   $('settingsPanel').classList.add('is-hidden');
@@ -617,8 +620,10 @@ async function send(spoken, endpoint) {
     (live.active || !localCommands || !(await api.canPlan(prompt)))
   )
     return noteIssue(
-      'Use standard mode with Aside in front. Save the section and field in Shortcuts, then say “Run routine with Blue Ridge”.',
+      'Use standard mode with the saved browser in front. In Shortcuts, check the routine name and the example command.',
     );
+  if (!live.active && localCommands && desktopCommands.continuation(prompt) && !(await api.canPlan(prompt)))
+    return noteIssue('No matching navigation in this window. Name the tab or scroll direction again.');
   if (live.active) {
     if (!live.send(prompt)) return setReply('Gemini Live is still connecting. Send once it’s listening.');
     $('prompt').value = '';
@@ -628,7 +633,7 @@ async function send(spoken, endpoint) {
   const spec = catalog[activeProvider];
   const localCommand =
     localCommands &&
-    (desktopCommands.plan(prompt) ||
+    (desktopCommands.helpRequest(prompt) || desktopCommands.plan(prompt) ||
       ((!spec?.hasKey || (feed.active && !feed.ready)) && (await api.canPlan(prompt))));
   if (!localCommand && !spec?.cli && !spec?.local && !spec?.hasKey) {
     if (!compact()) openSettings();
@@ -650,7 +655,7 @@ async function send(spoken, endpoint) {
   const context = historyTurns.slice(boundary);
   if (previous) {
     context.push(
-      { role: 'user', content: task },
+      { role: 'user', content: task, localOnly: desktopCommands.routineRequest(task) || /\bfill\b/i.test(task) },
       {
         role: 'assistant',
         content: 'Interrupted. Earlier actions may already have completed. Follow the latest instruction.',
@@ -676,7 +681,7 @@ async function send(spoken, endpoint) {
       providerId: activeProvider,
       screenId: feed.id,
       control: mode !== 'guide',
-      history: context,
+      history: context.filter((turn) => !turn.localOnly),
     });
     const r = await job;
     if (ticket !== epoch) return;
@@ -690,8 +695,8 @@ async function send(spoken, endpoint) {
     historyTurns = [
       ...historyTurns.slice(0, boundary),
       ...context,
-      { role: 'user', content: prompt },
-      { role: 'assistant', content: r.text },
+      { role: 'user', content: prompt, localOnly: r.localOnly },
+      { role: 'assistant', content: r.text, localOnly: r.localOnly },
     ].slice(-8);
     renderHistory();
     showAnswer(r.text || 'No text returned. Check the selected model.');

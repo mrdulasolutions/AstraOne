@@ -1,0 +1,104 @@
+[data-page='workspace'] svg {
+  background: #437fc7;
+}
+#settingsPanel nav {
+  overflow-y: auto;
+}
+.wsTitle,
+.wsActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.wsTitle {
+  justify-content: space-between;
+}
+.wsActions {
+  justify-content: flex-end;
+}
+.wsHint,
+#routineStatus,
+.wsProfile p {
+  color: var(--muted);
+  line-height: 1.5;
+  font-size: 12.5px;
+  margin: 6px 0 13px;
+}
+#routineStatus:empty {
+  display: none;
+}
+#routineStatus {
+  color: var(--good);
+}
+#routineStatus.error {
+  color: var(--warning);
+}
+.wsProfile {
+  border: 1px solid #dedff2;
+  background: linear-gradient(135deg, #f2f3ff, #fbfbfe 70%);
+  padding: 14px 16px;
+  border-radius: 13px;
+}
+.wsProfile label,
+#routineEditor label {
+  font-weight: 550;
+  font-size: 12px;
+}
+.wsProfile select,
+#routineEditor select,
+#routineEditor input {
+  margin: 5px 0 0;
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+}
+#profileSummary {
+  margin: 10px 0;
+  color: var(--ink);
+}
+#profileExamples {
+  display: grid;
+  gap: 5px;
+}
+.wsExample {
+  font-weight: 520;
+  color: #393c9c;
+  padding: 7px 10px;
+  border-left: 2px solid #888ae0;
+  background: #ffffffc9;
+  border-radius: 2px 7px 7px 2px;
+  user-select: text;
+}
+#profileVerification {
+  margin: 11px 0 0;
+}
+#routineEditor {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 14px;
+}
+#routineEditor label:first-child,
+#routinePreview,
+.wsActions {
+  grid-column: 1/-1;
+}
+#routinePreview {
+  margin: 0;
+}
+#routineEditor selectedcontent .choiceInfo {
+  display: none;
+}
+#savedRoutines .setting span,
+#suggestRoutine span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.legacyRoutine {
+  margin: 13px 0;
+}
+.legacyRoutine summary {
+  padding: 7px 0;
+  font-weight: 550;
+  cursor: pointer;
+}

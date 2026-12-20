@@ -331,6 +331,28 @@ const desktopCommands = (() => {
     return { action: 'key', app: current.name, key, modifiers: zoom ? ['cmd'] : [] };
   }
 
+  // These phrases require a pinned local target. An expired, unsupported
+  // correction must not become a fresh request to a model.
+  function continuation(prompt) {
+    const line = requestText(prompt).toLowerCase();
+    const correction = line.replace(/^(?:(?:no|actually|sorry)[, ]+)?(?:i meant |make that )?/, '');
+    if (correction !== line) {
+      const tab = tabPosition(correction.replace(/ one$/, ' tab')) ||
+        tabPosition(correction.replace(/^the /, '') + ' tab');
+      if (tab) return { tab };
+      if (/^(?:scroll )?(?:up|down)(?: a little)?$|^zoom (?:in|out)$/.test(correction))
+        return { direction: correction };
+    }
+    if (/^(?:(?:the )?(?:other way|opposite direction)|again|once more|one more time|do (?:that|it) again|(?:scroll )?(?:(?:a little|a bit|a little bit|some) )?(?:more|further))$/.test(correction))
+      return { repeat: correction };
+  }
+  function backgroundRequest(prompt) {
+    return / (?:in the background|without switching apps)$/i.test(requestText(prompt));
+  }
+  function helpRequest(prompt) {
+    return /^(?:what can (?:i|you) do (?:here|in this app)|show (?:me )?(?:the )?(?:app shortcuts|commands for this app))$/i.test(requestText(prompt));
+  }
+
   function navigation(line, frontId, last) {
     const current = catalogIds.get(frontId);
     const repeat = followUp(line, current, last);
@@ -565,6 +587,28 @@ const desktopCommands = (() => {
       )
         return null;
     }
+    if (backgroundRequest(prompt)) {
+      const base = command.replace(/ (?:in the background|without switching apps)$/, '');
+      // Deliberately omit frontId. Only an explicit browser name is valid.
+      const action = navigation(base) || browserAction(base);
+      if (['newTab', 'selectTab', 'closeTab'].includes(action?.action) &&
+          resolve(action.app)?.browser === 'chromium') return { ...action, background: true };
+      return null;
+    }
+    const next = continuation(prompt);
+    if (next) {
+      const app = catalogIds.get(frontId);
+      if (!app || lastAction?.app !== app.name || lastAction.background) return null;
+      if (next.tab && lastAction.action === 'selectTab' && app.browser === 'chromium')
+        return { action: 'selectTab', app: app.name, tab: next.tab };
+      if (next.direction && lastAction.action === 'key') {
+        const zoom = next.direction.startsWith('zoom');
+        if (zoom ? !['=', '-'].includes(lastAction.key) : !['up', 'down', 'pageup', 'pagedown'].includes(lastAction.key))
+          return null;
+        return navigation(zoom ? next.direction : 'scroll ' + next.direction.replace(/^scroll /, ''), frontId);
+      }
+      return next.repeat ? followUp(next.repeat, app, lastAction) || null : null;
+    }
     const fast = navigation(command, frontId, lastAction);
     if (fast) return fast;
     const intent = browserAction(command, frontId);
@@ -594,7 +638,7 @@ const desktopCommands = (() => {
   function routineRequest(prompt) {
     return (
       typeof prompt === 'string' &&
-      /^(?:(?:hey )?astra[,!.]? )?(?:please )?run (?:the )?(?:aside )?routine\b/i.test(prompt.trim())
+      /^(?:(?:hey )?astra[,!.]? )?(?:(?:can|could|would) you )?(?:please )?run (?:the )?(?:aside )?routine\b/i.test(prompt.trim())
     );
   }
   function planRoutine(prompt, frontId, settings) {
@@ -623,6 +667,10 @@ const desktopCommands = (() => {
     resolve,
     plan,
     planSequence,
+    requestText,
+    continuation,
+    backgroundRequest,
+    helpRequest,
     foreground,
     setInstalledApps,
     skillFor,

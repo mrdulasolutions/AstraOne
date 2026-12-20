@@ -173,7 +173,30 @@ function mapItem(row, frame, d, bounds, query) {
 }
 
 function createVision({ ipcMain, getWindow, getOwner, getDisplays, recognize: read = recognize }) {
-  let busy = false;
+  let busy = false, preparing;
+  // Compile the local Vision request once on synthetic pixels. The first
+  // request after the model cache cools can take longer than a live read.
+  // Never hold a crop or fetch one from the renderer during preparation.
+  function prepare() {
+    if (busy || preparing) return preparing;
+    const width = 320, height = 96;
+    const bytes = new Uint8Array(width * height * 4).fill(255);
+    // High-contrast bars exercise text detection without using screen content.
+    for (let i = 16; i < 290; i += 28) {
+      for (let y = 25; y < 69; y++) {
+        for (let x = i; x < i + 20; x++) {
+          if (x < i + 5 || x >= i + 15 || y >= 44 && y <= 49) {
+            const offset = 4 * (y * width + x);
+            bytes.fill(0, offset, offset + 3);
+          }
+        }
+      }
+    }
+    preparing = Promise.resolve().then(() => read(
+      { pixels: bytes.buffer, width, height }, AbortSignal.timeout(30000),
+    )).then(() => true, () => false);
+    return preparing;
+  }
   async function inspect(args = {}, abort) {
     if (busy) throw Error('Text inspection is already running.');
     const owner = getOwner();
@@ -205,6 +228,20 @@ function createVision({ ipcMain, getWindow, getOwner, getDisplays, recognize: re
     }
     busy = true;
     try {
+      if (preparing) {
+        check();
+        let cancel;
+        const cancelled = new Promise((_, reject) => {
+          cancel = () => reject(signal.reason);
+          signal.addEventListener('abort', cancel, { once: true });
+        });
+        try {
+          await Promise.race([preparing, cancelled]);
+        } finally {
+          signal.removeEventListener('abort', cancel);
+        }
+        check();
+      }
       const items = [],
         frames = [];
       let remaining = 2 * maxPixels;
@@ -246,7 +283,7 @@ function createVision({ ipcMain, getWindow, getOwner, getDisplays, recognize: re
       busy = false;
     }
   }
-  return { inspect };
+  return { inspect, prepare };
 }
 
 function result(items, frames, truncated) {

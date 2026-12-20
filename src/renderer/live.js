@@ -8,7 +8,11 @@ function createLive({ status, caption, changed }, bridge = window.glass) {
     changed(true, s.share, value, !!s.viewOnly);
   }
   function silence(s) {
-    for (const node of s.playing) node.stop();
+    for (const node of s.playing) {
+      node.onended = null;
+      node.stop();
+      node.disconnect();
+    }
     s.playing.clear();
     s.end = 0;
   }
@@ -20,6 +24,7 @@ function createLive({ status, caption, changed }, bridge = window.glass) {
     clearTimeout(s.startup);
     clearTimeout(s.audioDeadline);
     clearInterval(s.timer);
+    s.disposeStream?.();
     silence(s);
     s.audio?.close();
     for (const track of s.tracks) track.stop();
@@ -112,10 +117,16 @@ function createLive({ status, caption, changed }, bridge = window.glass) {
       media(s).catch((e) => {
         if (s === current) stop('Media unavailable · ' + e.message);
       });
-    if (msg.type === 'interrupt') silence(s);
+    if (msg.type === 'interrupt' || (msg.type === 'input' && msg.text?.trim())) silence(s);
     if (['input', 'output', 'turn', 'interrupt'].includes(msg.type)) caption(msg);
     if (msg.type !== 'audio' || !s.audio) return;
-    const raw = Uint8Array.from(atob(msg.data), (c) => c.charCodeAt(0));
+    let raw;
+    try {
+      raw = Uint8Array.from(atob(msg.data), (c) => c.charCodeAt(0));
+    } catch {
+      return;
+    }
+    if (!raw.length || raw.byteLength % 2) return;
     const samples = new Int16Array(raw.buffer);
     const audio = s.audio;
     const buffer = audio.createBuffer(1, samples.length, 24000);
@@ -151,7 +162,8 @@ function createLive({ status, caption, changed }, bridge = window.glass) {
       return !!current?.hasAudio;
     },
     send(text) {
-      if (current?.phase !== 'ready') return false;
+      if (current?.phase !== 'ready' || !text?.trim()) return false;
+      silence(current);
       bridge.liveInput('text', text, current.sessionId);
       return true;
     },

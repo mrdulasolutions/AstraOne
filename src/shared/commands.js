@@ -14,7 +14,8 @@ const desktopCommands = (() => {
     ['Notes', 'com.apple.Notes', null, 'apple notes'],
     ['Calendar', 'com.apple.iCal'],
     ['Messages', 'com.apple.MobileSMS'],
-    ['Mail', 'com.apple.mail'],
+    ['Mail', 'com.apple.mail', null, 'apple mail'],
+    ['Preview', 'com.apple.Preview', null, 'apple preview'],
     ['Music', 'com.apple.Music'],
     ['Reminders', 'com.apple.reminders'],
     ['System Settings', 'com.apple.systempreferences'],
@@ -30,10 +31,12 @@ const desktopCommands = (() => {
     ['Terminal', 'com.apple.Terminal'],
   ];
   const aliases = new Map();
+  const catalogIds = new Map();
   const installed = new Map();
   // Catalog aliases always take priority over untrusted app display names.
   function setInstalledApps(entries) {
     installed.clear();
+    catalogIds.clear();
     const ids = new Set(entries.map((entry) => entry.id));
     for (const { name, id } of entries) {
       if (
@@ -52,6 +55,7 @@ const desktopCommands = (() => {
       // Apple Creator Studio changed the iWork bundle IDs.
       const studioId = id.replace('.iWork.', '.');
       const target = Object.freeze({ name, id: !ids.has(id) && ids.has(studioId) ? studioId : id, browser });
+      catalogIds.set(target.id, target);
       for (const alias of [name, ...others]) aliases.set(alias.toLowerCase(), target);
     }
   }
@@ -115,7 +119,8 @@ const desktopCommands = (() => {
     const app = resolve(match[2]);
     if (!app) return null;
     if (press) return { action: 'pressControl', label: literal(match[1]), app: app.name };
-    if (fill) return { action: 'fillField', label: literal(match[1]), text: literal(match[3]), app: app.name };
+    if (fill)
+      return { action: 'fillField', label: literal(match[1]), text: literal(match[3]), app: app.name };
     return { action: 'fillField', text: literal(match[1]), app: app.name };
   }
   const pages = '(?:apple )?pages(?: creator studio)?';
@@ -136,8 +141,158 @@ const desktopCommands = (() => {
   function foreground(id) {
     return [...aliases.values(), ...installed.values()].find((app) => app && app.id === id);
   }
+  // Skills are restricted to catalog identities. Never grant an installed app
+  // a shortcut or insert its untrusted display name into model instructions.
+  const skills = new Map();
+  function skill(names, guidance, keys = []) {
+    for (const name of names) skills.set(name, { guidance, keys });
+  }
+  const find = [/^(?:open|show) (?:the )?find(?: bar| dialog| window)?$/, 'f'];
+  const format = [
+    [/^toggle bold(?:face)?$/, 'b'],
+    [/^toggle italics?$/, 'i'],
+    [/^toggle underlin(?:e|ing)$/, 'u'],
+  ];
+  const documentKeys = [...format, find, [/^select all(?: text)?$/, 'a']];
+  const textAdvice =
+    'Check the document and selection first. Cmd+B/I/U toggle bold, italic and underline. Verify the style before and after. Never repeat an unverified toggle.';
+  skill(
+    ['Pages'],
+    'For one blank document use newDocument once and verify the editor opened. ' + textAdvice,
+    documentKeys,
+  );
+  skill(['Microsoft Word'], 'Use the Home ribbon to check formatting. ' + textAdvice, documentKeys);
+  skill(
+    ['TextEdit'],
+    'Formatting requires rich text. Leave plain text unchanged. ' + textAdvice,
+    documentKeys,
+  );
+  skill(['Notes'], 'Check the note title and focus the body before inserting text. ' + textAdvice, [
+    ...format,
+    find,
+  ]);
+  skill(
+    ['Numbers', 'Microsoft Excel'],
+    'Verify the sheet, table and selected range before editing. Cmd+F opens Find. Cmd+B/I/U toggle formatting. Check the resulting cells or formula bar before continuing.',
+    [...format, find],
+  );
+  skill(
+    ['Keynote', 'Microsoft PowerPoint'],
+    'Verify the slide and text box. Use inspect to distinguish the slide navigator from the canvas. Check the selection before editing.',
+  );
+  skill(
+    ['Finder'],
+    'Use openFolder for folders, revealItem for a known path and findFiles for name searches. Verify the folder or selected path. Cmd+1/2/3/4 changes the view.',
+    [
+      [/^(?:go|move) (?:up (?:one|a) (?:folder|level)|to (?:the )?(?:parent|enclosing) folder)$/, 'up'],
+      [/^(?:switch to|show|use) (?:the )?icon view$/, '1'],
+      [/^(?:switch to|show|use) (?:the )?list view$/, '2'],
+      [/^(?:switch to|show|use) (?:the )?column view$/, '3'],
+      [/^(?:switch to|show|use) (?:the )?gallery view$/, '4'],
+    ],
+  );
+  skill(
+    ['Preview'],
+    'Confirm the PDF title. Option+Down/Up navigates to the next/previous page. Verify the page indicator after navigation. Cmd+F opens Find.',
+    [
+      find,
+      [/^(?:go to )?(?:the )?next page$/, 'down', ['alt']],
+      [/^(?:go to )?(?:the )?previous page$/, 'up', ['alt']],
+    ],
+  );
+  skill(
+    ['Mail'],
+    'Cmd+N opens a blank message. Verify the compose window and exact To, Subject or body field before editing. Leave drafts unsent.',
+    [
+      [/^(?:compose|start) (?:a )?(?:blank|new) (?:email|message)$/, 'n'],
+      [/^open (?:a )?new (?:mail )?viewer window$/, 'n', ['cmd', 'alt']],
+    ],
+  );
+  skill(
+    ['Aside', 'Google Chrome', 'Microsoft Edge', 'Brave Browser'],
+    'Use newTab or selectTab for tab navigation. Verify the active tab and site. Distinguish page content from toolbar controls with webOnly and context.',
+  );
+  skill(
+    ['Safari'],
+    'Use newTab to open a tab. Verify the active site. Use inspect before targeting a page control.',
+  );
+
+  function skillFor(app) {
+    const name = typeof app === 'string' ? app : app?.name;
+    const alias = typeof name === 'string' ? aliases.get(name.trim().toLowerCase()) : undefined;
+    const target = app?.id ? catalogIds.get(app.id) : alias || catalogIds.get(name);
+    const profile = skills.get(target?.name);
+    return profile ? target.name + '. ' + profile.guidance : '';
+  }
+  function shortcut(line, frontId) {
+    // The entire request must match a single known shortcut. An explicit
+    // unsupported destination never falls back to the foreground window.
+    let target;
+    if (line.startsWith('in ')) {
+      for (const [alias, app] of aliases) {
+        const prefix = 'in ' + alias;
+        if (line.startsWith(prefix + ' ') || line.startsWith(prefix + ', ')) {
+          target = app;
+          line = line.slice(prefix.length).replace(/^,? /, '');
+          break;
+        }
+      }
+    } else {
+      const suffix = line.match(/^(.+) in (.+)$/);
+      target = suffix ? aliases.get(suffix[2]) : catalogIds.get(frontId);
+      if (suffix) line = suffix[1];
+    }
+    const keys = skills.get(target?.name)?.keys;
+    if (!keys?.length) return;
+    if (line.startsWith('toggle ')) {
+      const cells = ['Numbers', 'Microsoft Excel'].includes(target.name);
+      const selection = cells
+        ? / (?:on|for) (?:the )?(?:selection|selected text|selected cells?)$/
+        : / (?:on|for) (?:the )?(?:selection|selected text)$/;
+      line = line.replace(selection, '');
+    }
+    for (const [pattern, key, modifiers = ['cmd']] of keys)
+      if (pattern.test(line)) return { action: 'key', app: target.name, key, modifiers: [...modifiers] };
+  }
+  function locateText(line) {
+    const match = line.match(/^(?:circle|highlight) (.+?) on (?:(?:my|the) )?screen$/i);
+    if (!match) return null;
+    const query = literal(match[1]).trim();
+    if (
+      !query ||
+      query.length > 120 ||
+      /[\x00-\x1f\x7f\u2028\u2029;,"“”&|]|[.!?]\s/.test(query) ||
+      /\b(?:and|then|or|also|before|after|unless|instead|twice|while|followed by|on (?:my |the )?screen)\b/i.test(
+        query,
+      )
+    )
+      return null;
+    return { action: 'locateText', query };
+  }
   function browserAction(line, frontId) {
     const current = foreground(frontId);
+    const select = line.match(
+      /^(?:(?:switch|go) to|select) (?:the )?(?:(next|previous|first|last) tab|tab (?:number )?([1-9]\d?))(?: in (.+))?$/,
+    );
+    if (select) {
+      const app = select[3] ? resolve(select[3]) : current;
+      if (app?.browser === 'chromium')
+        return { action: 'selectTab', app: app.name, tab: select[1] || select[2] };
+    }
+    const scoped = line.match(
+      /^(?:click|press|tap)(?: on)? (?:the )?(.+?)(?: (?:button|link|control))? (?:under|beneath|within) (?:the )?(.+?)(?: in (.+))?$/,
+    );
+    if (scoped && !/\b(?:and|then|unless|instead|twice|before|after)\b/.test(line)) {
+      const app = scoped[3] ? resolve(scoped[3]) : current;
+      if (app)
+        return {
+          action: 'pressControl',
+          app: app.name,
+          label: literal(scoped[1]),
+          context: literal(scoped[2]),
+          ...(app.browser && { webOnly: true }),
+        };
+    }
     const close =
       line.match(/^close (?:(?:the|my|a) )?(?:(?:current|active|this) )?tab(?: (?:in|on) (.+))?$/i) ||
       line.match(/^(?:in )?(.+?),? close (?:(?:the|my|a) )?(?:(?:current|active|this) )?tab$/i) ||
@@ -165,7 +320,13 @@ const desktopCommands = (() => {
     return { action: 'pressControl', label, app: app.name };
   }
   function plan(prompt, frontId) {
-    if (typeof prompt !== 'string' || prompt.length > 600 || /[\r\n]/.test(prompt)) return null;
+    if (typeof prompt !== 'string' || prompt.length > 600 || /[\r\n\u2028\u2029]/.test(prompt)) return null;
+    const request = prompt
+      .trim()
+      .replace(/^(?:hey )?astra[,!.]? /i, '')
+      .replace(/^(?:(?:can|could|would) you )?(?:please )?/i, '')
+      .replace(/[?!.]$/, '');
+    if (/^(?:circle|highlight) /i.test(request)) return locateText(request);
     const command = prompt
       .trim()
       .toLowerCase()
@@ -179,14 +340,8 @@ const desktopCommands = (() => {
     // document creation. Both the app and creation intent must be explicit.
     if (blankPages.test(command)) return { action: 'newDocument', app: 'Pages' };
     const intent = browserAction(command, frontId);
-    if (intent && intent.action === 'closeTab') return intent;
-    const local = direct(
-      prompt
-        .trim()
-        .replace(/^(?:hey )?astra[,!.]? /i, '')
-        .replace(/^(?:(?:can|could|would) you )?(?:please )?/i, '')
-        .replace(/[?!.]$/, ''),
-    );
+    if (intent && (intent.context || ['closeTab', 'selectTab'].includes(intent.action))) return intent;
+    const local = shortcut(command, frontId) || direct(request);
     if (local) return local;
     if (intent) return intent;
     const tab =
@@ -200,6 +355,6 @@ const desktopCommands = (() => {
     if (!target || (tab && !target.browser)) return null;
     return { action: tab ? 'newTab' : 'activateApp', app: target.name };
   }
-  return { resolve, plan, foreground, setInstalledApps };
+  return { resolve, plan, foreground, setInstalledApps, skillFor };
 })();
 if (typeof module !== 'undefined') module.exports = desktopCommands;

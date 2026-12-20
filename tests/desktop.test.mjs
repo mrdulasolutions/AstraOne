@@ -30,7 +30,10 @@ const click = { action: 'click', x: 500, y: 500 };
 
 test('Desktop positions map the complete normalized range to visible points', () => {
   assert.deepEqual(position(click, bounds()), { x: 960, y: 540 });
-  assert.deepEqual(position({ x: 1000, y: 0 }, { x: -800, y: 33, width: 800, height: 600 }), { x: -1, y: 33 });
+  assert.deepEqual(position({ x: 1000, y: 0 }, { x: -800, y: 33, width: 800, height: 600 }), {
+    x: -1,
+    y: 33,
+  });
 });
 
 test('Reject invalid native input and marks before dispatching', () => {
@@ -319,4 +322,40 @@ test('A spanning window cannot send the action cursor to an unshared control', a
     execute({ action: 'pressControl', app: 'Aside', label: 'Go' }, env, new AbortController().signal, true),
     /outside the selected display/,
   );
+});
+
+test('Two desktop changes queued from the same model view dispatch only the first', async () => {
+  const calls = [],
+    audit = [];
+  const r = routerCase({
+    calls,
+    audit,
+    bypass: () => true,
+    approve: assert.fail,
+    script: [
+      () => ({ toolCalls: [request().toolCalls[0], { ...request().toolCalls[0], id: 'stale' }] }),
+      ({ messages }) => {
+        assert.match(messages.find((m) => m.toolUseId === 'stale').content, /Not performed/);
+        return finished();
+      },
+    ],
+  });
+  await r.run(task);
+  assert.equal(calls.filter((c) => c[0] === 'mouseClick').length, 1);
+  assert.equal(audit.length, 1);
+});
+
+test('An unconfirmed click cannot be replayed by a later turn in the same run', async () => {
+  const calls = [];
+  const r = routerCase({
+    calls,
+    audit: [],
+    bypass: () => true,
+    approve: assert.fail,
+    script: [request, request, finished],
+  });
+  const result = await r.run(task);
+  assert.equal(result.needsAttention, true);
+  assert.match(result.text, /repeating/);
+  assert.equal(calls.filter((c) => c[0] === 'mouseClick').length, 1);
 });

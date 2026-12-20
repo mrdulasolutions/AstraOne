@@ -50,7 +50,8 @@ static void prepareAccessibility(AXUIElementRef app, NSString *bundle) {
     AXUIElementSetAttributeValue(app, CFSTR("AXEnhancedUserInterface"), kCFBooleanTrue);
     for (int i = 0; i < 15; i++) {
       id focused = attribute(app, kAXFocusedUIElementAttribute);
-      if (!focused || ![attribute((__bridge AXUIElementRef)focused, kAXRoleAttribute) isEqual:@"AXScrollArea"])
+      if (!focused ||
+          ![attribute((__bridge AXUIElementRef)focused, kAXRoleAttribute) isEqual:@"AXScrollArea"])
         break;
       [NSThread sleepForTimeInterval:0.02];
     }
@@ -77,10 +78,92 @@ static void prepareAccessibility(AXUIElementRef app, NSString *bundle) {
 }
 
 static NSString *stringValue(id value) { return [value isKindOfClass:NSString.class] ? value : @""; }
-static bool secure(AXUIElementRef node) {
-  return [attribute(node, kAXSubroleAttribute) isEqual:@"AXSecureTextField"] ||
-         [attribute(node, kAXRoleAttribute) isEqual:@"AXSecureTextField"] ||
-         [attribute(node, CFSTR("AXProtectedContent")) isEqual:@YES];
+// AX marshals unsupported attributes as AXError values inside the result.
+// Never interpret those as booleans or an empty child list after a timeout.
+static NSDictionary *batch(AXUIElementRef node, NSArray *keys) {
+  CFArrayRef out = nullptr;
+  AXError status = AXUIElementCopyMultipleAttributeValues(node, (__bridge CFArrayRef)keys, 0, &out);
+  NSArray *items = CFBridgingRelease(out);
+  NSMutableDictionary *attrs = [NSMutableDictionary dictionaryWithCapacity:keys.count];
+  if (status == kAXErrorNotImplemented) {
+    for (NSString *key in keys) {
+      CFTypeRef value = nullptr;
+      AXError error = AXUIElementCopyAttributeValue(node, (__bridge CFStringRef)key, &value);
+      id obj = CFBridgingRelease(value);
+      if (error == kAXErrorSuccess && obj)
+        attrs[key] = obj;
+      else if (error != kAXErrorAttributeUnsupported && error != kAXErrorNoValue)
+        return nil;
+    }
+    return attrs;
+  }
+  if (status != kAXErrorSuccess || items.count != keys.count)
+    return nil;
+  for (NSUInteger i = 0; i < keys.count; ++i) {
+    id obj = items[i];
+    if (obj == NSNull.null)
+      continue;
+    if (CFGetTypeID((__bridge CFTypeRef)obj) == AXValueGetTypeID() &&
+        AXValueGetType((__bridge AXValueRef)obj) == kAXValueTypeAXError) {
+      AXError error;
+      if (!AXValueGetValue((__bridge AXValueRef)obj, kAXValueTypeAXError, &error) ||
+          (error != kAXErrorAttributeUnsupported && error != kAXErrorNoValue))
+        return nil;
+      continue;
+    }
+    attrs[keys[i]] = obj;
+  }
+  return attrs;
+}
+static bool unsafeNode(NSDictionary *a) {
+  return !stringValue(a[@"AXRole"]).length || [a[@"AXRole"] isEqual:@"AXSecureTextField"] ||
+         [a[@"AXSubrole"] isEqual:@"AXSecureTextField"] || [a[@"AXProtectedContent"] isEqual:@YES] ||
+         [a[@"AXHidden"] isEqual:@YES] || [a[@"AXVisible"] isEqual:@NO] || [a[@"AXMinimized"] isEqual:@YES];
+}
+static NSDictionary *metadata(AXUIElementRef node, bool children = false) {
+  NSArray *keys = @[
+    @"AXRole", @"AXSubrole", @"AXProtectedContent", @"AXHidden", @"AXVisible", @"AXMinimized", @"AXEnabled",
+    @"AXPosition", @"AXSize"
+  ];
+  return batch(node, children ? [keys arrayByAddingObject:@"AXChildren"] : keys);
+}
+static CGRect boundsOf(NSDictionary *a) {
+  id p = a[@"AXPosition"], s = a[@"AXSize"];
+  CGPoint pos;
+  CGSize size;
+  if (!p || !s || CFGetTypeID((__bridge CFTypeRef)p) != AXValueGetTypeID() ||
+      CFGetTypeID((__bridge CFTypeRef)s) != AXValueGetTypeID() ||
+      !AXValueGetValue((__bridge AXValueRef)p, kAXValueTypeCGPoint, &pos) ||
+      !AXValueGetValue((__bridge AXValueRef)s, kAXValueTypeCGSize, &size) || !isfinite(pos.x + size.width) ||
+      !isfinite(pos.y + size.height) || size.width <= 1 || size.height <= 1)
+    return CGRectNull;
+  return {pos, size};
+}
+static CGPoint midpoint(CGRect rect) {
+  if (CGRectIsNull(rect))
+    return CGPointMake(NAN, NAN);
+  return CGPointMake(floor(CGRectGetMidX(rect)), floor(CGRectGetMidY(rect)));
+}
+static bool readArea(napi_env env, napi_value value, CGRect &area) {
+  napi_valuetype type;
+  if (napi_typeof(env, value, &type) != napi_ok)
+    return false;
+  if (type == napi_undefined || type == napi_null)
+    return true;
+  bool array;
+  if (napi_is_array(env, value, &array) != napi_ok)
+    return false;
+  const char *names[] = {"x", "y", "width", "height"};
+  double n[4];
+  for (int i = 0; i < 4; ++i) {
+    napi_value field;
+    if ((array ? napi_get_element(env, value, i, &field)
+               : napi_get_named_property(env, value, names[i], &field)) != napi_ok ||
+        napi_get_value_double(env, field, &n[i]) != napi_ok || !isfinite(n[i]))
+      return false;
+  }
+  area = CGRectMake(n[0], n[1], n[2], n[3]);
+  return n[2] > 0 && n[3] > 0 && isfinite(n[0] + n[2]) && isfinite(n[1] + n[3]);
 }
 static bool fieldRole(NSString *role) {
   return [@[ @"AXTextField", @"AXTextArea", @"AXComboBox", @"AXSearchField" ] containsObject:role];
@@ -92,73 +175,204 @@ static bool buttonRole(NSString *role) {
   ] containsObject:role];
 }
 static NSString *cleanLabel(NSString *text) {
-  NSArray *words = [text componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+  NSArray *words =
+      [text componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
   NSMutableArray *parts = [NSMutableArray array];
-  for (NSString *word in words) if (word.length) [parts addObject:word];
+  for (NSString *word in words)
+    if (word.length)
+      [parts addObject:word];
   NSString *label = [parts componentsJoinedByString:@" "];
-  if ([label hasSuffix:@"…"]) return [label substringToIndex:label.length-1];
-  if ([label hasSuffix:@"..."]) return [label substringToIndex:label.length-3];
-  return label;
+  for (NSString *suffix in @[ @"…", @"...", @":" ]) {
+    if ([label hasSuffix:suffix]) {
+      label = [label substringToIndex:label.length - suffix.length];
+      break;
+    }
+  }
+  label = [label stringByReplacingOccurrencesOfString:@"’" withString:@"'"];
+  return [[label precomposedStringWithCanonicalMapping]
+      stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
 }
-static NSString *controlLabel(AXUIElementRef element) {
-  for (auto key : {kAXTitleAttribute, kAXDescriptionAttribute, kAXPlaceholderValueAttribute}) {
-    NSString *name = stringValue(attribute(element, key));
-    if (name.length)
+static bool labelMatches(NSString *name, NSString *requested) {
+  NSString *clean = cleanLabel(name);
+  return clean.length && [clean caseInsensitiveCompare:cleanLabel(requested)] == NSOrderedSame;
+}
+static bool within(CGRect clip, CGRect frame) {
+  return !CGRectIsNull(frame) && CGRectContainsPoint(clip, midpoint(frame));
+}
+static NSString *staticCaption(id title, CGRect clip) {
+  if (!title || CFGetTypeID((__bridge CFTypeRef)title) != AXUIElementGetTypeID())
+    return @"";
+  AXUIElementRef label = (__bridge AXUIElementRef)title;
+  NSDictionary *a = metadata(label);
+  if (unsafeNode(a) || ![a[@"AXRole"] isEqual:@"AXStaticText"] || !within(clip, boundsOf(a)))
+    return @"";
+  return stringValue(attribute(label, kAXValueAttribute));
+}
+// Read accessible names only after checking the control, including its
+// ancestors. AXValue is never consulted for an editable field's name.
+static NSString *controlLabel(AXUIElementRef element, CGRect clip, bool button = false) {
+  NSDictionary *info =
+      batch(element, @[ @"AXTitle", @"AXDescription", @"AXPlaceholderValue", @"AXTitleUIElement" ]);
+  if (!info)
+    return nil;
+  for (NSString *key in @[ @"AXTitle", @"AXDescription", @"AXPlaceholderValue" ]) {
+    NSString *name = stringValue(info[key]);
+    if (cleanLabel(name).length)
       return name;
   }
-  id title = attribute(element, kAXTitleUIElementAttribute);
-  return title ? stringValue(attribute((__bridge AXUIElementRef)title, kAXValueAttribute)) : @"";
+  if (button) {
+    NSString *help = stringValue(attribute(element, kAXHelpAttribute));
+    if (help.length && help.length <= 100)
+      return help;
+  }
+  return staticCaption(info[@"AXTitleUIElement"], clip);
 }
-// Chromium clips off-screen descendants to a zero- or one-point line.
-// Keep inspection and pressing on the same bounded, visible hierarchy.
 static constexpr int maxControlDepth = 64;
 static constexpr int maxControlNodes = 4500;
-static bool clippedWebControl(AXUIElementRef item) {
-  id value = attribute(item,kAXSizeAttribute);
-  CGSize size;
-  return value && CFGetTypeID((__bridge CFTypeRef)value)==AXValueGetTypeID() &&
-      AXValueGetValue((__bridge AXValueRef)value,kAXValueTypeCGSize,&size) &&
-      (size.width <= 1 || size.height <= 1);
-}
 struct AXSearch {
-  __unsafe_unretained NSString *label;
-  __unsafe_unretained NSMutableArray *matches;
-  bool fields;
-  int remaining;
-  double deadline;
-  int32_t *cancelled;
-  bool incomplete;
-  bool browser;
+  NSString *label = @"";
+  NSString *context = @"";
+  NSMutableArray *matches = [NSMutableArray array];
+  bool fields = false;
+  bool webOnly = false;
+  int remaining = maxControlNodes;
+  double deadline = NSProcessInfo.processInfo.systemUptime + 4.5;
+  int32_t *cancelled = nullptr;
+  bool incomplete = false;
+  bool inspect = false;
+  CGRect area = CGRectInfinite;
+  // Pin ancestry as well as the object. A renderer can reuse an AX node
+  // while swapping groups, scrolling a viewport or replacing its heading.
+  NSMutableArray *path = [NSMutableArray array];
+  NSArray *matchedPath;
+  id contextSource;
+  CGRect matchedClip;
 };
-static bool cancelled(AXSearch &query) {
-  return __atomic_load_n(query.cancelled, __ATOMIC_SEQ_CST) != 0 ||
+static bool cancelled(const AXSearch &query) {
+  return (query.cancelled && __atomic_load_n(query.cancelled, __ATOMIC_SEQ_CST) != 0) ||
          NSProcessInfo.processInfo.systemUptime > query.deadline;
 }
-static void matchControls(AXUIElementRef element, int depth, AXSearch &query) {
-  if (query.incomplete || query.matches.count > 1)
-    return;
-  if (cancelled(query) || --query.remaining < 0 || depth > maxControlDepth) {
+static bool viewport(NSString *role) {
+  return [role isEqual:@"AXWindow"] || [role isEqual:@"AXScrollArea"] || [role isEqual:@"AXWebArea"];
+}
+static bool isElement(id obj) {
+  return obj && CFGetTypeID((__bridge CFTypeRef)obj) == AXUIElementGetTypeID();
+}
+static NSString *contextName(AXUIElementRef node, NSString *role, CGRect clip) {
+  NSString *name = controlLabel(node, clip);
+  if (!name.length && [role isEqual:@"AXHeading"]) {
+    // WebKit may put a heading's caption in its only static-text child.
+    name = stringValue(attribute(node, kAXValueAttribute));
+    if (!name.length) {
+      NSArray *children = attribute(node, kAXChildrenAttribute);
+      if ([children isKindOfClass:NSArray.class] && children.count == 1)
+        name = staticCaption(children.firstObject, clip);
+    }
+  }
+  return name.length <= 100 ? name : @"";
+}
+static void inspectControl(AXUIElementRef element, NSDictionary *attrs, CGRect frame, NSString *name,
+                           NSString *context, bool web, AXSearch &query) {
+  NSMutableDictionary *entry = [@{
+    @"role" : attrs[@"AXRole"],
+    @"label" : [name substringToIndex:MIN(100, name.length)],
+    @"position" : @[ @(frame.origin.x), @(frame.origin.y) ],
+    @"size" : @[ @(frame.size.width), @(frame.size.height) ]
+  } mutableCopy];
+  if (context.length)
+    entry[@"context"] = context;
+  if (web)
+    entry[@"web"] = @YES;
+  NSDictionary *state = batch(element, @[ @"AXExpanded", @"AXSelected" ]);
+  for (NSString *key in @[ @"Enabled", @"Expanded", @"Selected" ]) {
+    id value = ([key isEqual:@"Enabled"] ? attrs : state)[[@"AX" stringByAppendingString:key]];
+    if ([value isKindOfClass:NSNumber.class])
+      entry[key.lowercaseString] = @([value boolValue]);
+  }
+  [query.matches addObject:entry];
+}
+// Only an immediately preceding sibling heading may supply a heading context.
+// Never carry it over a group boundary or into a nested web document.
+static NSString *scan(AXUIElementRef element, AXSearch &query, CGRect clip, bool web = false,
+                      NSString *context = @"", id source = nil) {
+  if (cancelled(query) || --query.remaining < 0 || query.path.count > maxControlDepth) {
     query.incomplete = true;
-    return;
+    return @"";
   }
   AXUIElementSetMessagingTimeout(element, 0.12);
-  NSString *role = attribute(element, kAXRoleAttribute);
-  if (!role)
-    return;
-  if ((query.fields ? fieldRole(role) : buttonRole(role)) && !secure(element)) {
-    NSString *name = [controlLabel(element)
-        stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    if (cleanLabel(name).length && [cleanLabel(name) caseInsensitiveCompare:cleanLabel(query.label)] == NSOrderedSame &&
-        !(query.browser && clippedWebControl(element)))
+  NSDictionary *attrs = metadata(element, true);
+  NSString *role = stringValue(attrs[@"AXRole"]);
+  if (!role.length)
+    query.incomplete = true;
+  if (unsafeNode(attrs))
+    return @"";
+  CGRect frame = boundsOf(attrs);
+  if (viewport(role)) {
+    if (CGRectIsNull(frame))
+      return @"";
+    clip = CGRectIntersection(clip, frame);
+    if (CGRectIsEmpty(clip))
+      return @"";
+  }
+  if ([role isEqual:@"AXWebArea"]) {
+    web = true;
+    context = @"";
+    source = nil;
+  }
+  const bool visible = within(clip, frame);
+  const bool field = fieldRole(role);
+  if (visible && (!query.webOnly || web) &&
+      (query.inspect ? (field || buttonRole(role)) : (query.fields ? field : buttonRole(role)))) {
+    NSString *name = controlLabel(element, clip, !field);
+    if (!name) {
+      query.incomplete = true;
+      return @"";
+    }
+    if (query.inspect)
+      inspectControl(element, attrs, frame, name, context, web, query);
+    else if (labelMatches(name, query.label) &&
+             (!query.context.length || labelMatches(context, query.context))) {
       [query.matches addObject:(__bridge id)element];
+      query.matchedPath = [query.path copy];
+      query.matchedClip = clip;
+      query.contextSource = source;
+    }
   }
-  if (fieldRole(role) || [role isEqual:@"AXSecureTextField"])
-    return;
-  for (id child in attribute(element, kAXChildrenAttribute)) {
-    matchControls((__bridge AXUIElementRef)child, depth + 1, query);
-    if (query.incomplete || query.matches.count > 1)
-      return;
+  if (field || (!query.inspect && query.matches.count > 1))
+    return @"";
+  NSString *heading = @"";
+  if (visible && (!query.webOnly || web) &&
+      [@[ @"AXGroup", @"AXToolbar", @"AXHeading", @"AXRadioGroup", @"AXSection" ] containsObject:role]) {
+    NSString *name = contextName(element, role, clip);
+    if (name.length) {
+      context = name;
+      source = (__bridge id)element;
+    }
+    if ([role isEqual:@"AXHeading"])
+      heading = name;
   }
+  NSArray *children = attrs[@"AXChildren"];
+  if (children && ![children isKindOfClass:NSArray.class]) {
+    query.incomplete = true;
+    return @"";
+  }
+  [query.path addObject:(__bridge id)element];
+  NSString *previousHeading = @"";
+  id previous = nil;
+  for (id child in children) {
+    if (!isElement(child)) {
+      query.incomplete = true;
+      break;
+    }
+    previousHeading =
+        scan((__bridge AXUIElementRef)child, query, clip, web,
+             previousHeading.length ? previousHeading : context, previousHeading.length ? previous : source);
+    previous = child;
+    if (query.incomplete || (!query.inspect && query.matches.count > 1))
+      break;
+  }
+  [query.path removeLastObject];
+  return heading;
 }
 static napi_value failure(napi_env env, const char *reason) {
   napi_throw_error(env, nullptr, reason);
@@ -166,6 +380,120 @@ static napi_value failure(napi_env env, const char *reason) {
 }
 static bool sameNode(id oldNode, id newNode) {
   return oldNode && newNode && CFEqual((__bridge CFTypeRef)oldNode, (__bridge CFTypeRef)newNode);
+}
+// Refresh state on relevant notifications. Some editors never post changes,
+// so also sample with bounded backoff. A notification is not proof of success.
+class AXChanges {
+  AXObserverRef observer = nullptr;
+  struct Registration {
+    AXUIElementRef node;
+    CFStringRef name;
+  } registered[6];
+  size_t count = 0;
+  static void changed(AXObserverRef, AXUIElementRef, CFStringRef, void *) {
+    // The worker run loop returns on handling this source.
+  }
+  void watch(AXUIElementRef node, CFStringRef event) {
+    if (AXObserverAddNotification(observer, node, event, nullptr) == kAXErrorSuccess)
+      registered[count++] = {node, event};
+  }
+
+public:
+  AXChanges(pid_t pid, AXUIElementRef app, AXUIElementRef node, bool press) {
+    if (AXObserverCreate(pid, changed, &observer) != kAXErrorSuccess || !observer)
+      return;
+    watch(app, kAXFocusedWindowChangedNotification);
+    watch(app, kAXFocusedUIElementChangedNotification);
+    watch(node, kAXUIElementDestroyedNotification);
+    watch(node, kAXValueChangedNotification);
+    watch(node, press ? kAXTitleChangedNotification : kAXSelectedTextChangedNotification);
+    if (press)
+      watch(node, kAXRowExpandedNotification);
+    if (count)
+      CFRunLoopAddSource(CFRunLoopGetCurrent(), AXObserverGetRunLoopSource(observer), kCFRunLoopDefaultMode);
+  }
+  AXChanges(const AXChanges &) = delete;
+  ~AXChanges() {
+    if (!observer)
+      return;
+    if (count)
+      CFRunLoopRemoveSource(CFRunLoopGetCurrent(), AXObserverGetRunLoopSource(observer),
+                            kCFRunLoopDefaultMode);
+    while (count) {
+      const auto &entry = registered[--count];
+      AXObserverRemoveNotification(observer, entry.node, entry.name);
+    }
+    CFRelease(observer);
+  }
+  template <typename Valid, typename Check> bool until(double seconds, Valid valid, Check check) {
+    const auto end = NSProcessInfo.processInfo.systemUptime + seconds;
+    double delay = .018;
+    while (valid()) {
+      if (check())
+        return true;
+      const auto wait = MIN(delay, end - NSProcessInfo.processInfo.systemUptime);
+      if (wait <= 0)
+        break;
+      if (count)
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, wait, true);
+      else
+        [NSThread sleepForTimeInterval:wait];
+      delay = MIN(.085, delay * 1.6);
+    }
+    return false;
+  }
+};
+
+// Validate the exact AX ancestry again after animations and focus changes.
+// If a view was reparented or a heading replaced, never follow it.
+static bool unchanged(AXUIElementRef node, const AXSearch &q) {
+  NSDictionary *a = metadata(node);
+  if (unsafeNode(a) || [a[@"AXEnabled"] isEqual:@NO])
+    return false;
+  if (!q.label.length)
+    return CGRectIsInfinite(q.area) || within(q.area, boundsOf(a));
+  if (!(q.fields ? fieldRole(a[@"AXRole"]) : buttonRole(a[@"AXRole"])) ||
+      !within(q.matchedClip, boundsOf(a)) ||
+      !labelMatches(controlLabel(node, q.matchedClip, !q.fields), q.label))
+    return false;
+  AXUIElementRef child = node;
+  bool web = false;
+  bool contextFound = !q.context.length;
+  for (id parent in q.matchedPath.reverseObjectEnumerator) {
+    if (cancelled(q) || !sameNode(parent, attribute(child, kAXParentAttribute)))
+      return false;
+    AXUIElementRef ref = (__bridge AXUIElementRef)parent;
+    NSDictionary *info = metadata(ref);
+    NSString *role = info[@"AXRole"];
+    if (unsafeNode(info) || [info[@"AXEnabled"] isEqual:@NO])
+      return false;
+    if (viewport(role) && !within(boundsOf(info), boundsOf(a)))
+      return false;
+    if ([role isEqual:@"AXWebArea"])
+      web = true;
+    if (!contextFound && sameNode(parent, q.contextSource)) {
+      contextFound = within(q.matchedClip, boundsOf(info)) &&
+                     labelMatches(contextName(ref, role, q.matchedClip), q.context);
+    } else if (!contextFound && q.contextSource) {
+      NSArray *siblings = attribute(ref, kAXChildrenAttribute);
+      if ([siblings isKindOfClass:NSArray.class]) {
+        NSUInteger index = [siblings indexOfObject:(__bridge id)child];
+        if (index != NSNotFound && index > 0 && sameNode(siblings[index - 1], q.contextSource)) {
+          AXUIElementRef heading = (__bridge AXUIElementRef)q.contextSource;
+          NSDictionary *h = metadata(heading);
+          contextFound = !unsafeNode(h) && within(q.matchedClip, boundsOf(h)) &&
+                         [h[@"AXRole"] isEqual:@"AXHeading"] &&
+                         labelMatches(contextName(heading, @"AXHeading", q.matchedClip), q.context);
+        }
+      }
+    }
+    child = ref;
+  }
+  return contextFound && (!q.webOnly || web);
+}
+static bool toggled(NSDictionary *before, NSDictionary *after, NSString *key) {
+  return [before[key] isKindOfClass:NSNumber.class] && [after[key] isKindOfClass:NSNumber.class] &&
+         ![before[key] isEqual:after[key]];
 }
 static bool settable(AXUIElementRef node, CFStringRef key) {
   Boolean writable = false;
@@ -201,8 +529,8 @@ static bool confirmedInsertion(AXUIElementRef node, CFIndex start, NSString *tex
 // sent to a model. A failed verification never causes a second write.
 static napi_value control(napi_env env, napi_callback_info info) {
   @autoreleasepool {
-    size_t argc = 7;
-    napi_value argv[7];
+    size_t argc = 9;
+    napi_value argv[9];
     napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
     if (argc < 5)
       return failure(env, "Missing control parameters.");
@@ -221,6 +549,23 @@ static napi_value control(napi_env env, napi_callback_info info) {
     if (napi_get_typedarray_info(env, argv[4], &kind, &length, (void **)&flag, nullptr, nullptr) != napi_ok ||
         kind != napi_int32_array || length != 1 || !flag)
       return failure(env, "Missing cancellation guard.");
+    AXSearch query;
+    query.label = label;
+    query.cancelled = flag;
+    query.fields = ![action isEqual:@"pressControl"];
+    if (argc >= 7 && !readArea(env, argv[6], query.area))
+      return failure(env, "Invalid display bounds.");
+    if (argc >= 8) {
+      size_t n;
+      if (napi_get_value_string_utf8(env, argv[7], buf, sizeof(buf), &n) != napi_ok || n >= sizeof(buf) - 1)
+        return failure(env, "Invalid group name.");
+      query.context = [NSString stringWithUTF8String:buf];
+    }
+    if (argc >= 9 && napi_get_value_bool(env, argv[8], &query.webOnly) != napi_ok)
+      return failure(env, "Invalid web scope.");
+    if ((!label.length && (!query.fields || query.context.length || query.webOnly)) ||
+        (query.fields && ![action isEqual:@"fillField"] && ![action isEqual:@"type"]))
+      return failure(env, "Invalid action or missing control name.");
     NSRunningApplication *front = NSWorkspace.sharedWorkspace.frontmostApplication;
     if (!AXIsProcessTrusted() || !front ||
         front.processIdentifier == NSProcessInfo.processInfo.processIdentifier ||
@@ -235,105 +580,89 @@ static napi_value control(napi_env env, napi_callback_info info) {
     if (!window)
       return failure(env, "Open a document or app window first.");
     bool press = [action isEqual:@"pressControl"];
-    NSMutableArray *matches = [NSMutableArray array];
-    AXSearch query = {label, matches, !press, maxControlNodes, NSProcessInfo.processInfo.systemUptime + 4.5, flag, false, chromium(front.bundleIdentifier)};
-    id target;
+    query.deadline = NSProcessInfo.processInfo.systemUptime + 4.5;
+    __attribute__((objc_precise_lifetime)) id target;
     if (label.length) {
-      matchControls((__bridge AXUIElementRef)window, 0, query);
+      scan((__bridge AXUIElementRef)window, query, query.area);
       if (query.incomplete)
-        return failure(env, "Could not check the whole window. Focus the intended control and retry.");
-      if (matches.count != 1)
-        return failure(env, matches.count ? "Multiple controls match that name. Focus one first."
-                                          : "No accessible control matched that label.");
-      target = matches[0];
+        return failure(env, "The accessibility scan was incomplete. No action was taken.");
+      if (query.matches.count != 1)
+        return failure(
+            env,
+            query.matches.count
+                ? "Multiple controls match. Specify an accessible group or web scope. No action was taken."
+            : !CGRectIsInfinite(query.area)
+                ? "No match in this window. The target may be outside the selected display. No action was "
+                  "taken."
+                : "No visible control matched in this scope. No action was taken.");
+      target = query.matches.firstObject;
     } else
       target = attribute(app, kAXFocusedUIElementAttribute);
-    if (!target)
+    if (!isElement(target))
       return failure(env, "Focus an editable field first.");
     AXUIElementRef node = (__bridge AXUIElementRef)target;
     AXUIElementSetMessagingTimeout(node, 0.2);
-    if (secure(node))
-      return failure(env, "Secure fields cannot receive text from AstraOne.");
-    if ([attribute(node, kAXEnabledAttribute) isEqual:@NO])
+    NSDictionary *initial = metadata(node);
+    if (unsafeNode(initial))
+      return failure(env, "Hidden or secure controls cannot be used.");
+    if ([initial[@"AXEnabled"] isEqual:@NO])
       return failure(env, "This control is disabled.");
-    auto center = [&]() -> CGPoint {
-      id p = attribute(node,kAXPositionAttribute), s = attribute(node,kAXSizeAttribute);
-      CGPoint pos; CGSize size;
-      if (!p || !s || CFGetTypeID((__bridge CFTypeRef)p) != AXValueGetTypeID() ||
-          CFGetTypeID((__bridge CFTypeRef)s) != AXValueGetTypeID() ||
-          !AXValueGetValue((__bridge AXValueRef)p,kAXValueTypeCGPoint,&pos) ||
-          !AXValueGetValue((__bridge AXValueRef)s,kAXValueTypeCGSize,&size) ||
-          size.width <= 0 || size.height <= 0) return CGPointMake(NAN,NAN);
-      return CGPointMake(floor(pos.x + size.width/2),floor(pos.y + size.height/2));
-    };
-    CGRect area = CGRectZero;
-    if (argc >= 7) {
-      double numbers[4];
-      for (int i=0; i<4; ++i) {
-        napi_value value;
-        if (napi_get_element(env,argv[6],i,&value) != napi_ok ||
-            napi_get_value_double(env,value,&numbers[i]) != napi_ok || !isfinite(numbers[i]))
-          return failure(env,"Invalid display bounds.");
-      }
-      area = CGRectMake(numbers[0],numbers[1],numbers[2],numbers[3]);
-      if (CGRectIsEmpty(area) || !CGRectContainsPoint(area,center()))
-        return failure(env,"The control is outside the selected display. No input was sent.");
-    }
+    if (!CGRectIsInfinite(query.area) && !within(query.area, boundsOf(initial)))
+      return failure(env, "The control is outside the selected display. No input was sent.");
+    NSString *role = initial[@"AXRole"];
+    auto center = [&]() -> CGPoint { return midpoint(boundsOf(batch(node, @[ @"AXPosition", @"AXSize" ]))); };
+    query.deadline = NSProcessInfo.processInfo.systemUptime + 5;
     auto current = [&]() {
-      return (argc < 7 || CGRectContainsPoint(area,center())) &&
-             sameNode(window, attribute(app, kAXFocusedWindowAttribute)) &&
-             [attribute(app, kAXFrontmostAttribute) isEqual:@YES] && !cancelled(query);
+      if (cancelled(query))
+        return false;
+      NSDictionary *a = batch(app, @[ @"AXFocusedWindow", @"AXFrontmost" ]);
+      return sameNode(window, a[@"AXFocusedWindow"]) && [a[@"AXFrontmost"] isEqual:@YES] && !cancelled(query);
     };
-    if (label.length && [cleanLabel(controlLabel(node)) caseInsensitiveCompare:cleanLabel(label)] != NSOrderedSame)
-      return failure(env, "The control changed. No action was taken.");
+    if (!unchanged(node, query) || !current())
+      return failure(env, "The control is no longer available in the selected scope. No action was taken.");
+    AXChanges changes(pid, app, node, press);
     if (press) {
       if (!label.length || !current())
         return failure(env, "The target changed. No press was sent.");
       // Hand the resolved center, never content, to the isolated cursor.
       // Keep the exact AX object alive until the animation lands.
       napi_valuetype callback;
-      if (argc >= 6 && napi_typeof(env,argv[5],&callback) == napi_ok && callback == napi_function) {
-        CGPoint before = center();
+      if (argc >= 6 && napi_typeof(env, argv[5], &callback) == napi_ok && callback == napi_function) {
+        CGPoint before = midpoint(boundsOf(initial));
         if (isfinite(before.x) && isfinite(before.y)) {
           napi_value coords[2], receiver, ok;
-          napi_create_double(env,before.x,&coords[0]);
-          napi_create_double(env,before.y,&coords[1]);
-          napi_get_undefined(env,&receiver);
+          napi_create_double(env, before.x, &coords[0]);
+          napi_create_double(env, before.y, &coords[1]);
+          napi_get_undefined(env, &receiver);
           bool landed = false;
-          if (napi_call_function(env,receiver,argv[5],2,coords,&ok) != napi_ok ||
-              napi_get_value_bool(env,ok,&landed) != napi_ok || !landed || !current() ||
-              (query.browser && clippedWebControl(node)) || !CGPointEqualToPoint(before,center()) || [attribute(node,kAXEnabledAttribute) isEqual:@NO] ||
-              [cleanLabel(controlLabel(node)) caseInsensitiveCompare:cleanLabel(label)] != NSOrderedSame)
-            return failure(env,"The button changed before the press. No input was sent.");
+          if (napi_call_function(env, receiver, argv[5], 2, coords, &ok) != napi_ok ||
+              napi_get_value_bool(env, ok, &landed) != napi_ok || !landed || !current() ||
+              !CGPointEqualToPoint(before, center()))
+            return failure(env, "The button changed before the press. No input was sent.");
         }
       }
-      // Verify only observable control transitions. A successful AXPress by
-      // itself does not establish that a disclosure, checkbox or tab changed.
-      id expanded = attribute(node, kAXExpandedAttribute);
-      id selected = attribute(node, kAXSelectedAttribute);
-      NSString *role = attribute(node,kAXRoleAttribute);
-      const bool checkable = [role isEqual:@"AXCheckBox"] || [role isEqual:@"AXRadioButton"];
-      id value = checkable ? attribute(node, kAXValueAttribute) : nil;
-      if (!current()) return failure(env, "Focus changed before pressing the control.");
+      NSArray *keys = @[ @"AXExpanded", @"AXSelected" ];
+      if ([role isEqual:@"AXCheckBox"] || [role isEqual:@"AXRadioButton"])
+        keys = [keys arrayByAddingObject:@"AXValue"];
+      if (!unchanged(node, query))
+        return failure(env, "The control changed. No press was sent.");
+      NSDictionary *prior = batch(node, keys);
+      if (!current())
+        return failure(env, "Focus changed before pressing the control.");
       if (AXUIElementPerformAction(node, kAXPressAction) != kAXErrorSuccess)
         return failure(env, "Could not confirm a press. Check the control before retrying.");
-      for(int i=0; i<12 && current(); ++i) {
-        [NSThread sleepForTimeInterval:0.025];
-        auto toggled = [&](id prior, CFStringRef key) {
-          if (![prior isKindOfClass:NSNumber.class]) return false;
-          id after = attribute(node, key);
-          return [after isKindOfClass:NSNumber.class] && ![after isEqual:prior];
-        };
-        if (toggled(expanded,kAXExpandedAttribute) || toggled(selected,kAXSelectedAttribute) ||
-            toggled(value,kAXValueAttribute)) return boolean(env,true);
-        NSString *updated = cleanLabel(controlLabel(node));
-        if (!updated.length) break;
-        if ([updated caseInsensitiveCompare:cleanLabel(label)] != NSOrderedSame)
-          return boolean(env, true);
-      }
-      return boolean(env, false);
+      return boolean(env, changes.until(1.4, current, [&]() {
+        NSDictionary *a = metadata(node);
+        if (unsafeNode(a) || ![a[@"AXRole"] isEqual:role] || !within(query.matchedClip, boundsOf(a)))
+          return false;
+        NSDictionary *after = batch(node, keys);
+        for (NSString *key in keys)
+          if (toggled(prior, after, key))
+            return true;
+        NSString *updated = cleanLabel(controlLabel(node, query.matchedClip, true));
+        return updated.length && !labelMatches(updated, label);
+      }));
     }
-    NSString *role = attribute(node, kAXRoleAttribute);
     bool replace = label.length > 0;
     bool editable = fieldRole(role) || (!replace && attribute(node, kAXSelectedTextRangeAttribute) != nil);
     if (!editable || !text.length)
@@ -343,24 +672,25 @@ static napi_value control(napi_env env, napi_callback_info info) {
           AXUIElementSetAttributeValue(node, kAXFocusedAttribute, kCFBooleanTrue) != kAXErrorSuccess)
         return failure(env, "Could not focus this field.");
       // Chromium and WebKit acknowledge focus before their renderer updates AX.
-      for (int i = 0; i < 30 && !sameNode(target, attribute(app, kAXFocusedUIElementAttribute)); i++) {
-        if (!current())
-          return failure(env, "Window changed before typing.");
-        [NSThread sleepForTimeInterval:0.02];
-      }
+      if (!changes.until(.9, current,
+                         [&]() { return sameNode(target, attribute(app, kAXFocusedUIElementAttribute)); }))
+        return failure(env, "The field did not receive focus. No text was sent.");
     }
     auto focused = [&]() {
-      return sameNode(target, attribute(app, kAXFocusedUIElementAttribute)) && current();
+      if (!current())
+        return false;
+      NSDictionary *a = metadata(node);
+      return !unsafeNode(a) && [a[@"AXRole"] isEqual:role] && ![a[@"AXEnabled"] isEqual:@NO] &&
+             (CGRectIsInfinite(query.area) || within(query.area, boundsOf(a))) &&
+             sameNode(target, attribute(app, kAXFocusedUIElementAttribute)) && !cancelled(query);
     };
+    if (!unchanged(node, query) || !focused())
+      return failure(env, "The field changed before typing. No text was sent.");
     const CFStringRef key = replace ? kAXValueAttribute : kAXSelectedTextAttribute;
     CFIndex offset = replace ? kCFNotFound : caretOffset(node);
     auto inserted = [&]() {
-      for (int n = 0; n < 8 && offset >= 0 && focused(); n++) {
-        if (confirmedInsertion(node, offset, text))
-          return true;
-        [NSThread sleepForTimeInterval:0.02];
-      }
-      return false;
+      return offset >= 0 &&
+             changes.until(1.25, focused, [&]() { return confirmedInsertion(node, offset, text); });
     };
     // AX setters avoid keystroke shortcuts. Documents that only expose a caret
     // get Unicode keyboard input addressed to the original process.
@@ -372,14 +702,11 @@ static napi_value control(napi_env env, napi_callback_info info) {
       AXError result = AXUIElementSetAttributeValue(node, key, (__bridge CFStringRef)text);
       if (result != kAXErrorSuccess)
         return failure(env, "Text insertion was not confirmed. Check the field before retrying.");
-      if (replace) {
-        for (int i = 0; i < 20 && !cancelled(query); i++) {
-          if ([attribute(node, kAXValueAttribute) isEqual:text])
-            return boolean(env, true);
-          [NSThread sleepForTimeInterval:0.02];
-        }
-      }
-      return boolean(env, !replace && inserted());
+      if (replace)
+        return boolean(env, changes.until(1.25, focused, [&]() {
+          return [attribute(node, kAXValueAttribute) isEqual:text];
+        }));
+      return boolean(env, inserted());
     }
     if (replace)
       return failure(env, "This field cannot be replaced directly. Click inside it and ask Astra to type.");

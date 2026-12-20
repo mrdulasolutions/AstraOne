@@ -2,7 +2,7 @@
 
 // Only microphone PCM crosses this bridge. The utility process suppresses
 // unrelated transcripts before they can reach the overlay or a chat provider.
-function createSpeech({ changed, command, dictation, fail, idle }, bridge = window.glass) {
+function createSpeech({ changed, command, dictation, fail, idle, cancel }, bridge = window.glass) {
   let current,
     handsFree = false,
     shortName = false,
@@ -34,9 +34,10 @@ function createSpeech({ changed, command, dictation, fail, idle }, bridge = wind
   }
   function setMode(mode) {
     if (!current) return;
+    if (mode !== current.mode) current.frames.length = 0;
     current.mode = mode;
     if (!current.ready) return;
-    input('mode', { mode: guarded ? 'stopOnly' : mode, shortName, stayAwake });
+    input('mode', { mode: guarded ? 'stopOnly' : mode, shortName, stayAwake, revision: ++current.revision });
     display(mode);
   }
   function standby() {
@@ -47,7 +48,7 @@ function createSpeech({ changed, command, dictation, fail, idle }, bridge = wind
   function start(mode, multilingual = false) {
     if (current) return setMode(mode);
     const id = ++generation;
-    current = { id, mode, frames: [] };
+    current = { id, mode, revision: 0, frames: [] };
     display('loading');
     bridge.speechStart(id, multilingual);
   }
@@ -104,6 +105,9 @@ function createSpeech({ changed, command, dictation, fail, idle }, bridge = wind
   bridge.onSpeech((event) => {
     const s = current;
     if (!s || s.id !== event.session) return;
+    // The same worker serves wake, PTT and playback. Ignore the previous
+    // mode's queued results, including an in-flight command as playback starts.
+    if (event.type !== 'error' && event.revision !== undefined && event.revision !== s.revision) return;
     switch (event.type) {
       case 'progress':
         display(event.percent + '%');
@@ -129,6 +133,10 @@ function createSpeech({ changed, command, dictation, fail, idle }, bridge = wind
         s.released = false;
         s.mode = 'conversation';
         display('conversation');
+        break;
+      case 'cancel':
+        standby();
+        cancel?.();
         break;
       case 'dictation':
         standby();
@@ -195,10 +203,12 @@ function createSpeech({ changed, command, dictation, fail, idle }, bridge = wind
     },
     // Allow a spoken stop but never feed an assistant's playback back as a new command.
     guard(on) {
+      if (guarded === on) return;
       guarded = on;
-      if (!current?.ready) return;
-      if (on) input('mode', { mode: 'stopOnly', shortName });
-      else setMode(current.mode);
+      if (!current) return;
+      current.frames.length = 0;
+      if (!current.ready) return;
+      setMode(current.mode);
     },
   };
 }

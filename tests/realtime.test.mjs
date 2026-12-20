@@ -183,7 +183,9 @@ test('Test Live accepts only setup and never sends media, text or tool responses
                 : {
                     setupComplete: {},
                     toolCall: {
-                      functionCalls: [{ name: 'astra_desktop', args: { action: 'newDocument', app: 'Pages' } }],
+                      functionCalls: [
+                        { name: 'astra_desktop', args: { action: 'newDocument', app: 'Pages' } },
+                      ],
                     },
                   },
             ),
@@ -220,7 +222,9 @@ test('Live uses one approved named press, waits for the stream and refuses a sta
   const stale = { name: 'astra_desktop', id: '2', args: { action: 'click', x: 100, y: 100 } };
   receive({ toolCall: { functionCalls: [click, stale] } });
   await tick();
-  assert.deepEqual(actions, [['astra.desktop', { action: 'pressControl', label: 'Show more', app: 'Aside' }]]);
+  assert.deepEqual(actions, [
+    ['astra.desktop', { action: 'pressControl', label: 'Show more', app: 'Aside' }],
+  ]);
   assert.equal(packets.length, 1);
   // A second packet can arrive while the first command is awaiting a frame.
   receive({ toolCall: { functionCalls: [{ ...stale, id: '3' }] } });
@@ -296,5 +300,84 @@ test('A failed named control stops guessed Live coordinates and repeat presses f
   receive({ serverContent: { turnComplete: true } });
   assert.match((await invoke('e', 'astra_press_button', { label: 'Images' })).error, /confirm/);
   assert.equal(actions.length, 3);
+  live.stop();
+});
+
+test('No audio or desktop input from a cancelled Live packet', async () => {
+  const { live, events, receive } = harness({ useTool: assert.fail });
+  receive({
+    serverContent: {
+      interrupted: true,
+      modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm', data: 'AA==' } }] },
+    },
+    toolCall: {
+      functionCalls: [{ id: 'late', name: 'astra_desktop', args: { action: 'newTab', app: 'Aside' } }],
+    },
+  });
+  await tick();
+  assert.equal(events.at(-1).type, 'interrupt');
+  live.stop();
+});
+
+test('Live scopes a named action and passes only this turn to the local ranker', async () => {
+  const calls = [];
+  const { live, receive } = harness({
+    currentApp: () => 'at.studio.AsideBrowser',
+    useTool: async (_, args, signal, intent) => {
+      calls.push({ args, intent });
+      return {};
+    },
+  });
+  receive({ serverContent: { inputTranscription: { text: 'Previous command' } } });
+  receive({ serverContent: { turnComplete: true } });
+  receive({ serverContent: { inputTranscription: { text: 'Click Show more under Summary' } } });
+  receive({
+    toolCall: {
+      functionCalls: [
+        {
+          name: 'astra_press_button',
+          id: 'one',
+          args: { label: 'Show more', context: 'Summary', webOnly: true },
+        },
+      ],
+    },
+  });
+  await tick();
+  assert.deepEqual(calls, [
+    {
+      args: { action: 'pressControl', label: 'Show more', context: 'Summary', app: 'Aside', webOnly: true },
+      intent: 'Click Show more under Summary',
+    },
+  ]);
+  live.stop();
+});
+
+test('A new frame does not authorize duplicate Live typing, but a new user turn can', async () => {
+  const calls = [];
+  const { live, packets, receive } = harness({
+    useTool: async (_, args) => {
+      calls.push(args);
+      return { verified: false };
+    },
+  });
+  const type = (id) =>
+    receive({
+      toolCall: {
+        functionCalls: [{ name: 'astra_desktop', id, args: { action: 'type', app: 'Pages', text: 'Hello' } }],
+      },
+    });
+  type('input');
+  await tick();
+  await new Promise((resolve) => setTimeout(resolve, 170));
+  live.input('video', [1, 2, 3]);
+  await tick();
+  type('duplicate');
+  await tick();
+  assert.match(packets.at(-1).toolResponse.functionResponses[0].response.error, /Already sent/);
+  assert.equal(calls.length, 1);
+  receive({ serverContent: { turnComplete: true } });
+  type('next');
+  await tick();
+  assert.equal(calls.length, 2);
   live.stop();
 });

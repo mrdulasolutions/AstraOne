@@ -60,7 +60,7 @@ function layoutHint(bounds) {
   const regions = bounds.displays.map((d) => {
     const first = normalized(d, bounds);
     const last = normalized({ x: d.x + d.width - 1, y: d.y + d.height - 1 }, bounds);
-    return '(' + first.x + ',' + first.y + ') to (' + last.x + ',' + last.y + ')';
+    return 'Display ' + d.id + ' (' + first.x + ',' + first.y + ') to (' + last.x + ',' + last.y + ')';
   });
   return (
     'Shared displays in full-frame x,y coordinates (0–1000, decimals allowed): ' +
@@ -69,7 +69,10 @@ function layoutHint(bounds) {
   );
 }
 function inspectionTargets(result, bounds) {
-  for (const control of result.controls || []) {
+  // Targets are valid for one layout only. Never mutate the source snapshot
+  // or carry a previously computed target into a smaller sharing scope.
+  const controls = (result.controls || []).map(({ target, ...control }) => control);
+  for (const control of controls) {
     const [x, y] = control.position;
     const [width, height] = control.size;
     if (!(width > 0 && height > 0)) continue;
@@ -84,6 +87,7 @@ function inspectionTargets(result, bounds) {
   }
   return {
     ...result,
+    controls,
     targetUnits:
       'target.x and target.y are 0–1000 across the shared frame. Never use raw position as click coordinates.',
   };

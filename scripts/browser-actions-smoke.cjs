@@ -58,7 +58,9 @@ const fixture = `<!doctype html><meta charset="utf-8"><title>Astra button lab TO
 <button id="more" aria-expanded="false"><span>Show more</span></button><span id="details" hidden> Additional results</span></p>
 <button id="left">Left</button><button id="middle">Middle</button><button id="right">Right</button>
 <button disabled>Unavailable</button><button>Duplicate</button><button>Duplicate</button>
-<div contenteditable id="editor" role="textbox" aria-label="Draft">Astra test text</div>
+<div role="group" aria-label="Reviews"><button id="reviews" aria-expanded="false">Expand section</button></div>
+<div role="group" aria-label="Summary"><button id="summary" aria-expanded="false">Expand section</button></div>
+<div contenteditable id="editor"  role="textbox" aria-label="Draft">Astra test text</div>
 <div id="bar"><button id="big">Increase size</button><button id="mark">Highlight</button><button id="line">Underline</button></div>
 <p><a href="#destination">Open details</a></p><p id="destination">Test destination</p>
 <script>
@@ -82,6 +84,7 @@ for(let n=0;n<27;n++){
   wrapper=group;
 }
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(b)counts[b.id]=(counts[b.id]||0)+1});
+$('summary').onclick=()=>setTimeout(()=>$('summary').setAttribute('aria-expanded','true'),520);
 $('more').onclick=()=>{$('details').hidden=false;$('more').setAttribute('aria-expanded','true');$('more').textContent='Show less'};
 for (const [id,op,value] of [['big','fontSize','6'],['mark','hiliteColor','#ffff00'],['line','underline',null]]){
  $(id).onmousedown=e=>e.preventDefault();
@@ -234,7 +237,8 @@ async function suite(display, layout) {
       );
     }
     await until(
-      () => state.screenX >= x && state.screenX < x + width && state.screenY >= y && state.screenY < y + height,
+      () =>
+        state.screenX >= x && state.screenX < x + width && state.screenY >= y && state.screenY < y + height,
       'display assignment',
     );
     await test('activate browser and read visible controls', async () => {
@@ -301,6 +305,12 @@ async function suite(display, layout) {
       assert.rejects(act('Click the Duplicate button'), /multiple|ambiguous/i));
     await test('disabled refusal', async () =>
       assert.rejects(act('Click the Unavailable button'), /disabled/i));
+    await test('scoped duplicate and delayed verification', async () => {
+      const result = await act('Click the Expand section button under Summary in ' + app);
+      assert.equal(result.verified, true);
+      await until(() => state.counts.summary === 1, 'target section');
+      assert.equal(state.counts.reviews, undefined);
+    });
     await test('fill text', async () => {
       await act('Fill the Project name field in ' + app + ' with Blue Ridge');
       await until(() => state.filled, 'field content');
@@ -338,6 +348,19 @@ async function suite(display, layout) {
       );
       assert.notEqual(ownedTab, tabID);
     });
+    if (ownedTab) {
+      await test('switch tabs by ID', async () => {
+        const secondID = ownedTab;
+        const first = await act('Switch to the first tab in ' + app);
+        assert.ok(first.verified);
+        ownedTab = null;
+        await until(() => state.focused, 'return to original tab');
+        const second = await act('Switch to the next tab in ' + app);
+        ownedTab = secondID;
+        assert.ok(second.verified);
+        await checkTarget();
+      });
+    }
     if (ownedTab)
       await test('close active tab', async () => {
         const closed = await act('Close the current tab in ' + app);

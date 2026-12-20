@@ -257,17 +257,17 @@ test('Retina and ultrawide share logical points, including fractional targets on
       }
     }
     const controls = [119, 120].map((offset) => ({ position: [x + offset, y + 190], size: [1, 20] }));
-    inspectionTargets({ controls }, layout);
-    assert.deepEqual(position(controls[0].target, layout), { x: x + 119, y: y + 200 });
-    assert.deepEqual(position(controls[1].target, layout), { x: x + 120, y: y + 200 });
+    const mapped = inspectionTargets({ controls }, layout).controls;
+    assert.equal(controls[0].target, undefined);
+    assert.deepEqual(position(mapped[0].target, layout), { x: x + 119, y: y + 200 });
+    assert.deepEqual(position(mapped[1].target, layout), { x: x + 120, y: y + 200 });
   }
   const gap = { position: [100, 1200], size: [80, 30] };
   const layout = displayLayout(
     [1, 2],
     [retina, { id: 2, bounds: { x: 1728, y: 0, width: 3440, height: 1440 } }],
   );
-  inspectionTargets({ controls: [gap] }, layout);
-  assert.equal(gap.target, undefined);
+  assert.equal(inspectionTargets({ controls: [gap] }, layout).controls[0].target, undefined);
   assert.throws(() => position(normalized({ x: 140, y: 1215 }, layout), layout), /between monitors/);
 });
 

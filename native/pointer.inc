@@ -6,16 +6,42 @@ using SetWindowPoint = void (*)(CGEventRef, CGPoint);
 static SetWindowPoint setWindowPoint =
     reinterpret_cast<SetWindowPoint>(dlsym(RTLD_DEFAULT, "CGEventSetWindowLocation"));
 
+// Browser hit-testing is asynchronous. A generic AXWebArea or static-text
+// child may precede the actual button. Compare concrete actionable targets
+// only, without relying on AX proxy identities or reading text and values.
+static NSString *pointerHit(NSDictionary *a) {
+  NSString *role = a[@"AXRole"];
+  CGRect rect = boundsOf(a);
+  if (CGRectIsNull(rect) || !(buttonRole(role) || fieldRole(role))) return @"";
+  return [role stringByAppendingString:NSStringFromRect(rect)];
+}
+static bool samePointerTarget(NSString *prior, NSString *pin, NSString *hit) {
+  NSArray *parts = [prior componentsSeparatedByString:@"|"];
+  if (parts.count != 2 || ![parts.firstObject isEqual:pin]) return false;
+  NSString *previousHit = parts.lastObject;
+  return !hit.length || !previousHit.length || [hit isEqual:previousHit];
+}
+
 // Resolve a point in Quartz global logical coordinates. An action may animate for
 // several hundred ms before delivery. Pin both the owner and window geometry
 // and compare them again at delivery. Never redirect to the hardware cursor.
-static NSDictionary *pointerWindow(CGPoint point) {
+static NSDictionary *pointerWindow(CGPoint point, NSString *__strong &hit) {
   // Hit-test through transparent overlays, including the non-interactive Astra cursor.
   AXUIElementRef system = AXUIElementCreateSystemWide(), element = nullptr;
   AXUIElementSetMessagingTimeout(system, 0.12);
   pid_t owner = 0;
   if (AXUIElementCopyElementAtPosition(system, point.x, point.y, &element) == kAXErrorSuccess && element) {
-    AXUIElementGetPid(element, &owner);
+    // Pin the hit as well as the window. A web page can reflow behind the
+    // cursor while the animation is in flight. Do not read text or values.
+    AXUIElementSetMessagingTimeout(element, 0.06);
+    NSDictionary *a = metadata(element);
+    if (!unsafeNode(a) && ![a[@"AXEnabled"] isEqual:@NO]) {
+      CGRect rect = boundsOf(a);
+      if (CGRectIsNull(rect) || CGRectContainsPoint(rect, point)) {
+        hit = pointerHit(a);
+        AXUIElementGetPid(element, &owner);
+      }
+    }
     CFRelease(element);
   }
   CFRelease(system);
@@ -50,7 +76,8 @@ static napi_value pointerEvent(napi_env env, napi_callback_info info) {
         napi_get_value_double(env, argv[1], &y) != napi_ok || !isfinite(x) || !isfinite(y))
       return failure(env, "Invalid cursor position.");
     CGPoint point = CGPointMake(x, y);
-    NSDictionary *window = pointerWindow(point);
+    NSString *hit = @"";
+    NSDictionary *window = pointerWindow(point, hit);
     if (!window)
       return failure(env, "Could not identify the target window. No input was sent.");
     pid_t pid = [window[(__bridge NSString *)kCGWindowOwnerPID] intValue];
@@ -60,7 +87,8 @@ static napi_value pointerEvent(napi_env env, napi_callback_info info) {
     if (!CGRectMakeWithDictionaryRepresentation(
             (__bridge CFDictionaryRef)window[(__bridge NSString *)kCGWindowBounds], &rect))
       return failure(env, "The target has no bounds.");
-    NSString *key = [NSString stringWithFormat:@"%d:%u:%@", pid, wid, NSStringFromRect(rect)];
+    NSString *pin = [NSString stringWithFormat:@"%d:%u:%@", pid, wid, NSStringFromRect(rect)];
+    NSString *key = [pin stringByAppendingFormat:@"|%@", hit];
     if (argc == 2) {
       napi_value out;
       napi_create_string_utf8(env, key.UTF8String, NAPI_AUTO_LENGTH, &out);
@@ -69,10 +97,12 @@ static napi_value pointerEvent(napi_env env, napi_callback_info info) {
     char expected[512], action[32];
     int32_t amount;
     if (argc != 5 || napi_get_value_string_utf8(env, argv[2], expected, sizeof(expected), nullptr) != napi_ok ||
-        ![key isEqualToString:[NSString stringWithUTF8String:expected]] ||
         napi_get_value_string_utf8(env, argv[3], action, sizeof(action), nullptr) != napi_ok ||
         napi_get_value_int32(env, argv[4], &amount) != napi_ok)
-      return failure(env, "The target window changed. No input was sent.");
+      return failure(env, "Invalid pointer arguments.");
+    NSString *prior = [NSString stringWithUTF8String:expected];
+    if (!samePointerTarget(prior, pin, hit))
+      return failure(env, "The target element or window changed. No input was sent.");
     if (!setWindowPoint) return failure(env, "Independent clicks unavailable on this macOS version. Use a named control.");
     if (!CGPreflightPostEventAccess())
       return failure(env, "Allow Accessibility to use the Astra cursor.");

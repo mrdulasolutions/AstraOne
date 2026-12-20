@@ -23,6 +23,8 @@ async function openTrack(s, active, stop, bridge) {
     s.viewOnly = setup.picker;
     if (setup.picker && s.startup) clearTimeout(s.startup); // Let the user choose at their own pace.
     s.layout = setup.layout;
+    s.display = setup.display;
+    s.area = setup.area;
     try {
       stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
       break;
@@ -64,6 +66,130 @@ async function openTrack(s, active, stop, bridge) {
   return { video, track };
 }
 
+// Static displays may emit no video callbacks until something changes.
+function nextVideo(video, track) {
+  track.requestFrame?.();
+  if (!video.requestVideoFrameCallback) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const token = video.requestVideoFrameCallback(() => {
+      clearTimeout(timer);
+      resolve(true);
+    });
+    const timer = setTimeout(() => {
+      video.cancelVideoFrameCallback(token);
+      resolve(false);
+    }, 650);
+  });
+}
+
+function watchVision(s, inputs, bridge, ready) {
+  if (s.viewOnly || !bridge.onVision || (!s.layout && (s.display == null || !s.area))) return;
+  const displays = s.layout?.displays || [{ id: s.display, ...s.area }];
+  let pending;
+  return bridge.onVision(async ({ requestId, sessionId, display, roi, budget, requestedAt, cancel }) => {
+    if (sessionId !== (s.id ?? s.sessionId)) return;
+    if (cancel) {
+      if (pending === requestId) pending = null;
+      return;
+    }
+    if (!ready()) return;
+    pending = requestId;
+    const answer = { requestId, sessionId, displayId: display.id };
+    try {
+      const d = displays[display.index];
+      if (!d || !['id', 'x', 'y', 'width', 'height'].every((k) => d[k] === display[k])) throw Error();
+      const { video, track } = inputs[display.index];
+      const initialWidth = video.videoWidth,
+        initialHeight = video.videoHeight,
+        stream = video.srcObject;
+      const arrived = await nextVideo(video, track);
+      if (pending !== requestId || !ready()) return;
+      // Chromium can raise a monitor from preview to Retina resolution
+      // after playback starts. Pin its source and aspect, then crop against
+      // this decoded frame's actual dimensions without scaling the pixels.
+      const w = video.videoWidth,
+        h = video.videoHeight;
+      if (
+        video.paused ||
+        video.seeking ||
+        video.ended ||
+        video.error ||
+        !stream?.active ||
+        video.srcObject !== stream ||
+        !track.enabled ||
+        track.readyState !== 'live' ||
+        track.muted ||
+        !stream.getVideoTracks().includes(track) ||
+        ((!arrived || Math.abs((w * initialHeight) / (h * initialWidth) - 1) > 0.02) &&
+          (initialWidth !== w || initialHeight !== h)) ||
+        Date.now() - requestedAt > 1550
+      )
+        throw Error();
+      // Reading a stationary track cannot prove the display changed. Tell
+      // the caller so these labels aren't treated as evidence of completion.
+      const capturedAt = Date.now();
+      answer.freshness = arrived ? 'new-frame' : 'current-video';
+      const x = Math.ceil(roi.left * w),
+        y = Math.ceil(roi.top * h);
+      const width = Math.floor(roi.right * w) - x,
+        height = Math.floor(roi.bottom * h) - y;
+      if (
+        ![x, y, width, height].every(Number.isSafeInteger) ||
+        x < 0 ||
+        y < 0 ||
+        width <= 0 ||
+        height <= 0 ||
+        x + width > w ||
+        y + height > h ||
+        width * height > Math.min(24 * 1024 * 1024, budget)
+      )
+        throw Error();
+      // Read this display's original video pixels, never the composite JPEG.
+      const crop = document.createElement('canvas');
+      crop.width = width;
+      crop.height = height;
+      const ctx = crop.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(video, x, y, width, height, 0, 0, width, height);
+      const pixels = ctx.getImageData(0, 0, width, height).data.buffer;
+      crop.width = 0;
+      if (ready()) bridge.visionReply({ ...answer, capturedAt, videoWidth: w, videoHeight: h, pixels });
+    } catch {
+      if (pending === requestId && ready()) bridge.visionReply({ ...answer, error: true });
+    } finally {
+      if (pending === requestId) pending = null;
+    }
+  });
+}
+
+// Only the tiny previous sample is retained. An unchanged sample is a hint
+// for compression and cadence, never a replacement for a requested frame.
+function motionProbe() {
+  let previous, ctx;
+  return (canvas) => {
+    if (!ctx) {
+      const small = document.createElement('canvas');
+      small.width = 96;
+      small.height = 54;
+      ctx = small.getContext('2d', { willReadFrequently: true });
+    }
+    ctx.drawImage(canvas, 0, 0, 96, 54);
+    const sample = ctx.getImageData(0, 0, 96, 54).data;
+    const before = previous;
+    previous = sample;
+    if (!before) return true;
+    for (let i = 0; i < sample.length; i += 4) {
+      if (
+        Math.abs(sample[i] - before[i]) +
+          Math.abs(sample[i + 1] - before[i + 1]) +
+          Math.abs(sample[i + 2] - before[i + 2]) >
+        18
+      )
+        return true;
+    }
+    return false;
+  };
+}
+
 async function streamDisplay(s, active, send, stop, interval, bridge) {
   const inputs = [];
   do {
@@ -79,10 +205,33 @@ async function streamDisplay(s, active, send, stop, interval, bridge) {
     );
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
-  let pending = false;
+  const removeVision = watchVision(s, inputs, bridge, () => active() && usable());
+  const changed = ctx.getImageData ? motionProbe() : () => true;
+  let pending = false,
+    refreshing = false,
+    force = false,
+    lastSent = 0;
+  const removeRefresh =
+    s.id &&
+    bridge.onScreenRefresh?.(async (id) => {
+      if (!active() || id !== s.id || refreshing) return;
+      refreshing = true;
+      try {
+        const arrived = await Promise.all(inputs.map(({ video, track }) => nextVideo(video, track)));
+        force = arrived.every(Boolean) || inputs.every(({ video }) => !video.requestVideoFrameCallback);
+      } finally {
+        refreshing = false;
+      }
+      if (force) void frame();
+    });
+  s.disposeStream = () => {
+    removeVision?.();
+    if (removeRefresh) removeRefresh();
+  };
   async function frame() {
-    if (!active() || pending || !usable()) return;
+    if (!active() || refreshing || pending || !usable()) return;
     pending = true;
+    const capturedAt = Date.now();
     try {
       const { video } = inputs[0];
       const w = layout?.width || video.videoWidth,
@@ -109,9 +258,12 @@ async function streamDisplay(s, active, send, stop, interval, bridge) {
           );
         });
       } else ctx.drawImage(video, 0, 0, width, height);
+      const motion = changed(canvas);
+      if (s.id && !force && !motion && capturedAt - lastSent < 1000) return;
+      force = false;
       const limit = s.id ? 3 * 1024 * 1024 : 1024 * 1024;
       let blob;
-      for (const quality of [0.8, 0.6, 0.4, 0.2]) {
+      for (const quality of [motion ? 0.8 : 0.9, 0.6, 0.4, 0.2]) {
         blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
         if (!active()) return;
         if (blob.size <= limit) break;
@@ -120,7 +272,8 @@ async function streamDisplay(s, active, send, stop, interval, bridge) {
       const bytes = await blob.arrayBuffer();
       if (active() && usable()) {
         clearTimeout(s.startup);
-        send(bytes);
+        lastSent = capturedAt;
+        send(bytes, capturedAt);
       }
     } catch {
       if (active()) stop('Screen stream interrupted');
@@ -140,6 +293,7 @@ function createScreenFeed(changed, bridge = window.glass) {
     current = null;
     clearTimeout(s.startup);
     clearInterval(s.timer);
+    s.disposeStream?.();
     for (const track of s.tracks) track.stop();
     bridge.stopScreen(s.id);
     changed(false, reason);
@@ -159,8 +313,8 @@ function createScreenFeed(changed, bridge = window.glass) {
       await streamDisplay(
         s,
         () => current === s,
-        (bytes) => {
-          bridge.screenFrame(s.id, bytes);
+        (bytes, capturedAt) => {
+          bridge.screenFrame(s.id, bytes, capturedAt);
           if (!s.ready) {
             s.ready = true;
             changed(true);

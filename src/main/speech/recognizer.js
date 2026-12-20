@@ -29,7 +29,9 @@ function recognizer(dir, onSpeech, unified = false, partial = () => {}) {
         threshold: 0.45,
         windowSize: 512,
         minSpeechDuration: 0.14,
-        minSilenceDuration: 0.55,
+        // Streaming can wait longer when a partial is still open-ended.
+        // The offline model is used for multilingual dictation.
+        minSilenceDuration: unified ? 0.24 : 0.82,
         maxSpeechDuration: 18,
       },
       provider: 'cpu',
@@ -60,6 +62,9 @@ function recognizer(dir, onSpeech, unified = false, partial = () => {}) {
     }
   }
   return {
+    get busy() {
+      return vad.isDetected();
+    },
     audio(samples) {
       vad.acceptWaveform(samples);
       collect();
@@ -79,8 +84,10 @@ function recognizer(dir, onSpeech, unified = false, partial = () => {}) {
 function streaming(model, vad, onSpeech, partial) {
   let stream,
     pre = [],
+    quietSamples = null,
+    holdMs = 256,
     last = '';
-  function decode() {
+  function decode(final = false) {
     let changed = false;
     while (model.isReady(stream)) {
       model.decode(stream);
@@ -88,18 +95,20 @@ function streaming(model, vad, onSpeech, partial) {
     }
     if (changed) {
       const text = model.getResult(stream).text.trim();
-      if (text && text !== last) partial(text);
+      if (!final && text !== last) holdMs = partial(text)?.holdMs ?? 256;
       last = text;
     }
   }
   function finish() {
     if (!stream) return;
     stream.inputFinished();
-    decode();
+    decode(true);
     const text = last;
     stream = null;
+    quietSamples = null;
+    holdMs = 256;
     last = '';
-    if (text) onSpeech(text);
+    onSpeech(text);
   }
   function audio(samples) {
     vad.acceptWaveform(samples);
@@ -113,19 +122,33 @@ function streaming(model, vad, onSpeech, partial) {
       }
     } else stream.acceptWaveform({ samples, sampleRate: 16000 });
     if (stream) decode();
+    // Count actual microphone samples, not wall-clock time. This also works
+    // when replaying buffered audio while the model is warming up.
+    if (quietSamples !== null) quietSamples += samples.length;
     while (!vad.isEmpty()) {
       vad.pop();
-      finish();
+      if (stream) quietSamples = 0;
     }
+    if (vad.isDetected()) quietSamples = null;
+    if (quietSamples !== null && quietSamples >= holdMs * 16) finish();
   }
   return {
+    get busy() {
+      return !!stream;
+    },
     audio,
     flush() {
-      for (let i = 0; i < 10 && stream; i++) audio(new Float32Array(1024));
+      // A push-to-talk release is an explicit boundary. Pad the recognizer
+      // directly so the user's last word decodes without waiting for VAD.
+      if (stream) stream.acceptWaveform({ samples: new Float32Array(10240), sampleRate: 16000 });
       finish();
+      pre = [];
+      vad.reset();
     },
     reset() {
       stream = null;
+      quietSamples = null;
+      holdMs = 256;
       last = '';
       pre = [];
       vad.reset();

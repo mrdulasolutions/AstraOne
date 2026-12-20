@@ -6,7 +6,9 @@ const { Worker } = require('node:worker_threads');
 // native code, so hand it a shared cancellation flag as well.
 async function control(args, bundle, signal, beforePress, area) {
   if (process.platform !== 'darwin') throw Error('Accessibility controls require macOS.');
-  const stop = AbortSignal.any([signal, AbortSignal.timeout(7500)]);
+  // Allow Chromium's initial AX warm-up, the bounded scan, cursor animation
+  // and delayed verification. The user's Stop signal always wins.
+  const stop = AbortSignal.any([signal, AbortSignal.timeout(12500)]);
   stop.throwIfAborted();
   const cancelled = new Int32Array(new SharedArrayBuffer(4));
   const landing = new Int32Array(new SharedArrayBuffer(4));
@@ -16,17 +18,14 @@ async function control(args, bundle, signal, beforePress, area) {
   }
   const worker = new Worker(
     `const {parentPort,workerData:w}=require('node:worker_threads');
-    const args=[w.bundle,w.action,w.label,w.text,w.cancelled];
-    if(w.animate) args.push((x,y)=>{
+    const animate=w.animate ? (x,y)=>{
       parentPort.postMessage({x,y});
       Atomics.wait(w.landing,0,0,1800);
       return Atomics.load(w.landing,0)===1;
-    });
-    if(w.area) {
-      if(!w.animate) args.push(undefined);
-      args.push([w.area.x,w.area.y,w.area.width,w.area.height]);
-    }
-    parentPort.postMessage(require(w.path).control(...args));`,
+    } : undefined;
+    parentPort.postMessage(require(w.path).control(
+      w.bundle,w.action,w.label,w.text,w.cancelled,animate,w.area,w.context,w.webOnly
+    ));`,
     {
       eval: true,
       workerData: {
@@ -35,6 +34,8 @@ async function control(args, bundle, signal, beforePress, area) {
         action: args.action,
         label: args.label?.trim() || '',
         text: args.text || '',
+        context: args.context?.trim() || '',
+        webOnly: args.webOnly ?? false,
         cancelled,
         landing,
         animate: !!beforePress,
@@ -42,6 +43,7 @@ async function control(args, bundle, signal, beforePress, area) {
       },
     },
   );
+  let abort;
   try {
     const verified = await new Promise((resolve, reject) => {
       worker.on('message', (message) => {
@@ -61,15 +63,12 @@ async function control(args, bundle, signal, beforePress, area) {
       });
       worker.once('error', reject);
       worker.once('exit', () => reject(Error('Control stopped.')));
-      stop.addEventListener(
-        'abort',
-        () => {
-          Atomics.store(cancelled, 0, 1);
-          release(-1);
-          reject(stop.reason);
-        },
-        { once: true },
-      );
+      abort = () => {
+        Atomics.store(cancelled, 0, 1);
+        release(-1);
+        reject(stop.reason);
+      };
+      stop.addEventListener('abort', abort, { once: true });
     });
     stop.throwIfAborted();
     const action = args.action === 'pressControl' ? 'Press' : 'Text';
@@ -85,6 +84,8 @@ async function control(args, bundle, signal, beforePress, area) {
         : action + ' sent. Check the result before repeating.',
     };
   } finally {
+    stop.removeEventListener('abort', abort);
+    Atomics.store(cancelled, 0, 1);
     release(-1);
     void worker.terminate();
   }

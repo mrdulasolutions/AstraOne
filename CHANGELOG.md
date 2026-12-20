@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### 1.0.0-rc.1 · Local trial
+
+- Ask for a button by its section. Astra ranks matching controls across the selected displays, checks the target again before acting and waits for changes in the app.
+- Say “Circle Create on my screen” to locate a unique label using Apple Vision on the active display stream. Astra can read a smaller region at stream resolution.
+- Switch Chromium tabs by position and verify the resulting tab ID. Use app-specific shortcuts for selections, Finder views, Mail and Preview.
+- Short commands can finish sooner. Dictation allows longer pauses. “Hey Astra, cancel” interrupts a local task while keeping hands-free listening available.
+- Guard against duplicate input in chat and Gemini Live. Drop stale work when interrupted and ask for a new frame after a desktop action.
+
+See the [v1 plan and validation notes](docs/v1-plan.md) for test coverage and remaining field checks.
+
 ## [0.6.0](https://github.com/mrdulasolutions/AstraOne/releases/tag/v0.6.0) — 2026-12-18
 
 AstraOne is the open-source, model-independent AI control layer for macOS. This is the first AstraOne release since [Astra Dock v0.1.0](https://github.com/mrdulasolutions/AstraOne/releases/tag/v0.1.0).

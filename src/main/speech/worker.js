@@ -1,9 +1,11 @@
 'use strict';
 const { prepare, files, unifiedFiles } = require('./models');
 const { intent } = require('./intent');
+const { prepareIntent } = require('./endpoint');
 
 const port = process.parentPort;
-const send = (value) => port.postMessage(value);
+let revision = 0;
+const send = (value) => port.postMessage({ ...value, revision });
 let engine,
   mode = 'standby',
   shortName = false,
@@ -16,6 +18,7 @@ function change(next) {
   if (mode === 'conversation' && stayAwake) return;
   if (mode === 'conversation' || mode === 'once' || mode === 'dictate') {
     timeout = setTimeout(() => {
+      if (engine.busy) return change(mode);
       engine.reset();
       change('standby');
       send({ type: 'idle' });
@@ -24,22 +27,21 @@ function change(next) {
 }
 let early = false;
 function onPartial(text) {
-  if (mode === 'stopOnly' || mode === 'dictate') return;
-  const result = intent(text, mode, shortName);
-  // Wait for the final utterance to distinguish “stop” from “stop by …”.
-  if (result?.type === 'stop') return;
-  if (mode === 'standby' && result && !early) {
+  const prepared = prepareIntent(text, mode, shortName);
+  if (prepared.hearing && !early) {
     early = true;
     send({ type: 'hearing' });
   }
+  return prepared;
 }
 function onSpeech(text) {
   if (early) send({ type: 'settled' });
   early = false;
+  if (!text) return;
   const result = intent(text, mode, shortName);
   if (!result) return;
   if (result.type === 'wake' || result.type === 'command') change('conversation');
-  if (result.type === 'idle' || result.type === 'dictation') change('standby');
+  if (['idle', 'dictation', 'cancel'].includes(result.type)) change('standby');
   send(result);
 }
 async function load({ dir, install, unified }) {
@@ -64,6 +66,7 @@ port.on('message', async ({ data }) => {
     if (data.type === 'load') return await load(data);
     if (!engine) return;
     if (data.type === 'mode') {
+      revision = data.revision;
       engine.reset();
       early = false;
       stayAwake = data.stayAwake === true;

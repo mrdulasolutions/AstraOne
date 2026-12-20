@@ -51,10 +51,18 @@ Keep its schema, runtime validation and approval preview consistent. Declare its
 
 For a provider, keep credentials in the main process, propagate abort signals, and test requests against a stub. For a new speech model, pin the download revision and validate file lengths and hashes. Document download size and license.
 
+## How v1 chooses a target
+
+The [v1 plan](docs/v1-plan.md) tracks the trial. `src/main/grounding.js` ranks labels and section names before the context limit. A rank is a suggestion. The native worker resolves an enabled, visible match in the current app and rechecks it after pointer travel. An inspection can be partial. An input event with `verified: false` cannot establish success.
+
+`inspectText` reads pixels from the active direct stream. Use a display ID from the layout or a rectangle in full-frame 0–1000 coordinates. The renderer crops the corresponding video track and Apple Vision reads the region locally. A model requesting this tool can receive the extracted text. Keep that text out of logs. `locateText` draws a guide and returns only status. Neither operation presses a target.
+
 ## Test matrix
 
 | Command | Coverage |
 | --- | --- |
+| `npm run benchmark:targets` | Generated controls on three mixed-scale layouts, comparing first-48 inclusion with ranked inclusion and checking point accuracy |
+| `ASTRA_SYNTHETIC_SPEECH=1 npm run check` | Include the optional macOS speech timing fixture. Install local speech models first. Measures audio time to a boundary, excluding recognition compute and task time. |
 | `npm run check` | Repository metadata and links, direct dependency licenses, Node unit tests |
 | `node scripts/chrome-smoke.cjs` | Optional macOS test with a temporary local Chrome profile. Exercises labeled fields, Unicode typing, password field exclusion and a button press. Requires Accessibility. |
 | `node scripts/chrome-smoke.cjs --demo` | Runs the three commands displayed in the local voice demo against an isolated Chrome profile. Checks both fields and the result screen. |

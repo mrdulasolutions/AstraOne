@@ -376,7 +376,9 @@ function loadPrefs() {
     j.astraServerEnabled = Boolean(j.astraServerEnabled);
     j.astraServerPort = Number(j.astraServerPort) || ASTRA_SERVER_DEFAULT_PORT;
     j.astraServerToolToggles =
-      j.astraServerToolToggles && typeof j.astraServerToolToggles === 'object' ? j.astraServerToolToggles : {};
+      j.astraServerToolToggles && typeof j.astraServerToolToggles === 'object'
+        ? j.astraServerToolToggles
+        : {};
     return j;
   } catch {
     return {
@@ -578,7 +580,8 @@ function saveOptions(changes) {
   for (const key of ['pointer', 'follow', 'annotations', 'showMarks'])
     if (typeof changes[key] === 'boolean') prefs[key] = changes[key];
   if (['slow', 'normal', 'fast'].includes(changes.speed)) prefs.speed = changes.speed;
-  if (['models', 'tools', 'voice', 'complete'].includes(changes.setupStep)) prefs.setupStep = changes.setupStep;
+  if (['models', 'tools', 'voice', 'complete'].includes(changes.setupStep))
+    prefs.setupStep = changes.setupStep;
   if (prefs.annotations === false) clearGuide();
   savePrefs(prefs);
   options = desktopOptions(prefs);
@@ -618,8 +621,15 @@ function createWindow() {
   mainWindow.on('blur', () => {
     clearTimeout(blurTimer);
     blurTimer = setTimeout(() => {
-      if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isFocused() || !mainWindow.isVisible()) return;
-      if (!activity.docked && !activity.settings && !activity.approval && !activity.working && !activity.modal)
+      if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isFocused() || !mainWindow.isVisible())
+        return;
+      if (
+        !activity.docked &&
+        !activity.settings &&
+        !activity.approval &&
+        !activity.working &&
+        !activity.modal
+      )
         emitToRenderer('glass:menu', 'blur');
     }, 140);
   });
@@ -770,7 +780,9 @@ function buildAstraServerHandlers() {
           effect: 'read',
           args: { prompt },
           previewText:
-            'Send the current screen to ' + catalog[id].name + ' and return the answer to the external agent?',
+            'Send the current screen to ' +
+            catalog[id].name +
+            ' and return the answer to the external agent?',
         },
         stream.signal,
       );
@@ -889,7 +901,7 @@ function awaitApprovalFromRenderer(descriptor, signal) {
   });
 }
 
-async function useDesktop(id, args, signal, origin) {
+async function useDesktop(id, args, signal, origin, intent) {
   const tool = toolRegistry.get(id);
   if (feed?.viewOnly || live?.viewOnly || displayRequest) throw Error('Direct display access is required.');
   desktop.validate(id, args);
@@ -924,6 +936,7 @@ async function useDesktop(id, args, signal, origin) {
       bypass,
       hasScreen: !!feed || origin === 'live',
       contextual: origin === 'live',
+      intent,
     });
     if (id === 'astra.desktop') verified = result?.verified;
     status = 'ok';
@@ -954,7 +967,14 @@ function initAgentStack() {
     logPath: path.join(app.getPath('userData'), 'audit.log'),
   });
 
+  const vision = require('./vision').createVision({
+    ipcMain,
+    getWindow: () => mainWindow,
+    getOwner: () => (displayRequest ? null : feed || live),
+    getDisplays: () => screen.getAllDisplays(),
+  });
   desktop.register(toolRegistry, {
+    readVision: (args, signal) => vision.inspect(args, signal),
     actionPointer,
     mark: (args) => {
       if (!options.annotations) throw Error('Screen drawings are turned off in General.');
@@ -983,7 +1003,9 @@ function initAgentStack() {
     focused: () => mainWindow.isFocused(),
     covered: (p) => {
       const b = mainWindow.getBounds();
-      return mainWindow.isVisible() && p.x >= b.x && p.y >= b.y && p.x < b.x + b.width && p.y < b.y + b.height;
+      return (
+        mainWindow.isVisible() && p.x >= b.x && p.y >= b.y && p.x < b.x + b.width && p.y < b.y + b.height
+      );
     },
     notify: (text) => emitToRenderer('glass:overlayMessage', { text }),
   });
@@ -1143,10 +1165,12 @@ function setupIpc() {
       return null;
     return live && live.sessionId === id ? live : feed?.id === id ? feed : null;
   };
-  ipcMain.handle('screen:prepare', (event, id, retry) => {
+  ipcMain.handle('screen:prepare', async (event, id, retry) => {
     const owner = displayOwner(event, id);
     if (retry && owner) displayAccess.clear();
-    return displayAccess.prepare(owner, !!retry || options.scope === 'picker');
+    const setup = await displayAccess.prepare(owner, !!retry || options.scope === 'picker');
+    if (setup.error || setup.picker || owner !== displayOwner(event, id)) return setup;
+    return { ...setup, display: owner.display, area: owner.area };
   });
   ipcMain.handle('screen:ready', (event, id) => {
     const owner = displayOwner(event, id);
@@ -1168,7 +1192,7 @@ function setupIpc() {
     )
       return false;
     const target = captureTarget();
-    feed = createScreen(id, provider, target.display);
+    feed = createScreen(id, provider, target.display, () => emitToRenderer('screen:refresh', id));
     feed.layout = target.layout;
     feed.area = target.area;
     feed.testDirect =
@@ -1176,8 +1200,9 @@ function setupIpc() {
     displayRequest = true;
     return true;
   });
-  ipcMain.on('screen:frame', (event, id, bytes) => {
-    if (event.sender === mainWindow?.webContents && feed && feed.id === id && !displayRequest) feed.push(bytes);
+  ipcMain.on('screen:frame', (event, id, bytes, capturedAt) => {
+    if (event.sender === mainWindow?.webContents && feed && feed.id === id && !displayRequest)
+      feed.push(bytes, capturedAt);
   });
   ipcMain.on('screen:stop', (event, id) => {
     if (event.sender === mainWindow?.webContents && feed && feed.id === id) endFeed();
@@ -1226,7 +1251,8 @@ function setupIpc() {
         '.\n\nAll enabled tools can run without further approval, including screen inspection, clicks, typing, connected MCP tools and actions that send or delete data. This overrides per-tool prompts and continues into Gemini Live if you start it with display sharing. macOS permissions still apply. Choose Require approval or press ⌘ Esc to stop. Quitting or changing providers also ends Bypass.' +
         (supportsPicker ? ' Choosing a window keeps sharing view-only.' : ''),
     });
-    if (generation !== start || !mainWindow.isVisible() || provider !== catalog[loadPrefs().provider]) return 0;
+    if (generation !== start || !mainWindow.isVisible() || provider !== catalog[loadPrefs().provider])
+      return 0;
     if (choice.response === 2 && supportsPicker) return 'picker';
     if (choice.response !== 1) return 0;
     return inputSession.set(true);
@@ -1283,11 +1309,11 @@ function setupIpc() {
         control: !!control,
         layout: target.layout || target.area,
         currentApp,
-        useTool: (id, args, signal) => {
+        useTool: (id, args, signal, intent) => {
           if (live?.sessionId !== sessionId || signal.aborted) throw Error('This Live session ended.');
           if (displayRequest || live?.viewOnly)
             throw Error('Desktop actions need direct display access. Check Screen Recording in Permissions.');
-          return useDesktop(id, args, signal, 'live');
+          return useDesktop(id, args, signal, 'live', intent);
         },
         emit: (msg) => {
           if (live?.sessionId !== sessionId) return;
@@ -1695,7 +1721,9 @@ function setupIpc() {
           a2a.disconnect();
           prefs.agentEndpoint = address;
         } catch {
-          return { error: 'Enter an HTTPS or loopback HTTP endpoint without credentials, query or fragment.' };
+          return {
+            error: 'Enter an HTTPS or loopback HTTP endpoint without credentials, query or fragment.',
+          };
         }
       } else return { error: 'Unknown connection.' };
       inputSession.set(false);

@@ -2082,6 +2082,22 @@ function updateMenu(openSize = null) {
   scheduleResizeToPill();
 }
 const speech = createSpeech({
+  async cancel() {
+    stopTts();
+    const ticket = ++epoch;
+    const previous = job;
+    if (previous) {
+      await api.cancelAgentRun();
+      await previous.catch(() => {});
+    }
+    if (ticket !== epoch) return;
+    job = null;
+    document.body.classList.remove('busy');
+    $('providerChip').disabled = $('btnSettings').disabled = $('mode').disabled = false;
+    $('prompt').placeholder = 'What would you like to do?';
+    setReply('Cancelled');
+    updateMenu();
+  },
   changed(phase, enabled) {
     voicePhase = phase;
     voiceEnabled = enabled;

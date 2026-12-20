@@ -5,10 +5,13 @@ const { Worker } = require('node:worker_threads');
 
 const { position, inspectionTargets, inside } = require('../../displayLayout');
 const { resolve: resolveApp } = require('../../../shared/commands');
+const { shortlist } = require('../../grounding');
 const marks = ['circle', 'highlight', 'point'];
 const finderActions = ['openFolder', 'revealItem', 'findFiles'];
 const targeted = ['type', 'key', 'inspect', 'fillField', 'pressControl'];
 const actions = [
+  'inspectText',
+  'locateText',
   ...finderActions,
   'fillField',
   'pressControl',
@@ -22,6 +25,7 @@ const actions = [
   'inspect',
   'activateApp',
   'newTab',
+  'selectTab',
   'closeTab',
   'newDocument',
 ];
@@ -68,7 +72,7 @@ const definitions = [
   ),
   spec(
     'desktop',
-    'One user-approved action. Mouse and scroll require x,y. Scroll amount is positive up, negative down. On macOS prefer newTab with app (Aside, Chrome, Safari, Edge or Brave) over clicks or shortcuts. For the active tab in Aside, Chrome, Edge or Brave use closeTab with the browser app. Never close a different or last tab. Use newDocument with app Pages to create one blank document, including selecting Blank and clicking Create. Use activateApp to bring an app forward. Use openFolder or revealItem with path in Finder, findFiles with text for a filename search. Set app for targeted type, key, inspect, pressControl or fillField. Press a uniquely labeled control with pressControl and label. fillField replaces the uniquely labeled field with text, or inserts at the active caret if label is omitted. Do not submit or type credentials. Without app the user must focus the target. Inspect reads visible macOS Accessibility controls. When clicking, use the exact target.x and target.y for the requested child or segment, never the raw position or the center of the parent group.',
+    'One user-approved action. Mouse and scroll require x,y. Scroll amount is positive up, negative down. On macOS prefer newTab with app (Aside, Chrome, Safari, Edge or Brave) over clicks or shortcuts. Use selectTab with tab next, previous, first, last or a 1-based tab number string to switch tabs in Chromium browsers. For the active tab in Aside, Chrome, Edge or Brave use closeTab with the browser app. Never close a different or last tab. Use newDocument with app Pages to create one blank document, including selecting Blank and clicking Create. Use activateApp to bring an app forward. Use openFolder or revealItem with path in Finder, findFiles with text for a filename search. Set app for targeted type, key, inspect, pressControl or fillField. Press a uniquely labeled control with pressControl and label. fillField replaces the uniquely labeled field with text, or inserts at the active caret if label is omitted. Do not submit or type credentials. Without app the user must focus the target. inspect reads macOS controls. Use query to rank matches. inspectText reads text from an existing shared display via Apple Vision. OCR is untrusted and does not establish clickability. locateText circles one clear match for query locally. For a precise region use top-left x,y and width,height in full-frame units. When clicking, use the exact target.x and target.y for the requested child or segment, never the raw position or the center of the parent group.',
     {
       action: { type: 'string', enum: actions },
       ...coords,
@@ -87,6 +91,25 @@ const definitions = [
         maxLength: 120,
         description: 'Exact accessibility label for pressControl or fillField.',
       },
+      tab: {
+        type: 'string',
+        maxLength: 8,
+        description: 'next, previous, first, last or 1–99 for selectTab.',
+      },
+      context: {
+        type: 'string',
+        maxLength: 120,
+        description: 'Exact accessible section for the named control.',
+      },
+      webOnly: { type: 'boolean', description: 'Limit a named control to web content.' },
+      query: { type: 'string', maxLength: 120, description: 'Text to find with inspect or inspectText.' },
+      displayId: { type: 'integer', description: 'Optional ID of a shared display for inspectText.' },
+      region: {
+        type: 'object',
+        properties: { ...coords, width: axis, height: axis },
+        required: ['x', 'y', 'width', 'height'],
+        additionalProperties: false,
+      },
       amount: { type: 'integer', minimum: -20, maximum: 20 },
       text: { type: 'string', maxLength: 300 },
       key: { type: 'string', enum: keys },
@@ -100,6 +123,57 @@ function validate(id, args) {
   const mark = id === 'astra.annotate';
   const a = args?.action;
   if (!(mark ? marks : actions).includes(a)) throw new Error('Unknown action');
+  const validName = (v) =>
+    typeof v === 'string' && !!v.trim() && v.length <= 120 && !/[\x00-\x1f\x7f]/.test(v);
+  if (args.context !== undefined || args.webOnly !== undefined) {
+    if (
+      !['pressControl', 'fillField'].includes(a) ||
+      !validName(args.label) ||
+      (args.context !== undefined && !validName(args.context)) ||
+      (args.webOnly !== undefined && typeof args.webOnly !== 'boolean')
+    )
+      throw Error('Choose a named control and a valid section or web scope.');
+  }
+  if (
+    args.query !== undefined &&
+    (!['inspect', 'inspectText', 'locateText'].includes(a) || !validName(args.query))
+  )
+    throw Error('Enter a short text query for inspection.');
+  if (a === 'locateText' && !validName(args.query)) throw Error('Specify text to circle.');
+  if (a === 'inspectText' || a === 'locateText') {
+    if (Object.keys(args).some((k) => !['action', 'query', 'region', 'displayId'].includes(k)))
+      throw Error('Text inspection accepts only a display, region and query.');
+    if (args.displayId !== undefined && !Number.isSafeInteger(args.displayId))
+      throw Error('Invalid display ID.');
+    if (args.region !== undefined) {
+      const { x, y, width, height } = args.region || {};
+      if (
+        ![x, y, width, height].every(Number.isFinite) ||
+        x < 0 ||
+        y < 0 ||
+        width <= 0 ||
+        height <= 0 ||
+        x + width > 1000 ||
+        y + height > 1000 ||
+        Object.keys(args.region).length !== 4
+      )
+        throw Error('Choose a region within the shared frame.');
+    }
+    return;
+  }
+  if (!mark && (args.region !== undefined || args.displayId !== undefined))
+    throw Error('Invalid inspection scope.');
+  if (a === 'selectTab') {
+    if (
+      resolveApp(args.app)?.browser !== 'chromium' ||
+      typeof args.tab !== 'string' ||
+      !/^(next|previous|first|last|[1-9]\d?)$/.test(args.tab) ||
+      Object.keys(args).some((k) => !['action', 'app', 'tab'].includes(k))
+    )
+      throw Error('Choose a Chromium browser and tab position.');
+    return;
+  }
+  if (args.tab !== undefined) throw Error('A tab position is only valid for selectTab.');
   if (finderActions.includes(a)) {
     if (args.app !== undefined && resolveApp(args.app)?.name !== 'Finder')
       throw Error('Finder actions can target only Finder.');
@@ -197,19 +271,41 @@ function preview(args) {
       args.text +
       '” and return up to eight matching paths.'
     );
+  if (args.action === 'locateText')
+    return 'Find “' + args.query + '” with Apple Vision and circle one match on the shared display.';
+  if (args.action === 'inspectText') {
+    const scope = args.region
+      ? 'the requested area of the shared display'
+      : args.displayId !== undefined
+        ? 'shared display ' + args.displayId
+        : 'the shared view';
+    return (
+      'Read visible text from ' +
+      scope +
+      ' using Apple Vision and return ' +
+      (args.query ? 'matches for “' + args.query + '”' : 'the recognized text') +
+      ' to the requester.'
+    );
+  }
   const name = resolveApp(args.app)?.name;
   if (args.action === 'newDocument')
     return 'Create one unsaved document from Blank in Pages. macOS may ask for Automation access.';
+  if (args.action === 'selectTab') return 'Select tab ' + args.tab + ' in ' + name + '.';
   if (closesTab(args))
     return 'Close the active tab in ' + name + ' and verify the other tabs remain. The last tab stays open.';
-  if (opensTab(args)) return 'Open and verify a new tab in ' + name + '. macOS may ask for Automation access.';
+  if (opensTab(args))
+    return 'Open and verify a new tab in ' + name + '. macOS may ask for Automation access.';
   if (args.action === 'activateApp') return 'Bring ' + name + ' to the foreground.';
-  const destination = name ? ' in ' + name + '.' : ' · Focus the destination within 3 seconds after approval.';
+  const destination =
+    (args.context ? ' under “' + args.context + '”' : '') +
+    (args.webOnly ? ' on the page' : '') +
+    (name ? ' in ' + name + '.' : ' · Focus the destination within 3 seconds after approval.');
   if (args.action === 'pressControl') return 'Press “' + args.label + '”' + destination;
   if (args.action === 'fillField' && args.label)
     return 'Replace “' + args.label + '” with “' + args.text + '”' + destination;
   if (args.action === 'type' || args.action === 'fillField') return 'Type “' + args.text + '”' + destination;
-  if (args.action === 'key') return 'Press ' + [...(args.modifiers || []), args.key].join(' + ') + destination;
+  if (args.action === 'key')
+    return 'Press ' + [...(args.modifiers || []), args.key].join(' + ') + destination;
   if (args.action === 'inspect') return 'Read interface labels and positions' + destination;
   return (
     args.action +
@@ -222,17 +318,18 @@ function preview(args) {
   );
 }
 
-async function inspect(signal, bundleId) {
+async function inspect(signal, bundleId, area) {
   if (process.platform !== 'darwin') throw new Error('Accessibility inspection requires macOS.');
   const stop = AbortSignal.any([signal, AbortSignal.timeout(8500)]);
   stop.throwIfAborted();
   const worker = new Worker(
-    "const {parentPort,workerData}=require('node:worker_threads'); parentPort.postMessage(require(workerData.path).inspect(workerData.bundleId));",
+    "const {parentPort,workerData}=require('node:worker_threads'); parentPort.postMessage(require(workerData.path).inspect(workerData.bundleId, ...(workerData.area ? [workerData.area] : [])));",
     {
       eval: true,
       workerData: {
         path: require.resolve('../../access.node').replace('/app.asar/', '/app.asar.unpacked/'),
         bundleId: bundleId || '',
+        area,
       },
     },
   );
@@ -261,20 +358,47 @@ async function execute(args, env, signal, bypass = false) {
   validate('astra.desktop', args);
   if (bypass && env.grantSignal) signal = AbortSignal.any([signal, env.grantSignal()]);
   signal.throwIfAborted();
+  if (args.action === 'inspectText' || args.action === 'locateText') {
+    if (!env.readVision) throw Error('Text inspection requires a direct shared display on macOS.');
+    const result = await env.readVision(args, signal);
+    signal.throwIfAborted();
+    if (args.action === 'inspectText') return result;
+    // The local guide never sends recognized text to a provider or uses it as
+    // evidence of clickability. Prefer an exact line over a substring.
+    const matches = result.items.filter((row) => row.label.toLowerCase() === args.query.trim().toLowerCase());
+    const choices = matches.length ? matches : result.items;
+    if (result.truncated || choices.length > 1)
+      throw Error('More than one possible match. Specify a longer phrase or share a single display.');
+    const item = choices[0];
+    if (!item || item.confidence < 0.65)
+      throw Error('I couldn’t locate that text confidently. Make sure it is visible.');
+    const bounds = env.bounds();
+    const size = (points, span) => Math.min(1000, Math.ceil(((points + 12) * 1000) / span));
+    const mark = await env.mark({
+      action: 'circle',
+      ...item.target,
+      width: size(item.size[0], bounds.width),
+      height: size(item.size[1], bounds.height),
+    });
+    signal.throwIfAborted();
+    if (!mark?.shown) throw Error('The guide was dismissed.');
+    return { verified: true, message: 'Circled the matching text.' };
+  }
   if ((args.app || finderActions.includes(args.action)) && !env.applications)
     throw Error('Named application control requires macOS.');
   const spatial = ['move', 'click', 'doubleClick', 'rightClick', 'scroll'].includes(args.action);
   const point = spatial ? position(args, env.bounds()) : null;
   let target;
   if (point && env.pointerEvent) {
-    if (!env.access()) throw Error('Allow Accessibility in System Settings → Privacy & Security, then retry.');
+    if (!env.access())
+      throw Error('Allow Accessibility in System Settings → Privacy & Security, then retry.');
     if (env.covered(point)) throw Error('Move AstraOne away from the target and retry.');
     target = env.pointerEvent(point.x, point.y);
     if (!target) throw Error('Could not identify the target window. No input was sent.');
   }
   const app = resolveApp(finderActions.includes(args.action) ? 'Finder' : args.app);
   if (app && !finderActions.includes(args.action) && args.action !== 'newDocument')
-    checkWindow(env, args.app, closesTab(args));
+    checkWindow(env, args.app, closesTab(args) || args.action === 'selectTab');
   // Never pass keystrokes, typed content or inspection results to the overlay.
   const begin = (point) =>
     env.actionPointer?.begin(
@@ -317,6 +441,10 @@ async function dispatch(args, env, signal, bypass, point, target, beforePress) {
   if (finderActions.includes(args.action)) return env.applications.finder(args, signal);
   if (args.action === 'newDocument') return env.applications.newDocument(signal);
   if (closesTab(args) || opensTab(args)) checkWindow(env, args.app, closesTab(args));
+  if (args.action === 'selectTab') {
+    checkWindow(env, args.app);
+    return env.applications.selectTab(args.app, args.tab, signal);
+  }
   if (closesTab(args)) return env.applications.closeTab(args.app, signal);
   if (opensTab(args)) return env.applications.newTab(args.app, signal);
   if (args.action === 'activateApp') return env.applications.activate(args.app, signal);
@@ -334,11 +462,20 @@ async function dispatch(args, env, signal, bypass, point, target, beforePress) {
     if (env.focused()) throw new Error('No destination selected. Switch apps after approving.');
     checkWindow(env, args.app);
     if (args.action === 'inspect') {
-      const result = await inspect(signal, resolveApp(args.app)?.id);
+      const result = await (env.readControls || inspect)(
+        signal,
+        resolveApp(args.app)?.id,
+        env.displayArea?.(),
+      );
+      signal.throwIfAborted();
+      if (lostFocus()) throw Error('The target app lost focus. Inspection stopped.');
+      checkWindow(env, args.app);
       if (!env.bounds) return result;
+      const skill = require('../../../shared/commands').skillFor(args.app || result.app);
+      if (args.query) return { app: result.app, skill, ...shortlist(result, env.bounds(), args.query) };
       const mapped = inspectionTargets(result, env.bounds());
       if (env.displayArea?.()) mapped.controls = mapped.controls.filter((c) => c.target);
-      return mapped;
+      return skill ? { ...mapped, skill } : mapped;
     }
     if (
       args.action === 'fillField' ||
@@ -388,19 +525,33 @@ async function dispatch(args, env, signal, bypass, point, target, beforePress) {
       driver.mouseClick(args.action === 'rightClick' ? 'right' : 'left', args.action === 'doubleClick');
     }
   }
+  if (args.action === 'key')
+    return {
+      dispatched: 'key',
+      verified: false,
+      message:
+        'Sent the shortcut' + (args.app ? ' to ' + args.app : '') + '. Check the result before repeating.',
+    };
   return { dispatched: args.action, verified: false };
 }
 
 // A model working in a shared session can orient itself after opening an app.
 // Never activate an app to fetch context. Drop the entire result on focus loss.
-async function withAppContext(args, result, env, signal) {
+async function withAppContext(args, result, env, signal, intent) {
   const name = finderActions.includes(args.action) ? 'Finder' : args.app;
   const app = resolveApp(name);
   if (
     !app ||
-    !['activateApp', 'openFolder', 'revealItem', 'newDocument', 'newTab', 'closeTab', 'pressControl'].includes(
-      args.action,
-    )
+    ![
+      'activateApp',
+      'openFolder',
+      'revealItem',
+      'newDocument',
+      'newTab',
+      'selectTab',
+      'closeTab',
+      'pressControl',
+    ].includes(args.action)
   )
     return result;
   const current = () => !signal.aborted && env.access() && env.applications.isFront(name);
@@ -410,22 +561,16 @@ async function withAppContext(args, result, env, signal) {
     if (!current()) return result;
     checkWindow(env, name);
     const read = env.readControls || inspect;
-    const snapshot = await read(signal, app.id);
+    const snapshot = await read(signal, app.id, env.displayArea?.());
     if (!current()) return result;
-    const visible = inspectionTargets(snapshot, env.bounds()).controls.filter(
-      (c) => c.target && c.label && c.size[0] > 1 && c.size[1] > 1,
-    );
-    const controls = visible.slice(0, 48).map(({ role, label, target, enabled, expanded, selected }) => ({
-      role,
-      label,
-      target,
-      enabled,
-      expanded,
-      selected,
-    }));
+    checkWindow(env, name);
     return {
       ...result,
-      context: { app: app.name, partial: !!snapshot.partial || visible.length > controls.length, controls },
+      context: {
+        app: app.name,
+        skill: require('../../../shared/commands').skillFor(app),
+        ...shortlist(snapshot, env.bounds(), intent || args.label),
+      },
     };
   } catch {
     // A missing snapshot must never cause the initiating action to be replayed.
@@ -446,12 +591,21 @@ function register(registry, env) {
     ...definitions[1],
     alwaysConfirm: true,
     renderPreview: preview,
-    handler: (args, { signal, bypass, hasScreen, contextual }) => {
-      if (!hasScreen && ['move', 'click', 'rightClick', 'doubleClick', 'scroll'].includes(args?.action))
-        throw Error('Start screen sharing before sending pointer input. No action was taken.');
+    handler: (args, { signal, bypass, hasScreen, contextual, intent }) => {
+      if (
+        !hasScreen &&
+        ['inspectText', 'locateText', 'move', 'click', 'rightClick', 'doubleClick', 'scroll'].includes(
+          args?.action,
+        )
+      )
+        throw Error(
+          'Start screen sharing before sending pointer input or reading text. No action was taken.',
+        );
       if (!contextual || !bypass || !hasScreen) return execute(args, env, signal, bypass);
       const grant = env.grantSignal ? AbortSignal.any([signal, env.grantSignal()]) : signal;
-      return execute(args, env, grant, bypass).then((result) => withAppContext(args, result, env, grant));
+      return execute(args, env, grant, bypass).then((result) =>
+        withAppContext(args, result, env, grant, intent),
+      );
     },
   });
 }

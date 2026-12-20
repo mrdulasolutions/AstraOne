@@ -36,6 +36,14 @@ Try these one at a time by voice or from the menu bar. Recognized commands can r
 | “Close the current tab in Aside.” | Close the active tab by ID and check that every other tab remains. Astra leaves the last tab open. |
 | “Click the Show more button on Google.” | Look for one enabled control named Show more in the active browser. Astra declines duplicate matches and checks that the target stays in place during the cursor animation. |
 
+### Try in the v1 candidate
+
+- “Click Show more under AI Overview in Aside.” Astra looks for the named section on the page. If the section is missing from Accessibility, specify a different visible label.
+- “Switch to the next tab in Aside.” Astra checks the new active tab by ID. Numbered tabs start at one.
+- “Toggle underline in Pages.” Select text first. Verify the formatting before repeating a toggle.
+- “Circle Create on my screen.” Enable screen drawings and directly share the display in a control mode. Astra reads visible text from the live stream and circles a single confident match. If there are several matches, narrow the display or use a longer label.
+- “Hey Astra, cancel.” During local hands-free use this cancels the task and leaves listening available. Use **⌘ Esc** for an emergency stop.
+
 For typing, place the insertion point where the text should go. An existing selection can be replaced. Named controls depend on accessible labels. If there are several matches or a field is protected, check the target yourself. When possible, Astra reads back only the inserted range to verify typing. Some editors accept input without confirming it. Check the result before repeating the command.
 
 Astra can open tabs in Aside, Chrome, Safari, Edge and Brave on macOS. The verified close command supports Aside, Chrome, Edge and Brave.

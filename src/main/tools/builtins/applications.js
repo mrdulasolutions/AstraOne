@@ -77,6 +77,50 @@ function closeTabScript(app) {
     end tell`;
 }
 
+// Resolve relative navigation in the browser. The selected window and tab IDs
+// must survive both the decision and the change, including tab reordering.
+function selectTabScript(app, tab) {
+  const target = resolve(app);
+  if (
+    target?.browser !== 'chromium' ||
+    typeof tab !== 'string' ||
+    !/^(next|previous|first|last|[1-9]\d?)$/.test(tab)
+  )
+    throw Error('Choose a browser tab by position.');
+  const index =
+    { next: 'oldIndex + 1', previous: 'oldIndex - 1', first: '1', last: 'tabCount' }[tab] ||
+    String(Number(tab));
+  return (
+    'if application id "' +
+    target.id +
+    '" is not running then return "empty"\n' +
+    'tell application id "' +
+    target.id +
+    '"\n' +
+    '    if (count of windows) is 0 then return "empty"\n' +
+    '    set win to front window\n' +
+    '    set priorWindow to id of win\n' +
+    '    set originalTabs to id of every tab of win\n' +
+    '    set tabCount to count of originalTabs\n' +
+    '    set oldIndex to active tab index of win\n' +
+    '    set wantedIndex to ' +
+    index +
+    '\n' +
+    '    if wantedIndex < 1 or wantedIndex > tabCount then return "range"\n' +
+    '    set expectedID to item wantedIndex of originalTabs\n' +
+    '    if id of front window is not priorWindow or (id of every tab of win) is not originalTabs or active tab index of win is not oldIndex then return "changed"\n' +
+    '    set active tab index of win to wantedIndex\n' +
+    '    activate\n' +
+    '    repeat 20 times\n' +
+    '      if id of front window is not priorWindow then return "changed"\n' +
+    '      if id of active tab of win is expectedID then return "verified"\n' +
+    '      delay 0.05\n' +
+    '    end repeat\n' +
+    '    return "unconfirmed"\n' +
+    'end tell'
+  );
+}
+
 function createApplications(native, run = promisify(execFile)) {
   function isFront(app) {
     const target = resolve(app);
@@ -126,6 +170,11 @@ function createApplications(native, run = promisify(execFile)) {
   async function newTab(app, signal) {
     return runScript(tabScript(app), resolve(app).name, 'a new tab', signal);
   }
+  async function selectTab(app, tab, signal) {
+    const name = resolve(app).name;
+    const result = await runScript(selectTabScript(app, tab), name, 'the requested tab', signal);
+    return { ...result, message: 'Selected the requested tab in ' + name + '.' };
+  }
   async function closeTab(app, signal) {
     return runScript(closeTabScript(app), resolve(app).name, 'the active tab', signal, true);
   }
@@ -151,8 +200,9 @@ function createApplications(native, run = promisify(execFile)) {
       // Do not surface osascript stderr. It can contain private window data.
     }
     signal.throwIfAborted();
+    if (output === 'range') throw Error('There is no tab at that position.');
+    if (output === 'empty') throw Error('No open browser window in ' + name + '.');
     if (closing) {
-      if (output === 'empty') throw Error('No open browser window in ' + name + '.');
       if (output === 'last') throw Error('This is the only tab. I left the window open.');
       if (output === 'changed') throw Error('The active tab changed. Nothing was closed.');
       if (output !== 'verified')
@@ -176,6 +226,6 @@ function createApplications(native, run = promisify(execFile)) {
   const finder = (args, signal) => require('./finder').finder(args, signal, run);
   const control = (args, signal, beforePress, area) =>
     require('./controls').control(args, resolve(args.app)?.id, signal, beforePress, area);
-  return { activate, newTab, closeTab, newDocument, isFront, finder, control };
+  return { activate, newTab, selectTab, closeTab, newDocument, isFront, finder, control };
 }
-module.exports = { createApplications, tabScript, closeTabScript };
+module.exports = { createApplications, tabScript, closeTabScript, selectTabScript };

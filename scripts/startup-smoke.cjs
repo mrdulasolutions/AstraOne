@@ -101,10 +101,13 @@ app
     second = new BrowserWindow({
       show: false,
       width: 432,
-      height: 350,
+      height: 324,
+      useContentSize: true,
       webPreferences: { backgroundThrottling: false },
     });
-    await second.loadURL('data:text/html,<body style="background:orange"></body>');
+    await second.loadURL(
+      'data:text/html,<body style="background:orange"><h1 style="margin:90px 30px;font:48px system-ui">ASTRAONE</h1><script>setInterval(()=>document.title=String(Date.now()),100)</script></body>',
+    );
     await card.loadURL('data:text/html,<body style="background:teal"></body>');
     await until('document.getElementById("providerName")?.textContent==="Ollama"');
     await run(`window.ctx=new AudioContext({sampleRate:16000});
@@ -239,10 +242,32 @@ app
     await run('live.start(true,true,feed.id)');
     await until('live.ready && !feed.active');
     await choose(extra.id, true);
+    async function readLabel() {
+      const job = sessions
+        .at(-1)
+        .useTool(
+          'astra.desktop',
+          { action: 'inspectText', displayId: extra.id, query: 'ASTRA' },
+          AbortSignal.timeout(18000),
+        );
+      // Only approve this fixture's read on the generated secondary window.
+      await until('pendingApproval?.args?.action==="inspectText" && pendingApproval.args.displayId===998899');
+      await run('resolveApproval("approve");true');
+      const result = await job;
+      const text = result.items.find((item) => item.label.toUpperCase().includes('ASTRA'));
+      assert.equal(text?.displayId, extra.id);
+      assert.ok(text.position[0] < 0 && text.local.x > 0);
+      return text;
+    }
+    const onOne = await readLabel();
     await choose(primary.id, true);
     await choose('all', true);
     await choose(primary.id, true);
     await choose('all', true);
+    const onBoth = await readLabel();
+    assert.ok(Math.abs(onBoth.local.x - onOne.local.x) < 5);
+    assert.notEqual(onBoth.target.x, onOne.target.x);
+    console.log('Apple Vision read the same text in single and combined live streams.');
     connected = false;
     require('electron').screen.emit('display-removed', {}, extra);
     await until('!feed.active && !live.active && document.getElementById("menuDisplay").value===""');

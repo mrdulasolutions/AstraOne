@@ -10,6 +10,15 @@ function intent(text, mode, shortName) {
   if (match && /^stop[.?!]*$/i.test(rest)) return { type: 'stop' };
   if (mode === 'conversation' && match && /^(go to sleep|stand by|standby)[.?!]*$/i.test(rest))
     return { type: 'idle' };
+  // A normal cancellation leaves hands-free listening enabled. A bare word
+  // must never cancel from room speech, playback, or a dictated message.
+  const addressed = match && (shortName || match[1]);
+  if (
+    mode !== 'dictate' &&
+    (addressed || mode === 'once' || mode === 'conversation') &&
+    /^(?:cancel|never ?mind|stop)[.?!]*$/i.test(rest)
+  )
+    return { type: 'cancel' };
   if (mode === 'stopOnly') return null;
   if (mode === 'dictate') return { type: 'dictation', text: line };
   if (mode === 'standby' && (!match || (!shortName && !match[1]))) return null;

@@ -169,10 +169,7 @@ function wireProviderMenu() {
 
 // Model IDs are editable. Browsing suggestions never replaces a typed alias
 // until the user clicks a result or explicitly accepts it with Enter.
-const modelSuggestions = (() => {
-  const field = document.getElementById('modelId');
-  const popup = document.getElementById('suggestions');
-  const button = document.getElementById('showModels');
+function createModelSuggestions(field, popup, button) {
   let models = [],
     index = -1;
   function highlight(next) {
@@ -201,7 +198,7 @@ const modelSuggestions = (() => {
     popup.replaceChildren(
       ...matches.map((id, i) => {
         const row = document.createElement('div');
-        row.id = 'model-option-' + i;
+        row.id = popup.id + '-option-' + i;
         row.textContent = id;
         row.setAttribute('role', 'option');
         row.setAttribute('aria-selected', String(id === field.value));
@@ -261,4 +258,10 @@ const modelSuggestions = (() => {
       button.hidden = !ids.length;
     },
   };
-})();
+}
+
+const modelSuggestions = createModelSuggestions(
+  document.getElementById('modelId'),
+  document.getElementById('suggestions'),
+  document.getElementById('showModels'),
+);

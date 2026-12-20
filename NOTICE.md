@@ -154,7 +154,7 @@ SOFTWARE.
 
 ## Provider logos
 
-AstraOne bundles nine provider marks from [Lobe Icons](https://github.com/lobehub/lobe-icons) via `@lobehub/icons-static-svg` 1.107.0. Product names and marks identify the selected services and belong to their respective owners.
+AstraOne bundles ten provider marks from [Lobe Icons](https://github.com/lobehub/lobe-icons) via `@lobehub/icons-static-svg` 1.107.0. Product names and marks identify the selected services and belong to their respective owners.
 
 MIT License
 

@@ -160,9 +160,10 @@ function createRouter(deps) {
 
     const timer = setTimeout(() => controller.abort(), wallClockMs);
     timer.unref?.();
+    const textOnly = () => !command && provider.supportsImages?.(model) === false;
     const allowed = (t) => {
       if (opts.screen?.viewOnly && (t.id === 'astra.desktop' || t.id === 'astra.annotate')) return false;
-      if (!opts.screen && t.id === 'astra.annotate') return false;
+      if ((!opts.screen || textOnly()) && t.id === 'astra.annotate') return false;
       return opts.control !== false || (t.id !== 'astra.desktop' && t.effect === 'read');
     };
     let observedFront;
@@ -223,7 +224,7 @@ function createRouter(deps) {
               ? registry.toAnthropicToolSpecs(allowed)
               : registry.toOpenAIToolSpecs?.(allowed) || [],
             providerId === 'anthropic',
-            !!opts.screen,
+            !!opts.screen && !textOnly(),
           ),
           signal,
         });
@@ -299,9 +300,11 @@ function createRouter(deps) {
         if (!resp.toolCalls || !resp.toolCalls.length) {
           if (invalid)
             return finish('No action was sent for the rejected request. ' + invalid, iter + 1, true);
-          if (pendingInput && !opts.screen)
+          if (pendingInput && (!opts.screen || textOnly()))
             return finish(
-              'Sent the input, but I couldn’t verify the result. Start screen sharing to check it.',
+              textOnly()
+                ? 'Sent the input, but I couldn’t verify the result. Choose a vision model to check it.'
+                : 'Sent the input, but I couldn’t verify the result. Start screen sharing to check it.',
               iter + 1,
               true,
             );
@@ -312,6 +315,7 @@ function createRouter(deps) {
         messages.push({
           role: 'assistant',
           content: resp.text || '',
+          ...(resp.continuation ? { continuation: resp.continuation } : {}),
           toolCalls: resp.toolCalls.map((tc) => ({
             id: tc.id,
             name: tc.name,
@@ -359,6 +363,8 @@ function createRouter(deps) {
             // failure, an uncertain write, a denial or a scope violation.
             try {
               const args = desktopTools.resolveCall(tc.name, tc.arguments, observedFront);
+              if (textOnly() && desktopTools.needsPixels(args.action))
+                throw Error('This model cannot see pixels. Use a named control instead.');
               desktop.validate(tool.id, args);
               tc = { ...tc, arguments: args };
             } catch (error) {
@@ -523,7 +529,7 @@ function createRouter(deps) {
               callId,
               signal: controller.signal,
               bypass,
-              hasScreen: !!opts.screen,
+              hasScreen: !!opts.screen && !textOnly(),
               // The standard path refreshes labels in parallel with its next
               // frame. Live and legacy callers still need a tool result summary.
               contextual: !command && !deps.observeForeground && tool.id === 'astra.desktop',

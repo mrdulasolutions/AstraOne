@@ -58,9 +58,17 @@ const newBridge = a2a.createBridge;
 a2a.createBridge = (options) => newBridge({ ...options, port: 0 });
 const errors = [];
 const requests = [];
+const cerebrasRequests = [];
 global.fetch = async (url, opts) => {
   if (url === 'https://api.github.com/repos/mrdulasolutions/AstraOne/releases/latest') {
     return Response.json({ tag_name: 'v0.1.0', prerelease: false, draft: false, assets: [] });
+  }
+  if (url === 'https://api.cerebras.ai/v1/chat/completions') {
+    const body = JSON.parse(opts.body);
+    cerebrasRequests.push({ body, authorized: opts.headers.authorization === 'Bearer offline-placeholder' });
+    if (body.model === 'cancel-test')
+      await new Promise((_, reject) => opts.signal.addEventListener('abort', () => reject(Error('cancelled'))));
+    return new Response('offline-placeholder', { status: 401 });
   }
   if (url.endsWith('/models')) return Response.json({ data: [{ id: 'test-vision' }] });
   assert.equal(url, 'http://127.0.0.1:11434/v1/chat/completions');
@@ -175,7 +183,7 @@ app
         fs.writeFileSync(path.join(process.env.ASTRA_PREVIEW, name + '.png'), image.toPNG());
       }
     }
-    await until('document.getElementById("providerSelect")?.options.length === 9');
+    await until('document.querySelector("#providerSelect option[value=cerebras]")!==null');
     await until('wizard()');
     assert.equal(
       await run(`(async()=>{
@@ -185,11 +193,13 @@ app
         await $('artLogo').decode();
         logos.add($('artLogo').src);
       }
-      configureProvider(activeProvider);
+      configureProvider('cerebras');
       return logos.size;
     })()`),
-      9,
+      await run('Object.keys(catalog).length'),
     );
+    assert.ok(await run('!$("showModels").hidden && $("providerHelp").textContent.includes("text only")'));
+    await run('configureProvider(activeProvider)');
     assert.ok(
       await run(
         'Promise.all(Array.from(document.querySelectorAll(".astraMark,.aboutMark img"),img=>img.decode())).then(()=>true)',
@@ -340,7 +350,9 @@ app
     await click('mode');
     await until('!document.querySelector("#macPermissions").hidden');
     await shot('permissions');
-    for (const page of ['general', 'privacy', 'voice', 'mcp', 'agents', 'layout', 'about']) {
+    for (const page of ['general', 'privacy', 'voice', 'mcp', 'agents', 'layout', 'benchmark', 'about']) {
+      if (page === 'benchmark')
+        await run('api.setProviderApiKey({providerId:"cerebras",key:"offline-placeholder"}).then(()=>refreshState())');
       await run('document.querySelector("[data-page=' + page + ']").click()');
       if (page === 'general') await run('changeOptions({pointer:true})');
       if (page === 'voice') await until('systemVoices.length>0');
@@ -382,6 +394,40 @@ app
         assert.equal(await run('api.connections().then(s=>s.url)'), 'https://agent.example.com/rpc');
         await click('removeAgent');
         await until('$("a2aOutgoing").hidden');
+      }
+      if (page === 'benchmark') {
+        const calls = requests.length;
+        const captures = sources;
+        assert.equal(await run('$("benchmarkProvider").value'), 'local');
+        assert.ok(await run('$("benchmarkModelField").hidden && $("benchmarkResults").hidden'));
+        assert.ok(await run('!Array.from($("benchmarkProvider").options).some(o=>catalog[o.value]?.cli)'));
+        await click('runBenchmark');
+        await until('!$("benchmarkResults").hidden && !$("runBenchmark").hidden');
+        assert.equal(await run('$("benchmarkRows").rows.length'), 4);
+        assert.equal(await run('$("benchmarkPassed").textContent'), '4 / 4');
+        assert.equal(await run('$("benchmarkCalls").textContent'), '0');
+        assert.equal(requests.length, calls);
+        assert.equal(sources, captures);
+        await shot('benchmark-results');
+        await run('$("benchmarkProvider").value="cerebras"; $("benchmarkProvider").dispatchEvent(new Event("change"))');
+        assert.equal(await run('$("benchmarkModel").value'), 'qwen-3.8-27b');
+        assert.ok(await run('$("benchmarkScope").textContent.includes("paid")'));
+        await click('runBenchmark');
+        await until('!$("benchmarkResults").hidden && $("benchmarkCalls").textContent==="1"');
+        assert.equal(cerebrasRequests.length, 1);
+        assert.ok(cerebrasRequests[0].authorized);
+        assert.doesNotMatch(JSON.stringify(cerebrasRequests[0].body), /offline-placeholder|image_url/);
+        assert.match(await run('$("benchmarkRows").textContent'), /authentication/);
+        assert.doesNotMatch(await run('$("benchmarkRows").textContent'), /offline-placeholder/);
+        await run('$("benchmarkModel").value="cancel-test"');
+        await click('runBenchmark');
+        await until('!$("cancelBenchmark").hidden');
+        await click('cancelBenchmark');
+        await until('!$("runBenchmark").hidden && $("benchmarkStatus").textContent.includes("cancelled")');
+        assert.equal(cerebrasRequests.length, 2);
+        assert.equal(requests.length, calls);
+        assert.equal(sources, captures);
+        await run('api.clearProviderKey("cerebras").then(()=>refreshState())');
       }
       if (page === 'about') {
         await until('$("updateStatus").textContent.length > 0');

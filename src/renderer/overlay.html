@@ -12,6 +12,7 @@
     <link rel="stylesheet" href="settings.css" />
     <link rel="stylesheet" href="updates.css" />
     <link rel="stylesheet" href="choices.css" />
+    <link rel="stylesheet" href="benchmark.css" />
   </head>
   <body class="compact">
     <main class="pill-shell">
@@ -203,6 +204,11 @@
             <svg aria-hidden="true"><use href="assets/icons.svg#plug" /></svg>Connections</button
           ><button data-page="agents">
             <svg aria-hidden="true"><use href="assets/icons.svg#waypoints" /></svg>MCP server</button
+          ><button data-page="benchmark">
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M3 18a10 10 0 1 1 18 0M12 14l5-6" stroke-linecap="round" />
+              <circle cx="12" cy="14" r="1.5" /></svg
+            >Benchmark</button
           ><button data-page="about">
             <svg aria-hidden="true"><use href="assets/icons.svg#info" /></svg>About
           </button>
@@ -295,6 +301,104 @@
               </div>
             </div>
             <button id="reviewAccess">Review permissions</button>
+          </section>
+          <section id="benchmark" hidden>
+            <h2>Benchmark</h2>
+            <p class="benchmarkIntro">Test how accurately and quickly AstraOne picks the right control.</p>
+            <div class="benchmarkControls">
+              <label>Provider<select id="benchmarkProvider"></select></label>
+              <div id="benchmarkModelField" hidden>
+                <label for="benchmarkModel">Model ID</label>
+                <div class="combo">
+                  <input
+                    id="benchmarkModel"
+                    maxlength="150"
+                    placeholder="Enter a model ID"
+                    spellcheck="false"
+                    autocomplete="off"
+                    role="combobox"
+                    aria-expanded="false"
+                    aria-controls="benchmarkSuggestions"
+                    aria-autocomplete="list"
+                  />
+                  <button
+                    type="button"
+                    id="benchmarkBrowse"
+                    aria-label="Browse benchmark models"
+                    tabindex="-1"
+                    hidden
+                  >
+                    <svg aria-hidden="true"><use href="assets/icons.svg#chevron-down" /></svg>
+                  </button>
+                </div>
+              </div>
+              <button id="runBenchmark" class="primary" aria-describedby="benchmarkScope benchmarkPrivacy">
+                Run test
+              </button>
+              <button id="cancelBenchmark" hidden>Cancel</button>
+            </div>
+            <p id="benchmarkScope"></p>
+            <div id="benchmarkProgress" hidden>
+              <progress aria-label="Running benchmark"></progress
+              ><span aria-hidden="true" id="benchmarkElapsed"></span>
+            </div>
+            <div id="benchmarkStatus" role="status" aria-atomic="true"></div>
+            <div id="benchmarkExample">
+              <h3>Sample task</h3>
+              <p>Click “Show more” under Summary.</p>
+              <div class="benchmarkSample" aria-hidden="true">
+                <div>
+                  Summary
+                  <span
+                    >Show more<svg><use href="assets/icons.svg#mouse-pointer-2" /></svg
+                  ></span>
+                </div>
+                <div>Reviews <span>Show more</span></div>
+              </div>
+            </div>
+            <div id="benchmarkResults" hidden>
+              <h3 id="benchmarkName"></h3>
+              <dl class="benchmarkMetrics">
+                <div>
+                  <dt>Passed</dt>
+                  <dd id="benchmarkPassed"></dd>
+                </div>
+                <div>
+                  <dt>Median time</dt>
+                  <dd id="benchmarkMedian"></dd>
+                </div>
+                <div>
+                  <dt>Total time</dt>
+                  <dd id="benchmarkTotal"></dd>
+                </div>
+                <div>
+                  <dt>Model calls</dt>
+                  <dd id="benchmarkCalls"></dd>
+                </div>
+              </dl>
+              <table aria-label="Benchmark results by scenario">
+                <thead>
+                  <tr>
+                    <th scope="col">Scenario</th>
+                    <th scope="col">Result</th>
+                    <th scope="col">Time</th>
+                    <th scope="col">Calls</th>
+                  </tr>
+                </thead>
+                <tbody id="benchmarkRows"></tbody>
+              </table>
+            </div>
+            <div id="benchmarkPrivacy">
+              <svg aria-hidden="true"><use href="assets/icons.svg#shield-check" /></svg>
+              <div>
+                <strong>Synthetic controls only</strong>
+                <p>
+                  The test never reads your screen, microphone or chat history. It performs no desktop actions
+                  and uses no other tools.
+                </p>
+                <button id="benchmarkModels">Manage providers in Models →</button>
+              </div>
+            </div>
           </section>
           <section id="about" hidden>
             <div class="aboutMark">
@@ -873,6 +977,13 @@
         <svg aria-hidden="true"><use href="assets/icons.svg#sliders-horizontal" /></svg>Manage models…
       </button>
     </div>
+    <div
+      id="benchmarkSuggestions"
+      class="choicePopup"
+      popover="auto"
+      role="listbox"
+      aria-label="Benchmark model IDs"
+    ></div>
     <div id="suggestions" class="choicePopup" popover="auto" role="listbox" aria-label="Model IDs"></div>
     <dialog id="disclosure">
       <h2><img class="astraMark" src="assets/brand/mark.svg" alt="" /><span id="disclosureTitle"></span></h2>
@@ -892,6 +1003,7 @@
     <script src="choices.js"></script>
     <script src="connections.js"></script>
     <script src="settings.js"></script>
+    <script src="benchmark.js"></script>
     <script src="../shared/commands.js"></script>
     <script src="overlay.js"></script>
     <script src="updates.js"></script>

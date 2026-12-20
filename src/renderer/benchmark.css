@@ -1,0 +1,240 @@
+[data-page='benchmark'] svg {
+  background: #516bd6;
+}
+#benchmark .benchmarkIntro {
+  margin: -13px 0 16px;
+  font-size: 13px;
+}
+.benchmarkControls {
+  display: flex;
+  align-items: flex-end;
+  gap: 9px;
+}
+.benchmarkControls label {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-weight: 500;
+}
+.benchmarkControls > button {
+  min-height: 36px;
+  min-width: 92px;
+}
+#benchmarkProvider,
+#benchmarkModel {
+  width: 100%;
+  height: 36px;
+}
+#benchmarkProvider::picker(select) {
+  min-width: max(anchor-size(width), 228px);
+}
+#benchmarkProvider selectedcontent .choiceInfo {
+  display: none;
+}
+#benchmarkScope {
+  margin: 7px 0 14px;
+}
+#benchmarkProgress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+#benchmarkProgress progress {
+  flex: 1;
+  height: 6px;
+  accent-color: var(--mint);
+}
+#benchmarkStatus:not(:empty) {
+  color: var(--muted);
+  margin: 6px 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+#benchmarkStatus.error {
+  color: var(--warning);
+}
+#benchmarkName {
+  color: var(--ink);
+  font-size: 13px;
+  margin: 15px 0 7px;
+  overflow-wrap: anywhere;
+}
+.benchmarkMetrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0 0 10px;
+  padding: 11px 0;
+  background: linear-gradient(110deg, #f2f2ff, #f7f8fc);
+  border: 1px solid #e7e8f5;
+  border-radius: 12px;
+}
+.benchmarkMetrics div {
+  padding-left: 15px;
+}
+.benchmarkMetrics div + div {
+  border-left: 1px solid #dddfef;
+}
+.benchmarkMetrics dt {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.benchmarkMetrics dd {
+  margin: 2px 0 0;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.3px;
+  font-variant-numeric: tabular-nums;
+}
+#benchmarkPassed {
+  color: var(--warning);
+}
+#benchmarkPassed.perfect {
+  color: var(--good);
+}
+#benchmark table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+#benchmark th,
+#benchmark td {
+  text-align: right;
+  padding: 7px 6px;
+  vertical-align: top;
+  border-bottom: 1px solid #eff0f5;
+  white-space: nowrap;
+}
+#benchmark th {
+  color: var(--muted);
+  font-weight: 500;
+}
+#benchmark th:first-child {
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#benchmarkRows th {
+  color: var(--ink);
+  width: 56%;
+}
+#benchmarkRows details,
+#benchmarkRows summary {
+  border: none;
+  padding: 0;
+  margin: 0;
+}
+#benchmarkRows summary {
+  cursor: pointer;
+}
+#benchmarkRows summary:hover {
+  color: var(--mint);
+  background: none;
+}
+.benchmarkDetail {
+  display: block;
+  margin: 4px 0 1px 13px;
+  color: var(--muted);
+  font-weight: 400;
+}
+#benchmarkRows .passed,
+#benchmarkRows .failed {
+  font-weight: 560;
+  color: var(--good);
+}
+#benchmarkRows .failed {
+  color: var(--warning);
+}
+#benchmarkPrivacy {
+  margin-top: 18px;
+  padding: 12px;
+  display: flex;
+  gap: 9px;
+  border-radius: 11px;
+  background: var(--wash);
+  font-size: 12px;
+}
+#benchmarkPrivacy svg {
+  color: var(--mint);
+}
+#benchmarkPrivacy p {
+  margin: 3px 0;
+}
+#benchmarkModels {
+  background: none;
+  border: none;
+  min-height: 20px;
+  font-size: 12px;
+  color: var(--mint);
+  padding: 0;
+}
+#benchmarkModels:hover {
+  text-decoration: underline;
+}
+#benchmarkModelField {
+  flex: 1.15;
+  min-width: 0;
+}
+#benchmarkModelField .combo {
+  anchor-name: --benchmark-model;
+}
+#benchmarkSuggestions {
+  position-anchor: --benchmark-model;
+}
+#benchmarkExample {
+  background: linear-gradient(120deg, #eeefff, #f3f6fc);
+  border-radius: 13px;
+  padding: 16px;
+  margin-top: 18px;
+}
+#benchmarkExample h3 {
+  color: var(--mint);
+  margin: 0;
+}
+#benchmarkExample p {
+  color: var(--ink);
+  margin: 4px 0 13px;
+  font-size: 15px;
+  font-weight: 520;
+}
+.benchmarkSample,
+.benchmarkSample > div {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.benchmarkSample > div {
+  flex: 1;
+  justify-content: space-between;
+  padding: 12px;
+  background: white;
+  border: 1px solid #e0e4f5;
+  border-radius: 9px;
+  font-weight: 530;
+  box-shadow: 0 2px 6px #3a44740a;
+}
+.benchmarkSample span {
+  position: relative;
+  color: var(--muted);
+  background: var(--wash);
+  font-size: 11.5px;
+  padding: 5px 9px;
+  border-radius: 6px;
+}
+.benchmarkSample > div:first-child span {
+  color: var(--mint);
+  background: #eeefff;
+  box-shadow: 0 0 0 1px #8b8fe7;
+}
+.benchmarkSample svg {
+  position: absolute;
+  bottom: -8px;
+  right: 0;
+  fill: var(--mint);
+  stroke: white;
+  width: 19px;
+  height: 19px;
+}

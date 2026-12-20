@@ -48,6 +48,9 @@ const isAlias = (name) => byName.has(name);
 const instructions =
   'Use one change per turn. Prefer astra_press_button with the exact label and section, astra_fill_field with label and text (skip the focus click), and astra_select_tab for tab positions. Use astra_inspect_app only when needed. Do not guess coordinates for a named control. A tool error is never success.';
 
+const pixelActions = ['inspectText', 'locateText', 'move', 'scroll', 'rightClick', 'click', 'doubleClick'];
+const needsPixels = (action) => pixelActions.includes(action);
+
 function toolsFor(tools, anthropic, shared) {
   const nameOf = (t) => (anthropic ? t.name : t.function.name);
   const desktopSpec = tools.find((t) => nameOf(t) === 'astra_desktop');
@@ -64,7 +67,7 @@ function toolsFor(tools, anthropic, shared) {
   if (!schema?.properties?.action?.enum) return tools;
   const hidden = new Set(['pressControl', 'fillField', 'inspect', 'selectTab']);
   if (!shared)
-    for (const k of ['inspectText', 'locateText', 'move', 'scroll', 'rightClick', 'click', 'doubleClick'])
+    for (const k of pixelActions)
       hidden.add(k);
   const properties = {
     ...schema.properties,
@@ -138,4 +141,4 @@ function resolveCall(name, raw, frontId) {
   }
   return args;
 }
-module.exports = { declarations, isAlias, instructions, resolveCall, toolsFor };
+module.exports = { declarations, isAlias, instructions, resolveCall, toolsFor, needsPixels };

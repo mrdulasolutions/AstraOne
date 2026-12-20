@@ -30,6 +30,8 @@ contextBridge.exposeInMainWorld('glass', {
   visionReply: (reply) => ipcRenderer.send('screen:visionReply', reply),
   stopScreen: (id) => ipcRenderer.send('screen:stop', id),
   onScreenEnded: (fn) => listen('screen:ended', fn),
+  runBenchmark: ({ id, model }) => ipcRenderer.invoke('glass:runBenchmark', { id, model }),
+  cancelBenchmark: () => ipcRenderer.invoke('glass:cancelBenchmark'),
   checkConnection: (id, key) => ipcRenderer.invoke('glass:checkConnection', { id, key }),
   localModels: (id) => ipcRenderer.invoke('glass:localModels', id),
   setBypass: (on) => ipcRenderer.invoke('glass:bypass', on),

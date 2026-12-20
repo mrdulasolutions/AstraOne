@@ -184,6 +184,7 @@ let epoch = 0,
   task = '',
   speechEpoch = 0;
 const api = window.glass;
+const benchmarkPage = createBenchmarkPage(api);
 let resumeOffer,
   changingProvider = false;
 function directSelection() {
@@ -333,6 +334,7 @@ function openSettings(page = 'models', setup = false) {
   syncPromptSize();
 }
 function closeSettings() {
+  benchmarkPage.close();
   closeMenus();
   $('settingsPanel').classList.add('is-hidden');
   $('settingsPanel').classList.remove('wizard');
@@ -366,7 +368,7 @@ function configureProvider(id) {
   describeModel(spec, id);
   $('providerKey').value = '';
   $('modelId').value = spec.model;
-  modelSuggestions.set([]);
+  modelSuggestions.set(spec.modelIds || []);
   $('openrouter').hidden = id !== 'openrouter';
   $('keyField').hidden = !!(spec.local || spec.cli);
   $('clearProvider').hidden = !spec.hasKey;
@@ -384,6 +386,9 @@ function configureProvider(id) {
         spec.base +
         ' on this computer. Choose a vision model with tool support for desktop tasks.'
       : 'Prompts, tool results and shared screen frames go to ' + spec.name + '.';
+  if (id === 'cerebras')
+    $('providerHelp').textContent +=
+      ' For screen sharing choose qwen-3.8-27b or inkling-2-small. gpt-oss-120b accepts text only.';
 }
 function renderBackup(id) {
   const spec = catalog[id];
@@ -821,7 +826,7 @@ function connect() {
       return;
     if (r.error) return setReply(r.error);
     if (!local) {
-      modelSuggestions.set(r.models);
+      modelSuggestions.set(r.models.length ? r.models : catalog[id].modelIds || []);
       const hint = r.models.length
         ? r.models.includes($('modelId').value.trim())
           ? 'Model listed.'

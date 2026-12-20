@@ -22,6 +22,7 @@ const { createScreen } = require('./screen');
 const openrouterProvider = require('./providers/openrouter.js');
 const anthropicProvider = require('./providers/anthropic.js');
 const openaiProvider = require('./providers/openai.js');
+const { runBenchmark } = require('./benchmark');
 const { createRouter } = require('./agents/router.js');
 const { createMcpClient } = require('./tools/mcpClient.js');
 const { mergedSpawnEnv } = require('./util/shellEnv.js');
@@ -55,12 +56,14 @@ const providers = {
   anthropic: anthropicProvider,
   openai: openaiProvider,
   gemini: compatible('gemini'),
+  cerebras: compatible('cerebras'),
   xai: compatible('xai'),
   ollama: compatible('ollama'),
   lmstudio: compatible('lmstudio'),
   codex: cli('codex'),
   claude: cli('claude'),
 };
+let benchmarkController = null;
 let live = null;
 let displayRequest = false;
 const supportsPicker = process.platform === 'darwin' && parseInt(process.getSystemVersion(), 10) >= 15;
@@ -642,12 +645,13 @@ function createWindow() {
     moved = true;
   });
   mainWindow.on('hide', () => {
+    benchmarkController?.abort();
     if (!activity.docked) doPanic();
   });
   mainWindow.webContents.on('render-process-gone', doPanic);
   mainWindow.webContents.on('did-start-navigation', () => {
     speech?.stop();
-    if (live || feed || inputSession.active() || agentRouter?.isRunning()) doPanic();
+    if (benchmarkController || live || feed || inputSession.active() || agentRouter?.isRunning()) doPanic();
   });
   mainWindow.webContents.on('will-navigate', (e) => e.preventDefault());
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -723,6 +727,7 @@ function cancelRun() {
 }
 
 function doPanic() {
+  benchmarkController?.abort();
   void a2a.stop();
   spokenReply.stop();
   speech?.stop();
@@ -775,6 +780,8 @@ function buildAstraServerHandlers() {
     astra_ask_about_screen: async ({ prompt }) => {
       const prefs = loadPrefs();
       const id = prefs.provider;
+      if (providers[id]?.supportsImages?.(getModel(prefs, id)) === false)
+        throw Error('Select a vision model to ask about the screen.');
       const stream = feed;
       if (!stream || stream.provider !== id) throw new Error('Start live screen sharing in AstraOne first.');
       const decision = await awaitApprovalFromRenderer(
@@ -1218,6 +1225,45 @@ function setupIpc() {
   ipcMain.on('screen:stop', (event, id) => {
     if (event.sender === mainWindow?.webContents && feed && feed.id === id) endFeed();
   });
+  const fromMainFrame = (event) =>
+    event.sender === mainWindow?.webContents && event.senderFrame === mainWindow.webContents.mainFrame;
+  ipcMain.handle('glass:cancelBenchmark', (event) => {
+    if (fromMainFrame(event)) benchmarkController?.abort();
+  });
+  ipcMain.handle('glass:runBenchmark', async (event, input) => {
+    if (!fromMainFrame(event) || !mainWindow.isVisible() || !activity.settings)
+      return { ok: false, error: 'Open Settings to start a benchmark.' };
+    if (benchmarkController || live || agentRouter.isRunning() || pendingApprovals.size)
+      return { ok: false, error: 'Finish the active task or Live session first.' };
+    const { id, model } = input || {};
+    const local = id === 'local';
+    if (typeof id !== 'string' || (!local && (!Object.hasOwn(catalog, id) || catalog[id].cli)))
+      return { ok: false, error: 'Choose a supported benchmark provider.' };
+    if (!local && (typeof model !== 'string' || !/^[^\s\x00-\x1f\x7f]{1,150}$/.test(model)))
+      return { ok: false, error: 'Enter a valid model ID.' };
+    const hosted = !local && !catalog[id].local;
+    const apiKey = hosted ? getApiKey(id) : undefined;
+    if (hosted && !apiKey) return { ok: false, error: 'Save the provider key under Models first.' };
+    const controller = new AbortController();
+    benchmarkController = controller;
+    try {
+      const report = await runBenchmark({
+        id,
+        model: local ? '' : model,
+        provider: local ? undefined : providers[id],
+        apiKey,
+        signal: controller.signal,
+      });
+      return { ok: true, report };
+    } catch {
+      return {
+        ok: false,
+        error: controller.signal.aborted ? 'Benchmark cancelled.' : 'Could not finish the benchmark.',
+      };
+    } finally {
+      benchmarkController = null;
+    }
+  });
   ipcMain.handle('glass:checkConnection', async (event, { id, key }) => {
     if (
       event.sender !== mainWindow.webContents ||
@@ -1291,6 +1337,7 @@ function setupIpc() {
       event.sender !== mainWindow?.webContents ||
       event.senderFrame !== mainWindow.webContents.mainFrame ||
       live ||
+      benchmarkController ||
       typeof sessionId !== 'string' ||
       !sessionId ||
       (feed && feed.id !== replaceId) ||
@@ -2009,6 +2056,7 @@ else
   });
 
 app.on('before-quit', () => {
+  benchmarkController?.abort();
   void a2a.stop();
   spokenReply.stop();
   endFeed();

@@ -30,7 +30,7 @@ const OPENAI_CHAT_URL = 'https://api.openai.com/v1/chat/completions';
  * @param {AbortSignal} [args.signal]
  * @param {string} [args.organization] — Optional OpenAI-Organization header
  */
-async function chat({ apiKey, model, messages, tools, maxTokens = 2048, signal, organization }) {
+async function chat({ apiKey, model, messages, tools, maxTokens = 2048, signal, organization, retry = true }) {
   if (!apiKey) throw new Error('OpenAI: missing API key');
   if (!model) throw new Error('OpenAI: missing model id');
 
@@ -42,7 +42,7 @@ async function chat({ apiKey, model, messages, tools, maxTokens = 2048, signal, 
   if (Array.isArray(tools) && tools.length) body.tools = tools;
 
   // Retry once on 429/503, same policy as the OpenRouter provider.
-  const attempts = [0, 1500];
+  const attempts = retry ? [0, 1500] : [0];
   let lastErr = null;
   for (let i = 0; i < attempts.length; i++) {
     if (attempts[i] > 0) {

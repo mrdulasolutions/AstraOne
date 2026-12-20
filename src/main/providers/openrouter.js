@@ -26,7 +26,7 @@ const OPENROUTER_MODELS_URL = 'https://openrouter.ai/api/v1/models';
 const REFERER = 'https://github.com/mrdulasolutions/AstraOne';
 const TITLE = 'AstraOne';
 
-function buildOpenAIMessages(messages) {
+function buildOpenAIMessages(messages, providerId) {
   const out = [];
   for (const m of messages) {
     if (!m || !m.role) continue;
@@ -35,6 +35,10 @@ function buildOpenAIMessages(messages) {
     } else if (m.role === 'user') {
       out.push({ role: 'user', content: toUserContent(m.content) });
     } else if (m.role === 'assistant') {
+      if (providerId === 'cerebras' && m.continuation?.provider === providerId) {
+        out.push(m.continuation.message);
+        continue;
+      }
       const am = { role: 'assistant', content: String(m.content || '') };
       if (Array.isArray(m.toolCalls) && m.toolCalls.length) {
         am.tool_calls = m.toolCalls.map((tc) => ({
@@ -81,7 +85,7 @@ function toUserContent(content) {
  * @param {number} [args.maxTokens=2048]
  * @param {AbortSignal} [args.signal]
  */
-async function chat({ apiKey, model, messages, tools, maxTokens = 2048, signal }) {
+async function chat({ apiKey, model, messages, tools, maxTokens = 2048, signal, retry = true }) {
   if (!apiKey) throw new Error('OpenRouter: missing API key');
   if (!model) throw new Error('OpenRouter: missing model id');
   const body = {
@@ -92,7 +96,7 @@ async function chat({ apiKey, model, messages, tools, maxTokens = 2048, signal }
   if (Array.isArray(tools) && tools.length) body.tools = tools;
 
   // Up to 2 attempts on 429 / 503 with a short backoff before propagating.
-  const attempts = [0, 1500];
+  const attempts = retry ? [0, 1500] : [0];
   let lastErr = null;
   for (let i = 0; i < attempts.length; i++) {
     if (attempts[i] > 0) {

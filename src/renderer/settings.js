@@ -80,6 +80,8 @@ function engines() {
         : 'AstraOne asks before downloading a missing model on first use.';
 }
 function setupPage(page) {
+  if (page === 'benchmark') benchmarkPage.open(catalog);
+  else benchmarkPage.close();
   $('scope' + (wizard() ? 'Setup' : 'Home')).append($('scopePanel'));
   displayOptions();
   if (page === 'voice') {

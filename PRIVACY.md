@@ -7,6 +7,7 @@ Opening the menu, sharing a screen, sending a request and joining a Live session
 | Feature | On this Mac | May leave the Mac |
 | --- | --- | --- |
 | Local app commands | AstraOne reads installed app names and identifiers, uses Spotlight to find paths and inspects accessible labels and fields for desktop actions. Finder and browsers can confirm actions through Automation. | No model call for a recognized standalone command outside Live. The requested app may use its own network connection. |
+| Settings → Benchmark | Local controls run offline. The simulated browser has no access to real apps, screen frames, microphones, chat history or external tools. | Selecting an API model sends generated tasks, tool definitions and simulated controls and results to that provider. A run can make up to eight billable requests. |
 | Standard chat | AstraOne assembles the prompt, up to eight recent messages and tool results. | The selected provider or CLI receives that context, plus a fresh frame on each model turn while sharing. |
 | Backup provider | Off by default and configured separately per hosted API. | A retry can send the same prompt, recent context, tool definitions and shared frame to the chosen backup. That provider handles subsequent tool results for this request. |
 | Screen sharing | The display stream stays active until stopped. Idle frames are dropped. All displays combines the selected layout, including notifications. | A vision request can include everything visible in that frame. A tool that reads the interface can also return labels and positions. |

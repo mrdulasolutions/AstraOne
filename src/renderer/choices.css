@@ -137,7 +137,7 @@ select::picker(select) {
 }
 select option,
 .choicePopup button,
-#suggestions [role='option'] {
+:is(#suggestions, #benchmarkSuggestions) [role='option'] {
   width: 100%;
   padding: 7px 10px;
   min-height: 33px;
@@ -158,7 +158,7 @@ select option::checkmark {
 }
 select option:after,
 #quickProviders button:after,
-#suggestions [role='option']:after {
+:is(#suggestions, #benchmarkSuggestions) [role='option']:after {
   content: '';
   width: 14px;
   flex: none;
@@ -166,14 +166,14 @@ select option:after,
 }
 select option:checked:after,
 #quickProviders [aria-checked='true']:after,
-#suggestions [aria-selected='true']:after {
+:is(#suggestions, #benchmarkSuggestions) [aria-selected='true']:after {
   content: '✓';
   color: var(--mint);
   font: 650 14px system-ui;
 }
 select option:checked,
 #quickProviders button[aria-checked='true'],
-#suggestions [aria-selected='true'] {
+:is(#suggestions, #benchmarkSuggestions) [aria-selected='true'] {
   background: #eeeffe;
   color: #3d3bb7;
 }
@@ -181,15 +181,15 @@ select option:hover,
 select option:focus-visible,
 .choicePopup button:hover:not(:disabled),
 .choicePopup button:focus-visible,
-#suggestions [role='option']:hover,
-#suggestions .highlighted[role='option'] {
+:is(#suggestions, #benchmarkSuggestions) [role='option']:hover,
+:is(#suggestions, #benchmarkSuggestions) .highlighted[role='option'] {
   background: #e6e7fc;
   color: #2e2e90;
   outline: none;
 }
 select option:focus-visible,
 .choicePopup button:focus-visible,
-#suggestions .highlighted[role='option'] {
+:is(#suggestions, #benchmarkSuggestions) .highlighted[role='option'] {
   box-shadow: inset 0 0 0 1px #a8a9ed;
 }
 select img,
@@ -235,10 +235,10 @@ selectedcontent .choiceInfo {
   position: fixed;
   position-anchor: --provider-button;
   inset: auto;
-  top: calc(anchor(top) - 5px);
+  top: min(calc(anchor(top) - 5px), max(8px, calc(100vh - 328px)));
   left: calc(anchor(left) - 5px);
   width: min(300px, 85vw);
-  max-height: calc(100vh - 97px);
+  max-height: calc(100vh - 16px);
   margin: 0;
   overflow: hidden;
 }
@@ -272,13 +272,13 @@ selectedcontent .choiceInfo {
   position: relative;
   anchor-name: --model-field;
 }
-.combo #modelId {
+.combo input {
   height: 36px;
 }
-.combo:has(button:not([hidden])) #modelId {
+.combo:has(button:not([hidden])) input {
   padding-right: 36px;
 }
-#showModels {
+.combo > button {
   position: absolute;
   right: 4px;
   top: 4px;
@@ -288,7 +288,7 @@ selectedcontent .choiceInfo {
   border: none;
   color: var(--muted);
 }
-#suggestions {
+:is(#suggestions, #benchmarkSuggestions) {
   position: fixed;
   position-anchor: --model-field;
   inset: auto;
@@ -299,7 +299,7 @@ selectedcontent .choiceInfo {
   max-height: 200px;
   position-try-fallbacks: flip-block;
 }
-#suggestions [role='option'] {
+:is(#suggestions, #benchmarkSuggestions) [role='option'] {
   overflow-wrap: anywhere;
   font-size: 12.5px;
 }

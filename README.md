@@ -23,7 +23,7 @@
 
 Say **“Hey Astra, click Show more”** while you’re reading, or ask Astra to find a file, fill out a form or type into Pages. Watch its cursor move across your chosen display. Speak a correction mid-task or press **⌘ Esc** to stop.
 
-Keep everyday commands local. For tasks that need a model, bring OpenAI, Claude, Gemini or Grok, connect Codex or Claude Code, or run Ollama on your Mac. Switch models without setting up your tools and permissions again.
+Keep everyday commands local. For tasks that need a model, bring OpenAI, Claude, Gemini, Cerebras or Grok, connect Codex or Claude Code, or run Ollama on your Mac. Switch models without setting up your tools and permissions again.
 
 **[Download for Apple silicon](https://github.com/mrdulasolutions/AstraOne/releases/download/v0.6.0/AstraOne-0.6.0-arm64.dmg)** · **[Download for Intel](https://github.com/mrdulasolutions/AstraOne/releases/download/v0.6.0/AstraOne-0.6.0-x64.dmg)** · [v0.6.0 release notes](https://github.com/mrdulasolutions/AstraOne/releases/tag/v0.6.0)
 
@@ -107,7 +107,7 @@ For continuous conversation, choose **Gemini Live** from the provider menu and c
 
 | Capability | Options |
 | --- | --- |
-| Hosted models | OpenAI, Anthropic, Gemini, Grok and OpenRouter |
+| Hosted models | OpenAI, Anthropic, Gemini, Cerebras, Grok and OpenRouter |
 | Signed-in CLIs | Codex CLI and Claude Code |
 | Local models | Ollama and LM Studio |
 | Voice | Local Parakeet recognition, macOS Premium and Enhanced voices, optional ElevenLabs dictation and speech, Gemini Live conversations |

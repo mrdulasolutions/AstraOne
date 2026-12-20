@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### 1.0.0-rc.3 · Local trial
+
+- Select Cerebras in Models, check the key against your account’s model list and choose a model for chat or backup.
+- Compare local commands and configured chat models in **Settings → Benchmark**. Four simulated tasks report success, latency and request counts without using the desktop.
+
 ### 1.0.0-rc.2 · Local trial
 
 - Ask Astra to open an explicitly named browser section and fill a named field. Supported sequences run locally and stop if the first action cannot be confirmed.

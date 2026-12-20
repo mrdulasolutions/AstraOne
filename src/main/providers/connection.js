@@ -33,6 +33,7 @@ function providerError(name, status, body = '') {
   return Object.assign(new Error(name + ' ' + status + ' · ' + help), { status });
 }
 const endpoints = {
+  cerebras: 'https://api.cerebras.ai/v1/models',
   xai: 'https://api.x.ai/v1/models',
   openai: 'https://api.openai.com/v1/models',
   openrouter: 'https://openrouter.ai/api/v1/key',

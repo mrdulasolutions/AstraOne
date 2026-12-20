@@ -13,7 +13,7 @@ Start with a text-only request. For a vision test, share a display containing a 
 
 ## Cerebras
 
-Cerebras and Benchmark are available in the RC5 development build. [See the new controls](https://github.com/mrdulasolutions/AstraOne/blob/main/docs/screenshots.md#models).
+Cerebras and Benchmark are available in the [RC5 prerelease](https://github.com/mrdulasolutions/AstraOne/releases/tag/v1.0.0-rc.5). [See the new controls](https://github.com/mrdulasolutions/AstraOne/blob/main/docs/screenshots.md#models).
 
 In **Models**, choose **Cerebras**, enter your key and check the connection to load your account’s model IDs. Save your choice. The default is `qwen-3.8-27b`. For screens use a vision model. `gpt-oss-120b` receives text and available tool results only, with coordinate actions disabled. See the [Cerebras model list](https://api.cerebras.ai/public/v1/models).
 

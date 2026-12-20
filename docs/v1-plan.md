@@ -18,12 +18,13 @@ Starting point is v0.6.0 (bac87c7). The goal is reliable control of a Mac by voi
 - Compare labeled and small targets, ambiguous cases, display leakage, false success, interruption and latency with the research goals. Report gaps before promotion.
 - Evaluate optional icon detection, browser integration and decision services against local baselines. Keep model selection independent and avoid permanent background screen or microphone collection.
 
-## Current trial · 1.0.0-rc.5
+## Public prerelease · 1.0.0-rc.5
 
-The [development tour](screenshots.md) covers the current branch. The stable download remains v0.6.0. Apple accepted the local Apple silicon app and DMG for notarization.
+The [RC5 prerelease](https://github.com/mrdulasolutions/AstraOne/releases/tag/v1.0.0-rc.5) matches the [screenshot tour](screenshots.md). The stable download remains v0.6.0. Both apps and DMGs are signed and notarized.
 
 | Check | Scope and results |
 | --- | --- |
+| Distribution | Gatekeeper accepted both DMGs and apps. The ZIP and mounted DMG contents matched for each CPU. The packaged native modules loaded on Apple silicon and under Rosetta for x64. Intel hardware testing remains open. |
 | Automated suite | 310 tests passed on the development Mac with the optional synthetic speech fixture enabled. |
 | Target ranking | All 576 generated scenarios ranked the intended control first. These are synthetic labels and coordinates. |
 | Native cursor | A fixture on the 1728 × 1117 Retina and 3440 × 1440 external display received the expected clicks, double-click, context menu and scroll. Concurrent pointer movement affected early runs. The idle repeat passed on both displays with the system pointer unchanged. |
@@ -34,7 +35,7 @@ The packaged desktop tour test was stopped during the run to avoid focus changes
 
 ## Earlier trial · 1.0.0-rc.1
 
-This is a local Apple silicon candidate. Stable downloads remain on v0.6.0. The version numbers above group engineering work and do not represent published builds.
+RC1 through RC4 were local trials. RC5 is the first public v1 candidate.
 
 | Check | Evidence on the development Mac |
 | --- | --- |
@@ -51,7 +52,7 @@ A Chrome fixture initially timed out opening a window. The individual runs passe
 
 1. Try the candidate with everyday speech, background noise and corrections. Check that cancelling a task stops further input. Verify the user's preferred provider on public content with explicit permission for live traffic.
 2. Review misses on changing web pages, modal dialogs and real editor documents in Pages and Word. Log only the command category, expected outcome and failure class. Treat any wrong-display action, duplicate write or false confirmation as a blocker.
-3. Test fresh permission grants and an upgrade on another Mac. Validate Intel separately before distributing an Intel build. Verify stable update discovery, signing and notarization for each shipping artifact.
+3. Test fresh permission grants and an upgrade on another Mac. Test desktop control and voice on Intel hardware before promoting the Intel build to stable. Verify stable update discovery, signing and notarization for each shipping artifact.
 4. Compare remaining unlabeled-control failures with a browser-specific integration or local icon model only if they justify new permissions, model size or latency. The candidate uses macOS Accessibility and Apple Vision. It adds no browser extension or external decision service.
 
-For a missed action, stop with **⌘ Esc**, check the selected display and app, and review the current state before trying again. To revert the local trial, quit AstraOne and reinstall the previous signed build from [releases](https://github.com/mrdulasolutions/AstraOne/releases). Keep the same Applications location.
+For a missed action, stop with **⌘ Esc**, check the selected display and app, and review the current state before trying again. To revert the prerelease, quit AstraOne and reinstall the [stable build](https://github.com/mrdulasolutions/AstraOne/releases/latest). Keep the same Applications location.

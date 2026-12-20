@@ -15,7 +15,7 @@ Start with **Ask first** so you can see what Astra plans to do. Use **⌘ Shift 
 
 ## Try an Aside routine
 
-Use **1.0.0-rc.5** from [the source repository](https://github.com/mrdulasolutions/AstraOne#work-on-astraone). This example works with standard voice or text and requires Accessibility. You can leave screen sharing off. Keep **Ask first** selected to review each action.
+Install [AstraOne v1.0.0-rc.5](https://github.com/mrdulasolutions/AstraOne/releases/tag/v1.0.0-rc.5). This example works with standard voice or text and requires Accessibility. You can leave screen sharing off. Keep **Ask first** selected to review each action.
 
 1. Open the [local project brief](https://github.com/mrdulasolutions/AstraOne/blob/main/examples/aside-routine.html) in Aside. From the repository folder, run `open -a Aside examples/aside-routine.html`.
 2. With both sections closed, try “Click Show more”. If Astra offers markers, click the one over Delivery. The City field should appear. Choose **Start over**.

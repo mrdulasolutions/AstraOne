@@ -2,7 +2,7 @@
 
 [Download AstraOne for macOS 13 or later](https://github.com/mrdulasolutions/AstraOne/releases/latest). In **Apple menu → About This Mac**, look for **Chip** (Apple silicon, `arm64`) or **Processor** (Intel, `x64`). Open the matching DMG, drag AstraOne to Applications and launch it from there. You can also [build from source](https://github.com/mrdulasolutions/AstraOne/wiki/Building).
 
-The screenshots show the RC5 development build. The stable v0.6.0 installer has fewer options. [Compare the screens and features](https://github.com/mrdulasolutions/AstraOne/blob/main/docs/screenshots.md).
+To follow the screenshots, download the [RC5 prerelease](https://github.com/mrdulasolutions/AstraOne/releases/tag/v1.0.0-rc.5) for your Mac. The stable v0.6.0 installer has fewer options. [Compare the screens and features](https://github.com/mrdulasolutions/AstraOne/blob/main/docs/screenshots.md).
 
 ## 1. Choose your agent
 

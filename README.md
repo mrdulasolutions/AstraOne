@@ -27,9 +27,16 @@ Keep your hands on the keyboard while Astra works across your Mac. Open an app, 
 
 Everyday commands can run locally. For tasks that need a model, choose OpenAI, Claude, Gemini, Cerebras, Grok or OpenRouter. Connect Codex or Claude Code, or use Ollama or LM Studio on your Mac.
 
-> **Which build should I use?** The downloads below are **v0.6.0**, the latest stable release. This page shows **v1.0.0-rc.5** on `main`. For numbered choices, the Aside routine, Cerebras and the new benchmarks, [run the candidate from source](#work-on-astraone).
+### Download for macOS
 
-**[Download for Apple silicon](https://github.com/mrdulasolutions/AstraOne/releases/download/v0.6.0/AstraOne-0.6.0-arm64.dmg)** · **[Download for Intel](https://github.com/mrdulasolutions/AstraOne/releases/download/v0.6.0/AstraOne-0.6.0-x64.dmg)** · [v0.6.0 release notes](https://github.com/mrdulasolutions/AstraOne/releases/tag/v0.6.0)
+Choose **RC5** to try the numbered controls, Aside routines, Cerebras and benchmarks shown below. Choose **Stable** for the version offered by in-app updates.
+
+| Channel | Release notes | Apple silicon DMG | Intel DMG |
+| --- | --- | --- | --- |
+| **RC5 · Prerelease** | [v1.0.0-rc.5](https://github.com/mrdulasolutions/AstraOne/releases/tag/v1.0.0-rc.5) | [Apple silicon](https://github.com/mrdulasolutions/AstraOne/releases/download/v1.0.0-rc.5/AstraOne-1.0.0-rc.5-arm64.dmg) | [Intel](https://github.com/mrdulasolutions/AstraOne/releases/download/v1.0.0-rc.5/AstraOne-1.0.0-rc.5-x64.dmg) |
+| **Stable** | [v0.6.0](https://github.com/mrdulasolutions/AstraOne/releases/tag/v0.6.0) | [Apple silicon](https://github.com/mrdulasolutions/AstraOne/releases/download/v0.6.0/AstraOne-0.6.0-arm64.dmg) | [Intel](https://github.com/mrdulasolutions/AstraOne/releases/download/v0.6.0/AstraOne-0.6.0-x64.dmg) |
+
+Both versions are signed and notarized. The Intel RC5 build passed native module checks under Rosetta. Testing on Intel hardware is still pending.
 
 ## One command, two matching buttons
 

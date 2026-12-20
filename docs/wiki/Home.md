@@ -6,7 +6,7 @@ Choose a hosted provider, use a signed-in CLI or run a model locally. Say “Hey
 
 [Download for Mac](https://github.com/mrdulasolutions/AstraOne/releases/latest) · [Get started](https://github.com/mrdulasolutions/AstraOne/wiki/Getting-Started) · [Source code](https://github.com/mrdulasolutions/AstraOne) · [Changelog](https://github.com/mrdulasolutions/AstraOne/blob/main/CHANGELOG.md)
 
-**Build guide** · The public download is v0.6.0. The [RC5 tour](https://github.com/mrdulasolutions/AstraOne/blob/main/docs/screenshots.md) shows the development build on `main`, including [numbered controls and routines](https://github.com/mrdulasolutions/AstraOne/wiki/Use-Cases#try-an-aside-routine) and [offline practice](https://github.com/mrdulasolutions/AstraOne/wiki/Connectors#compare-tasks).
+**Build guide** · Choose [stable v0.6.0](https://github.com/mrdulasolutions/AstraOne/releases/tag/v0.6.0) or [try RC5](https://github.com/mrdulasolutions/AstraOne/releases/tag/v1.0.0-rc.5). The [RC5 tour](https://github.com/mrdulasolutions/AstraOne/blob/main/docs/screenshots.md) covers the prerelease, including [numbered controls and routines](https://github.com/mrdulasolutions/AstraOne/wiki/Use-Cases#try-an-aside-routine) and [offline practice](https://github.com/mrdulasolutions/AstraOne/wiki/Connectors#compare-tasks).
 
 ![AstraOne menu](https://raw.githubusercontent.com/mrdulasolutions/AstraOne/main/docs/astraone.png)
 

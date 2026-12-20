@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## [1.0.0-rc.5](https://github.com/mrdulasolutions/AstraOne/releases/tag/v1.0.0-rc.5) · Prerelease
 
-### 1.0.0-rc.5 · Local trial
+The first public v1 candidate includes the changes from local trials 1–4 below. [Download for Mac](https://github.com/mrdulasolutions/AstraOne/releases/tag/v1.0.0-rc.5) or [browse the screenshots](docs/screenshots.md).
 
 - Keep background results and errors in the menu bar. Opening the menu is explicit except for setup and required interactions such as approvals. Keep the Astra pointer visible through listening, Live, menu changes and fast tab actions.
 - Try “Go to the third tab”, “Scroll down”, “A little more” or “Zoom in” in a supported browser. Navigation follow-ups expire after 15 seconds. Chromium tab automation checks the exact window and tab IDs. Shortcuts can run while the cursor animates.

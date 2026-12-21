@@ -26,27 +26,37 @@ const profiles = require(path.join(root, 'src/main/../shared/appSkills.js'));
 const routines = require(path.join(root, 'src/main/routines.js'));
 const commands = require(path.join(root, 'src/shared/commands.js'));
 const prefs = {
+  version: require(path.join(root, 'package.json')).version,
   setupStep: 'complete',
   continuity: true,
+  annotations: true,
   pointer: true,
   follow: true,
   speed: 'normal',
   displayId: 3,
-  displays: [{ id: 3, label: 'Retina', resolution: '1728 × 1117' }],
+  displays: [{ id: 3, primary: true, label: 'Retina', resolution: '1728 × 1117' }],
   scope: 'primary',
 };
 let items = [],
   suggestion = { app: 'Aside', section: 'Summary', field: 'Project name', button: 'Show more' };
 const front = commands.resolve('Aside').id;
 const submitted = [];
+let personal = 'ask',
+  requests = 0,
+  preview;
+let replyOptions = { engine: 'system', voice: '', rate: 180 };
+const { catalog } = require(path.join(root, 'src/main/providers/catalog.js'));
 const stubs = {
   'glass:getState': () => ({
     platform: 'darwin',
     provider: 'openrouter',
-    catalog: { openrouter: { name: 'OpenRouter', model: 'example', hasKey: false } },
-    replyOptions: { engine: 'system', voice: '', rate: 180 },
+    liveModel: 'gemini-3.1-flash-live-preview',
+    catalog,
+    replyOptions,
+    ttsAutoSpeak: true,
     pillOpacity: 0.95,
   }),
+  'glass:speakText': () => ({ ok: true }),
   'glass:workspace': (req) => {
     if (req) {
       if (req.action !== 'forget') items = routines.change(items, req);
@@ -70,7 +80,7 @@ const stubs = {
     microphone: 'denied',
   }),
   'glass:getElevenLabsKeyPresent': () => ({ present: false }),
-  'glass:listTools': () => ({ ok: true, tools: [] }),
+  'glass:listTools': () => ({ ok: true, tools: [{ id: 'astra.desktop', effect: 'write', locked: true }] }),
   'glass:getAuditLog': () => ({ ok: true, entries: [] }),
   'glass:resizeToContent': () => ({ ok: true }),
   'glass:runBenchmark': async ({ id }) => {
@@ -84,8 +94,33 @@ const stubs = {
     return { ok: true, localOnly: true, text: 'Verified test.' };
   },
   'speech:options': () => ({ dictation: 'unified' }),
-  'speech:voices': () => [],
-  'updates:command': () => ({ phase: 'idle', mode: 'manual' }),
+  'glass:connections': () => ({ installed: true, rex: false, url: '' }),
+  'glass:a2a': () => ({}),
+  'glass:listMcpServers': () => ({ ok: true, servers: [] }),
+  'glass:getAstraServerStatus': () => ({ ok: true, enabled: false, running: false }),
+  'speech:voices': () => ({
+    personal,
+    voices: [
+      ...(personal === 'authorized'
+        ? [{ id: 'av:mine', name: 'My Voice', language: 'en-US', quality: 'Personal' }]
+        : []),
+      { id: 'av:zoe', name: 'Zoe (Premium)', language: 'en-US', quality: 'Premium' },
+      { id: 'av:sam', name: 'Samantha', language: 'en-US', quality: 'Standard' },
+    ],
+  }),
+  'speech:personal': (action) => {
+    if (action === 'request') {
+      requests++;
+      personal = 'authorized';
+    }
+    return personal;
+  },
+  'speech:preview': (options) => {
+    preview = options;
+    return { ok: true };
+  },
+  'speech:replyOptions': (options) => (replyOptions = options),
+  'updates:command': () => ({ phase: 'idle', mode: 'check', automatic: true, canInstall: true }),
 };
 for (const [key, fn] of Object.entries(stubs)) ipcMain.handle(key, (_e, ...args) => fn(...args));
 app
@@ -128,12 +163,58 @@ app
         ),
       );
       if (process.env.ASTRA_WORKSPACE_PREVIEW) {
+        assert.equal(
+          await run('Array.from(document.querySelectorAll(".pages input")).some(x=>x.value==="undefined")'),
+          false,
+        );
+        const pages = await run(
+          '(()=>{const p=document.querySelector(".pages"); return p.scrollHeight-p.clientHeight;})()',
+        );
+        const [w, h] = win.getContentSize();
+        if (pages > 0 && name !== 'practice') {
+          win.setContentSize(w, h + pages);
+          await delay(220);
+        }
         const image = await win.webContents.capturePage();
+        win.setContentSize(w, h);
+        await delay(100);
         fs.writeFileSync(path.join(process.env.ASTRA_WORKSPACE_PREVIEW, name + '.png'), image.toPNG());
       }
     }
     await win.loadFile(path.join(root, 'src/renderer/overlay.html'));
     await until('preferences.setupStep==="complete"');
+    await run('openSettings("voice")');
+    await until('voicesLoaded && !$("refreshMacVoices").disabled');
+    assert.equal(requests, 0);
+    assert.equal(await run('$("personalVoiceAccess").textContent'), 'Allow access');
+    await shot('voice-access');
+    await run('$("personalVoiceAccess").click()');
+    await until('accessState==="authorized" && !requestingVoice && !$("refreshMacVoices").disabled');
+    assert.equal(requests, 1);
+    await run(
+      '$("systemVoice").selectedIndex=1;$("systemVoice").dispatchEvent(new Event("change"));$("previewVoice").click()',
+    );
+    await until('!speaking');
+    assert.equal(preview.voice, 'av:mine');
+    assert.equal(replyOptions.voice, '');
+    await run('$("applyMacVoice").click()');
+    await until('$("applyMacVoice").hidden');
+    assert.equal(replyOptions.voice, 'av:mine');
+    await shot('voice');
+    await run('$("systemVoice").value="av:zoe";$("systemVoice").dispatchEvent(new Event("change"))');
+    await shot('voice-preview');
+    personal = 'denied';
+    await run('loadSystemVoices()');
+    assert.equal(await run('$("personalVoiceAccess").textContent'), 'Open Settings');
+    assert.match(await run('$("macVoiceHint").textContent'), /unavailable/i);
+    assert.equal(requests, 1);
+    personal = 'authorized';
+    await run('loadSystemVoices()');
+    assert.equal(await run('$("systemVoice").value'), 'av:mine');
+    for (const page of ['general', 'models', 'tools', 'privacy', 'mcp', 'agents', 'benchmark', 'about']) {
+      await run('selectPage("' + page + '")');
+      await shot(page);
+    }
     await run('openSettings("workspace")');
     await until('$("profileApp").value==="Aside"');
     assert.equal(await run('$("profileApp").options.length'), profiles.listProfiles().length);

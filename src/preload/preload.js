@@ -8,6 +8,8 @@ function listen(channel, fn) {
 
 contextBridge.exposeInMainWorld('glass', {
   openMacVoices: () => ipcRenderer.invoke('speech:openMacVoices'),
+  personalVoice: (action) => ipcRenderer.invoke('speech:personal', action),
+  previewMacVoice: (options) => ipcRenderer.invoke('speech:preview', options),
   systemVoices: () => ipcRenderer.invoke('speech:voices'),
   replyOptions: (options) => ipcRenderer.invoke('speech:replyOptions', options),
   stopReply: () => ipcRenderer.send('speech:stopReply'),

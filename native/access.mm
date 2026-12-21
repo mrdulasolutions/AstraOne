@@ -37,6 +37,7 @@ static id attribute(AXUIElementRef element, CFStringRef name) {
 #include "controls.inc"
 #include "pointer.inc"
 #include "vision.inc"
+#include "speech.inc"
 
 // Worker-only preparation. Never launch, activate, request permission, inspect
 // a window or issue input. Only the current foreground bundle is eligible.
@@ -204,6 +205,12 @@ static napi_value frontBundle(napi_env env, napi_callback_info) {
 static napi_value init(napi_env env, napi_value exports) {
   napi_property_descriptor methods[] = {{"screenAllowed", 0, screenAllowed, 0, 0, 0, napi_default, 0},
                                         {"requestScreen", 0, requestScreen, 0, 0, 0, napi_default, 0},
+                                        {"voiceAccess", 0, voiceAccess, 0, 0, 0, napi_default, 0},
+                                        {"requestVoiceAccess", 0, requestVoiceAccess, 0, 0, 0, napi_default, 0},
+                                        {"speechVoices", 0, speechVoices, 0, 0, 0, napi_default, 0},
+                                        {"speechPlay", 0, speechPlay, 0, 0, 0, napi_default, 0},
+                                        {"speechState", 0, speechState, 0, 0, 0, napi_default, 0},
+                                        {"speechStop", 0, speechStop, 0, 0, 0, napi_default, 0},
                                         {"canPost", 0, canPost, 0, 0, 0, napi_default, 0},
                                         {"requestPost", 0, requestPost, 0, 0, 0, napi_default, 0},
                                         {"pointerEvent", 0, pointerEvent, 0, 0, 0, napi_default, 0},

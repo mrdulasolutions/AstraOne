@@ -33,9 +33,18 @@ Everyday commands can run locally. For tasks that need a model, choose OpenAI, C
 
 Both installers are signed and notarized. Open **Apple menu → About This Mac** and look for **Chip** or **Processor**. Choose Apple silicon for any Apple M-series chip. [Seeing a macOS 28 compatibility warning?](docs/wiki/FAQ.md#why-does-macos-say-an-update-is-required)
 
-## In the 1.1 preview
+## Try AstraOne 1.1 RC3
 
-Keep writing in Pages and say **“Select the second tab in Aside without switching apps.”** Ask **“What can I do here?”** to explore 16 app guides. Save the steps you repeat in a browser and supply a different value each time. [Try the local candidate and see the new settings](docs/v1.1-plan.md#try-the-local-candidate). The public downloads above are still version 1.0.
+Keep writing in Pages and say **“Select the second tab in Aside without switching apps.”** Ask **“What can I do here?”** to explore 16 app guides. Save the steps you repeat in a browser and supply a different value each time.
+
+Say **“Hey Astra”** and watch the cursor pulse as Astra listens. Prefer to hear a reply? On supported Macs, preview your own Apple Personal Voice before choosing it for local playback.
+
+[Download the 1.1 RC3 prerelease](https://github.com/mrdulasolutions/AstraOne/releases/tag/v1.1.0-rc.3) · [Tour all 11 Settings tabs](docs/screenshots.md#rc3-settings) · [Try the new commands](docs/v1.1-plan.md#try-the-local-candidate)
+
+<p align="center">
+  <a href="docs/screenshots/rc3/workspace.png"><img src="docs/screenshots/rc3/workspace.png" width="48%" alt="Explore commands for Aside in Workspace"></a>
+  <a href="docs/screenshots/rc3/routines.png"><img src="docs/screenshots/rc3/routines.png" width="48%" alt="Reuse a browser routine with a new project name"></a>
+</p>
 
 ## One command, two matching buttons
 

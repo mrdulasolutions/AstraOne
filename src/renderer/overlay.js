@@ -1213,12 +1213,55 @@ async function loadVoices(force) {
 
 // Spoken replies share one playback lifecycle across both engines.
 let speaking = false;
-let systemVoices = [];
-let voicesLoaded = false;
+let systemVoices = [],
+  voicesLoaded = false,
+  accessState = 'loading',
+  savedVoice = '';
+let requestingVoice = false;
 function macVoiceChoice(voice) {
-  const item = choice(voice.name, voice.name, voice.language.replaceAll('_', '-'), 'audio-lines');
+  const locale = voice.language.replaceAll('_', '-');
+  const detail = voice.quality === 'Personal' ? 'Personal · ' + locale : locale;
+  const item = choice(voice.id, voice.name, detail, 'audio-lines');
   item.dataset.quality = voice.quality;
   return item;
+}
+function updateVoiceHint() {
+  const selected = $('systemVoice').value;
+  const missing = selected && !systemVoices.some((v) => v.id === selected);
+  const pending = selected !== savedVoice && !missing;
+  $('applyMacVoice').hidden = !pending;
+  $('macVoiceHint').textContent = !voicesLoaded
+    ? 'Looking for installed voices…'
+    : missing
+      ? 'Voice unavailable. Refresh access or choose another voice.'
+      : pending
+        ? 'Preview this voice before saving it.'
+        : !systemVoices.length
+          ? 'No voices found. Check Read & Speak and refresh.'
+          : 'Personal, Premium and Enhanced voices appear first.';
+}
+function showVoiceAccess() {
+  const count = systemVoices.filter((v) => v.quality === 'Personal').length;
+  const denied = accessState === 'denied';
+  const ready = accessState === 'authorized';
+  const button = $('personalVoiceAccess');
+  $('personalVoiceRow').hidden = accessState === 'loading';
+  $('personalVoiceStatus').textContent = requestingVoice
+    ? 'Respond to the macOS permission prompt.'
+    : ready
+      ? count
+        ? count + (count === 1 ? ' voice available' : ' voices available') + ' · Spoken on this Mac.'
+        : 'Access granted. Finish creating a voice in Accessibility → Personal Voice, then refresh.'
+      : denied
+        ? 'In Accessibility → Personal Voice, allow applications and enable AstraOne.'
+        : accessState === 'ask'
+          ? 'Use a voice you created on this Mac. Requires your permission.'
+          : accessState === 'unavailable'
+            ? 'Could not load native voices. Refresh to try again.'
+            : 'Requires a supported Apple silicon Mac with macOS 14 or later.';
+  button.hidden = !['ask', 'denied', 'authorized'].includes(accessState);
+  button.disabled = requestingVoice;
+  button.textContent = denied || ready ? 'Open Settings' : 'Allow access';
 }
 function renderReplyOptions({ engine, voice, rate }) {
   setChoices(
@@ -1230,54 +1273,70 @@ function renderReplyOptions({ engine, voice, rate }) {
     engine,
   );
   $('macVoices').hidden = engine !== 'system';
-  const missing = voice && !systemVoices.some((v) => v.name === voice);
-  const count = systemVoices.filter((v) => v.quality === 'Premium').length;
-  $('macVoiceHint').textContent = !voicesLoaded
-    ? 'Looking for installed voices…'
-    : missing
-      ? 'Voice unavailable. Download it again or choose another Mac voice.'
-      : count
-        ? count +
-          ' Premium ' +
-          (count === 1 ? 'voice' : 'voices') +
-          ' installed. Premium and Enhanced voices appear first.'
-        : 'Add a Premium or Enhanced voice in Accessibility → Read & Speak, then refresh.';
+  const match = voice && systemVoices.find((v) => v.id === voice || v.legacyName === voice);
+  savedVoice = match?.id || voice || '';
   $('speakerHint').textContent =
     engine === 'system' ? 'Read answers on this Mac. No key needed.' : 'Send answer text to ElevenLabs.';
   setChoices(
     $('systemVoice'),
     [
       choice('', 'System default', 'macOS', 'audio-lines'),
-      ...(missing ? [choice(voice, voice, voicesLoaded ? 'Unavailable' : 'Loading', 'audio-lines')] : []),
+      ...(voice && !match
+        ? [choice(voice, 'Saved voice', voicesLoaded ? 'Unavailable' : 'Loading', 'audio-lines')]
+        : []),
       ...systemVoices.map(macVoiceChoice),
     ],
-    voice,
+    savedVoice,
   );
   setChoices(
     $('systemRate'),
     ['Relaxed', 'Normal', 'Fast'].map((label, i) =>
-      choice([145, 180, 220][i], label, [145, 180, 220][i] + ' wpm', 'audio-lines'),
+      choice([145, 180, 220][i], label, 'Speed', 'audio-lines'),
     ),
     String(rate),
   );
+  updateVoiceHint();
+  showVoiceAccess();
 }
 async function loadSystemVoices() {
   const refresh = $('refreshMacVoices');
   if (refresh.disabled) return;
   refresh.disabled = true;
   try {
-    systemVoices = await api.systemVoices();
+    const result = await api.systemVoices();
+    systemVoices = result.voices;
+    accessState = result.personal;
     voicesLoaded = true;
     renderReplyOptions((await api.getState()).replyOptions);
-    if (!systemVoices.length)
-      $('macVoiceHint').textContent = 'No voices found. Check Read & Speak and refresh.';
   } catch {
     $('macVoiceHint').textContent = 'Could not load Mac voices. Try refreshing.';
   } finally {
     refresh.disabled = false;
   }
 }
-
+async function managePersonalVoice() {
+  if (requestingVoice) return;
+  stopTts();
+  if (accessState !== 'ask') {
+    await api.personalVoice('settings').catch(() => {});
+    $('personalVoiceStatus').textContent =
+      'Open Accessibility → Personal Voice. Allow AstraOne, then refresh here.';
+    return;
+  }
+  requestingVoice = true;
+  showVoiceAccess();
+  try {
+    let status = await api.personalVoice('request');
+    for (let i = 0; i < 120 && status === 'ask' && !$('voice').hidden && !compact(); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      status = await api.personalVoice('status');
+    }
+  } finally {
+    requestingVoice = false;
+    await loadSystemVoices();
+    showVoiceAccess();
+  }
+}
 function stopTts() {
   ++speechEpoch;
   if (speaking) {
@@ -1305,13 +1364,16 @@ function updateSpeakBtn(on) {
   btn.classList.toggle('is-on', speaking);
 }
 
-async function speakAnswer(text) {
+async function speakAnswer(text, preview) {
   stopTts();
   if (!text || !text.trim()) return;
   const ticket = speechEpoch;
   updateSpeakBtn(true);
   speech.guard(true);
-  const r = await api.speakText({ text }).catch(() => ({ ok: false, error: 'Unable to play voice.' }));
+  const r = await (preview ? api.previewMacVoice(preview) : api.speakText({ text })).catch(() => ({
+    ok: false,
+    error: 'Unable to play voice.',
+  }));
   if (ticket !== speechEpoch) return;
   if (!r.ok || !r.base64) {
     stopTts();
@@ -1865,16 +1927,38 @@ function wire() {
     });
   }
 
-  for (const id of ['replyEngine', 'systemVoice', 'systemRate'])
-    $(id).onchange = async () => {
-      stopTts();
-      const opts = await api.replyOptions({
-        engine: $('replyEngine').value,
-        voice: $('systemVoice').value,
-        rate: $('systemRate').value,
-      });
-      renderReplyOptions(opts);
-    };
+  $('systemVoice').onchange = () => {
+    stopTts();
+    updateVoiceHint();
+  };
+  $('personalVoiceAccess').onclick = () =>
+    managePersonalVoice().catch(() => setReply('Check Personal Voice in Accessibility.'));
+  window.addEventListener('focus', () => {
+    if (
+      !requestingVoice &&
+      !$('voice').hidden &&
+      !wizard() &&
+      !$('settingsPanel').classList.contains('is-hidden') &&
+      $('applyMacVoice').hidden
+    )
+      void loadSystemVoices();
+  });
+  async function saveReply(apply) {
+    stopTts();
+    const opts = await api.replyOptions({
+      engine: $('replyEngine').value,
+      voice: apply ? $('systemVoice').value : savedVoice,
+      rate: $('systemRate').value,
+    });
+    const draft = $('systemVoice').value;
+    renderReplyOptions(opts);
+    if (!apply && opts.engine === 'system' && draft !== savedVoice) {
+      $('systemVoice').value = draft;
+      updateVoiceHint();
+    }
+  }
+  $('applyMacVoice').onclick = () => saveReply(true);
+  $('systemRate').onchange = $('replyEngine').onchange = () => saveReply(false);
   $('refreshMacVoices').onclick = loadSystemVoices;
   $('manageMacVoices').onclick = async () => {
     stopTts();
@@ -1884,7 +1968,14 @@ function wire() {
       : 'Open System Settings → Accessibility → Read & Speak → System voice, then refresh here.';
   };
   $('previewVoice').onclick = () =>
-    speaking ? stopTts() : speakAnswer('Hi, I’m Astra. What would you like to do next?');
+    speaking
+      ? stopTts()
+      : speakAnswer(
+          'Hi, I’m Astra. What would you like to do next?',
+          $('replyEngine').value === 'system'
+            ? { voice: $('systemVoice').value, rate: $('systemRate').value }
+            : undefined,
+        );
   const ttsToggle = $('ttsAutoSpeak');
   if (ttsToggle) {
     ttsToggle.addEventListener('change', async () => {

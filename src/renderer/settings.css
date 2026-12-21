@@ -1012,3 +1012,19 @@ footer .primary {
 #codexSetup {
   margin: 12px 0;
 }
+#personalVoiceRow {
+  margin: 12px 0;
+  gap: 12px;
+  padding: 12px;
+}
+#personalVoiceRow button,
+#applyMacVoice {
+  white-space: nowrap;
+}
+#systemVoice option[data-quality='Personal'] svg {
+  color: #098571;
+}
+#applyMacVoice {
+  background: var(--accent, #5443e9);
+  color: white;
+}

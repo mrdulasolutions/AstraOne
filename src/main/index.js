@@ -514,7 +514,7 @@ function getApiKey(provider) {
 }
 
 const output = require('./speech/output');
-const spokenReply = output.createOutput();
+const spokenReply = output.createOutput(undefined, nativeAccess);
 let speech;
 let pillWindowSize = { width: 432, height: 430 };
 let moved = false;
@@ -1718,17 +1718,48 @@ function setupIpc() {
         () => false,
       );
   });
-  ipcMain.handle('speech:voices', () => output.installedVoices().catch(() => []));
+  ipcMain.handle('speech:voices', (event) => {
+    if (!fromMainFrame(event)) return null;
+    return output.discover(nativeAccess);
+  });
+  const voiceSettings = (event) => fromMainFrame(event) && mainWindow.isVisible() && activity.settings;
+  ipcMain.handle('speech:personal', (event, action) => {
+    if (!voiceSettings(event) || !nativeAccess?.voiceAccess) return 'unsupported';
+    if (action === 'settings') {
+      return shell
+        .openExternal('x-apple.systempreferences:com.apple.Accessibility-Settings.extension?PersonalVoice')
+        .then(
+          () => 'opened',
+          () => 'unavailable',
+        );
+    }
+    if (action === 'request' && nativeAccess.voiceAccess() === 'ask')
+      return nativeAccess.requestVoiceAccess();
+    return nativeAccess.voiceAccess();
+  });
+  ipcMain.handle('speech:preview', (event, { voice, rate } = {}) => {
+    if (!voiceSettings(event)) return { ok: false, error: 'Open Voice settings to preview a voice.' };
+    return spokenReply.speak(
+      'Hi, I’m Astra. What would you like to do next?',
+      output.settings({
+        replyEngine: 'system',
+        systemVoice: String(voice || '').slice(0, 1024),
+        systemRate: Number(rate),
+      }),
+    );
+  });
   ipcMain.on('speech:stopReply', () => spokenReply.stop());
-  ipcMain.handle('speech:replyOptions', (_, options) => {
+  ipcMain.handle('speech:replyOptions', (event, options) => {
+    if (!fromMainFrame(event)) return;
     const prefs = loadPrefs();
     prefs.replyEngine = options.engine === 'elevenlabs' ? 'elevenlabs' : 'system';
-    prefs.systemVoice = String(options.voice || '').slice(0, 80);
+    prefs.systemVoice = String(options.voice || '').slice(0, 1024);
     prefs.systemRate = Number(options.rate);
     savePrefs(prefs);
     return output.settings(prefs);
   });
-  ipcMain.handle('glass:speakText', async (_e, payload) => {
+  ipcMain.handle('glass:speakText', async (event, payload) => {
+    if (!fromMainFrame(event)) return { ok: false, error: 'Unexpected sender.' };
     const options = output.settings(loadPrefs());
     if (options.engine === 'system') return spokenReply.speak(payload?.text, options);
     const apiKey = getApiKey('elevenlabs');

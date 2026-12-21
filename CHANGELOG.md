@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.1.0-rc.3](https://github.com/mrdulasolutions/AstraOne/releases/tag/v1.1.0-rc.3) · Prerelease
+
+The first public 1.1 preview includes the changes from both local candidates below.
+
+- Use Apple Personal Voice for spoken replies on supported Macs after granting access. [Set it up](docs/wiki/Connectors.md#personal-voice-in-11-rc3).
+- Preview a Mac voice before saving it. AstraOne combines the native voice list with older installed voices and flags a missing selection if you revoke access.
+- [Tour all 11 Settings tabs](docs/screenshots.md#rc3-settings), including Workspace, browser routines and offline practice.
+
 ## 1.1.0-rc.2 · Local candidate
 
 - Say “Hey Astra” for a listening pulse beside the cursor. Look for working, review, choice and reply indicators without opening the menu.

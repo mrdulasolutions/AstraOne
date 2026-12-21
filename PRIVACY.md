@@ -24,6 +24,10 @@ Opening the menu, sharing a screen, sending a request and joining a Live session
 
 A local model does not make a connected tool or signed-in CLI local. For local processing, choose a local server and Parakeet, leave cloud voice off, and review every connected tool. Earlier local commands and results, including file paths or text you asked Astra to type, can appear in later conversational context. Stop before switching to sensitive work.
 
+## Personal Voice in 1.1 RC3
+
+Choosing **Allow access** in Voice asks macOS for permission to use Personal Voice. AstraOne lists personal voices only after authorization. It saves the selected voice identifier and speed locally. macOS speaks the reply on this Mac. AstraOne does not export the voice or send its audio to ElevenLabs. Choosing ElevenLabs separately sends reply text to that service. Your model and sharing choices still determine what leaves the Mac when you ask a question.
+
 ## Local state
 
 AstraOne normally stores preferences and its audit log under `~/Library/Application Support/AstraOne/`. An upgraded installation may use the old `Astra Dock` profile. Local recognition models live under `AstraOne/models/`.

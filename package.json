@@ -1,7 +1,7 @@
 {
   "name": "astraone",
   "productName": "AstraOne",
-  "version": "1.1.0-rc.2",
+  "version": "1.1.0-rc.3",
   "private": true,
   "description": "The open-source, model-independent AI control layer for macOS.",
   "homepage": "https://mrdula.solutions",
@@ -130,6 +130,7 @@
       ],
       "extendInfo": {
         "NSAppleEventsUsageDescription": "AstraOne uses Automation to carry out your requests in other apps, such as finding a file in Finder or opening and checking a browser tab.",
+        "NSPersonalVoiceUsageDescription": "AstraOne uses the Personal Voice you choose to preview and speak replies on this Mac.",
         "NSMicrophoneUsageDescription": "AstraOne processes wake phrases and speech on this Mac. Optional Gemini Live and ElevenLabs modes send audio to those services.",
         "NSScreenCaptureUsageDescription": "AstraOne streams the display or window you choose while sharing is on. Your selected model receives live frames during requests and actions."
       },

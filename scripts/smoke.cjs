@@ -409,9 +409,10 @@ app
         assert.equal(await run('$("replyEngine").value'), 'system');
         const first = await run('systemVoices[0]');
         const firstValue = await run('$("systemVoice").options[1].value');
-        assert.equal(firstValue, first.name);
+        assert.equal(firstValue, first.id);
         await run('$("systemVoice").selectedIndex=1; $("systemVoice").dispatchEvent(new Event("change"))');
-        await until('api.getState().then(s=>s.replyOptions.voice===systemVoices[0].name)');
+        await click('applyMacVoice');
+        await until('api.getState().then(s=>s.replyOptions.voice===systemVoices[0].id)');
         await click('refreshMacVoices');
         await until('!$("refreshMacVoices").disabled');
         assert.equal(await run('$("systemVoice").value'), firstValue);

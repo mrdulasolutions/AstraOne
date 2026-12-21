@@ -41,6 +41,8 @@ function compile() {
         'Vision',
         '-framework',
         'CoreML',
+        '-framework',
+        'AVFAudio',
         join(root, 'native/access.mm'),
         '-o',
         temp,

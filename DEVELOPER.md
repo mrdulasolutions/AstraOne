@@ -77,7 +77,7 @@ The in-app **Run practice** benchmark uses an isolated hidden Chromium window an
 | Command | Coverage |
 | --- | --- |
 | `npm run test:practice` | 30 scenarios and 60 variants in hidden Chromium with no provider or real desktop input |
-| `npm run test:workspace` | Hidden Settings UI and preload with simulated IPC for app guides, saved routines and history isolation plus the real practice results view. Both hidden tests accept `ASTRA_ASAR` pointing to a packaged app.asar. |
+| `npm run test:workspace` | Hidden Settings UI and preload with simulated IPC for Personal Voice consent, preview, saving, revocation, app guides, saved routines and history isolation plus the real practice results view. Set `ASTRA_WORKSPACE_PREVIEW` to an existing output directory to capture all Settings tabs with synthetic data. Both hidden tests accept `ASTRA_ASAR` pointing to a packaged app.asar. |
 | `npm run benchmark:targets` | Generated controls on three mixed-scale layouts, comparing first-48 inclusion with ranked inclusion and checking point accuracy |
 | `ASTRA_SYNTHETIC_SPEECH=1 npm run check` | Include the optional macOS speech timing fixture. Install local speech models first. Measures audio time to a boundary, excluding recognition compute and task time. |
 | `npm run check` | Repository metadata and links, direct dependency licenses, Node unit tests |

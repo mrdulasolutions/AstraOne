@@ -586,12 +586,17 @@
                 <button id="previewVoice">Preview voice</button>
               </div>
               <div id="macVoices">
+                <div class="setting group" id="personalVoiceRow" hidden>
+                  <span>Personal Voice<em id="personalVoiceStatus" role="status"></em></span>
+                  <button id="personalVoiceAccess" type="button">Allow access</button>
+                </div>
                 <div class="pair" id="systemOptions">
                   <label>Mac voice<select id="systemVoice"></select></label>
                   <label>Speed<select id="systemRate"></select></label>
                 </div>
                 <div class="row macVoiceActions">
                   <span id="macVoiceHint" role="status"></span>
+                  <button id="applyMacVoice" hidden>Use voice</button>
                   <button id="manageMacVoices">Add voices…</button>
                   <button id="refreshMacVoices" aria-label="Refresh installed Mac voices">Refresh</button>
                 </div>

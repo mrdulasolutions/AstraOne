@@ -1,10 +1,75 @@
 # AstraOne on your Mac
 
-[Menu bar](#menu-bar) · [Setup](#setup) · [Sharing](#sharing) · [Desktop actions](#desktop-actions) · [Aside routine](#aside-routine) · [Benchmark](#benchmark) · [Settings](#settings) · [Installer](#installer)
+[RC3 Settings](#rc3-settings) · [Menu bar](#menu-bar) · [Setup](#setup) · [Sharing](#sharing) · [Desktop actions](#desktop-actions) · [Aside routine](#aside-routine) · [Benchmark](#benchmark) · [Settings](#settings) · [Installer](#installer)
 
-[Download AstraOne v1.0.0](https://github.com/mrdulasolutions/AstraOne/releases/tag/v1.0.0) for Apple silicon or Intel. These screenshots were captured with the RC5 build of the v1 interface. The version number in About reflects that build.
+[Try 1.1 RC3](https://github.com/mrdulasolutions/AstraOne/releases/tag/v1.1.0-rc.3) · [Download stable v1.0.0](https://github.com/mrdulasolutions/AstraOne/releases/tag/v1.0.0)
 
-Select any image to enlarge it. The RC5 screens use the app’s renderer with example requests, accounts, permission states, displays and media. Taller captures show settings that normally scroll. The practice results come from a local Chromium run. The installer and action cursor images illustrate the existing Mac experience.
+## RC3 Settings
+
+All 11 tabs captured from the 1.1 RC3 interface. The examples use a disposable profile with simulated accounts, access and voices. Taller images show the controls you normally scroll to see. Select a screenshot to enlarge it.
+
+### General and Voice
+
+**General** · Choose how Astra acts, follows your cursor and draws on screen. **Voice** · Hear replies in a Mac voice, set a wake phrase or choose cloud speech.
+
+<p align="center">
+  <a href="screenshots/rc3/general.png"><img src="screenshots/rc3/general.png" width="48%" alt="AstraOne RC3 General settings"></a>
+  <a href="screenshots/rc3/voice.png"><img src="screenshots/rc3/voice.png" width="48%" alt="AstraOne RC3 Voice settings"></a>
+</p>
+
+[Allow Personal Voice access](screenshots/rc3/voice-access.png) · [Preview before saving](screenshots/rc3/voice-preview.png) · [Setup guide](wiki/Connectors.md#personal-voice-in-11-rc3)
+
+### Models and Permissions
+
+**Models** · Choose a provider, connect a key and set a backup. **Permissions** · Open the macOS panel for each permission and review tool policies.
+
+<p align="center">
+  <a href="screenshots/rc3/models.png"><img src="screenshots/rc3/models.png" width="48%" alt="AstraOne RC3 Models settings"></a>
+  <a href="screenshots/rc3/tools.png"><img src="screenshots/rc3/tools.png" width="48%" alt="AstraOne RC3 Permissions settings"></a>
+</p>
+
+### Workspace and Shortcuts
+
+**Workspace** · Explore commands for 16 apps and clear recent navigation. **Shortcuts** · Save a browser routine and reuse it with a fresh value.
+
+<p align="center">
+  <a href="screenshots/rc3/workspace.png"><img src="screenshots/rc3/workspace.png" width="48%" alt="AstraOne RC3 Workspace settings"></a>
+  <a href="screenshots/rc3/routines.png"><img src="screenshots/rc3/routines.png" width="48%" alt="AstraOne RC3 Shortcuts settings"></a>
+</p>
+
+[Edit a browser routine](screenshots/rc3/editor.png)
+
+### Privacy and Connections
+
+**Privacy** · Choose a display and check what your model receives. **Connections** · Connect Aside, Rex, Codex, another agent or an MCP server.
+
+<p align="center">
+  <a href="screenshots/rc3/privacy.png"><img src="screenshots/rc3/privacy.png" width="48%" alt="AstraOne RC3 Privacy settings"></a>
+  <a href="screenshots/rc3/mcp.png"><img src="screenshots/rc3/mcp.png" width="48%" alt="AstraOne RC3 Connections settings"></a>
+</p>
+
+### MCP server and Benchmark
+
+**MCP server** · Choose whether local clients can request tools from AstraOne. **Benchmark** · Run offline practice or compare providers on simulated tasks.
+
+<p align="center">
+  <a href="screenshots/rc3/agents.png"><img src="screenshots/rc3/agents.png" width="48%" alt="AstraOne RC3 MCP server settings"></a>
+  <a href="screenshots/rc3/benchmark.png"><img src="screenshots/rc3/benchmark.png" width="48%" alt="AstraOne RC3 Benchmark settings"></a>
+</p>
+
+[View results from the 30 offline scenarios](screenshots/rc3/practice.png)
+
+### About in RC3
+
+**About** · Check the installed version and choose when to check for stable releases.
+
+<p align="center">
+  <a href="screenshots/rc3/about.png"><img src="screenshots/rc3/about.png" width="48%" alt="AstraOne RC3 About settings"></a>
+</p>
+
+## Version 1.0 tour
+
+The following screenshots show the 1.0 RC5 interface with example data. The version in About reflects that build.
 
 ## Menu bar
 

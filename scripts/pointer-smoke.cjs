@@ -9,10 +9,14 @@ const root = process.env.ASTRA_ASAR || path.join(__dirname, '..');
 const { createActionPointer } = require(path.join(root, 'src/main/actionPointer.js'));
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'astra-cursor-'));
 app.setPath('userData', temp);
+if (process.platform === 'darwin') app.setActivationPolicy('prohibited');
+app.commandLine.appendSwitch('disable-background-networking');
 let view;
 app.on('window-all-closed', () => {});
 app.on('browser-window-created', (_, w) => {
   view = w;
+  w.once('show', () => assert.fail('Test window was shown'));
+  w.once('focus', () => assert.fail('Test window took focus'));
   w.showInactive = () => {}; // keep synthetic clicks off the user's desktop
 });
 app
@@ -23,10 +27,48 @@ app
     const signal = new AbortController();
     const options = { pointer: true, speed: 'normal' };
     let acting;
+    const { companion } = require(path.join(root, 'src/main/menu.js'));
+    const buddy = companion();
+    const style = { ...options, follow: false };
+    const poll = async (test) => {
+      for (let i = 0; i < 150; i++) {
+        if (await test()) return;
+        await wait(18);
+      }
+      throw Error('Pointer state timeout');
+    };
+    buddy.update({ wakeReady: true }, style);
+    await poll(() => !view.webContents.isLoading() && view.webContents.getURL().endsWith('/pointer.html'));
+    const statusLabel = () =>
+      view.webContents.executeJavaScript('document.querySelector("#caption").textContent');
+    const before = buddy.point();
+    assert.ok(before);
+    for (const [status, expected] of [
+      [{ listening: true, wakePulse: 1 }, 'Listening'],
+      [{ listening: true, working: true }, 'Working'],
+      [{ working: true, choosing: 2 }, 'Choose a number'],
+      [{ working: true, approval: true }, 'Review action'],
+      [{ live: true, liveBusy: true, liveHearing: true }, 'Listening'],
+      [{ live: true, liveBusy: true }, 'Responding'],
+      [{ attention: true }, 'Check Astra'],
+      [{ attention: true, missing: true }, 'No match found'],
+      [{ speaking: true, listening: true }, 'Speaking'],
+      [{ wakeReady: true }, ''],
+    ]) {
+      buddy.update(status, style);
+      await poll(async () => (await statusLabel()) === expected);
+      assert.deepEqual(buddy.point(), before);
+      if (expected === 'Listening' && process.env.ASTRA_PREVIEW) {
+        await wait(200);
+        const image = await view.webContents.capturePage({ stayHidden: true });
+        fs.writeFileSync(path.join(process.env.ASTRA_PREVIEW, 'listening.png'), image.toPNG());
+      }
+    }
+    buddy.destroy();
     const pointer = createActionPointer({
       getOptions: () => options,
       idleChanged: (v) => (acting = v),
-      windowAnchor: () => center,
+      origin: () => before,
     });
     const state = () =>
       view.webContents.executeJavaScript(`(()=>{
@@ -42,6 +84,13 @@ app
       );
       fs.writeFileSync(path.join(process.env.ASTRA_PREVIEW, id + '.png'), image.toPNG());
     }
+    pointer.prepare();
+    const folder = pointer.begin({ action: 'openFolder', app: 'Finder' }, signal.signal);
+    await folder.landed;
+    assert.equal((await state()).x + view.getBounds().x, before.x);
+    folder.finish('verified');
+    await wait(50);
+    assert.equal((await state()).x + view.getBounds().x, before.x);
     const click = pointer.begin({ action: 'click', point: center }, signal.signal);
     await click.landed;
     assert.ok(acting && !view.isDestroyed() && !view.isFocusable());
@@ -71,6 +120,13 @@ app
         assert.ok((await state()).visible);
         step.finish('sent');
       }
+    const half = pointer.begin(
+      { action: 'pressControl', point: { x: center.x + 0.5, y: center.y + 0.5 } },
+      signal.signal,
+    );
+    await half.landed;
+    assert.equal((await state()).x + view.getBounds().x, center.x + 0.5);
+    half.finish('verified');
     const last = pointer.begin({ action: 'key' }, signal.signal);
     await last.landed;
     last.finish('failed');

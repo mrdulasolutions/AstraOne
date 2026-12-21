@@ -11,6 +11,7 @@ function normalize(text) {
   return String(text || '')
     .normalize('NFKC')
     .toLowerCase()
+    .replace(/(?:^|\s)[+➕](?=\s|$)/gu, ' plus ')
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 }
@@ -71,6 +72,10 @@ function shortlist(snapshot, bounds, query, limit = 48, app = snapshot.app) {
     let relevance = 0;
     if (text && intent === text) relevance += 100;
     if (words.size && (' ' + intent + ' ').includes(' ' + text + ' ')) relevance += 40;
+    if (tokens.has('plus') && /^(?:AXButton|button)$/i.test(role)) {
+      if (/^(?:plus|plus sign|plus button)$/.test(text)) relevance += 60;
+      else if (/^(?:add|add item)$/.test(text) || (!web && text === 'new tab')) relevance += 22;
+    }
     if (matches) relevance += matches * 5 + (10 * matches) / words.size;
     for (const word of tokens) if (heading.has(word)) relevance += 3;
     relevance += profileScore(cue, item, text, matches);
@@ -94,6 +99,7 @@ function changesView(action) {
 
 const instructions =
   'For multiple similar targets use astra_inspect_app with query to rank relevant controls. ' +
+  'For the plus icon use astra_press_button with label + and the requested scope. For named Desktop folders use openFolder with ~/Desktop/ and the folder name only. ' +
   'Use the exact label and its context when available. Use webOnly on page controls in a browser. ' +
   'If the intended target is ambiguous, disabled or missing, ask a short clarifying question. ' +
   'Use astra_select_tab with an exact tab position for Chromium navigation. Use locateText for a request to circle text. ' +

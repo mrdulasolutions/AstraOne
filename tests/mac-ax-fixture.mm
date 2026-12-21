@@ -74,6 +74,36 @@ int main() {
     assert(!samePointerTarget(token, @"other-window", firstHit));
     assert(!samePointerTarget(token, @"window", pointerHit(item(@"AXTextField", @"", box))));
     assert(!samePointerTarget(token, @"window", pointerHit(item(@"AXButton", @"", view))));
+    // A toolbar alias and a web glyph are not interchangeable. Prefer
+    // the visible plus, recheck its exact label and preserve duplicate choices.
+    auto tab = item(@"AXButton", @"New Tab", box);
+    auto add = item(@"AXButton", @"Add", box);
+    auto glyph = item(@"AXButton", @"+", box);
+    auto page = item(@"AXWebArea", @"", view, @[ add, glyph ]);
+    auto iconWindow = item(@"AXWindow", @"", view, @[ tab, page ]);
+    auto plus = [&](bool webOnly) {
+      AXSearch q;
+      q.label = @"plus";
+      q.plus = plusRequest(q.label);
+      q.options = [NSMutableArray array];
+      q.browser = true;
+      q.webOnly = webOnly;
+      scan((__bridge AXUIElementRef)iconWindow, q, view);
+      assert(!q.incomplete && q.options.count == q.matches.count);
+      return q;
+    };
+    auto symbol = plus(false);
+    assert(symbol.matches.count == 1 && symbol.matches.firstObject == glyph);
+    assert(unchanged((__bridge AXUIElementRef)glyph, symbol));
+    glyph[@"AXTitle"] = @"Add";
+    assert(!unchanged((__bridge AXUIElementRef)glyph, symbol));
+    assert(plus(false).matches.count == 3);
+    assert(plus(true).matches.count == 2);
+    glyph[@"AXTitle"] = @"Add to cart";
+    assert(plus(true).matches.count == 1 && plus(true).matches.firstObject == add);
+    glyph[@"AXTitle"] = @"";
+    glyph[@"AXIdentifier"] = @"plus.circle.fill";
+    assert(plus(true).matches.firstObject == glyph);
     auto heading = item(@"AXHeading", @"Recent results", CGRectMake(20, 60, 140, 24));
     auto hidden = item(@"AXGroup", @"", box, @[ item(@"AXButton", @"Show more", box) ]);
     hidden[@"AXHidden"] = @YES;

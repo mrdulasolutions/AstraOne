@@ -38,8 +38,19 @@ test('Travel is local to the correct display, with speed and cross-monitor entry
   const dest = { x: -800, y: 10 },
     start = { x: 324, y: 25 };
   const path = (speed) => trajectory(dest, start, display, speed);
-  assert.deepEqual(path('normal'), { x: 400, y: 310, startX: 1199, startY: 325, duration: 250 });
-  assert.ok(path('fast').duration < path('normal').duration && path('normal').duration < path('slow').duration);
+  const { x, y, startX, startY, duration } = path('normal');
+  assert.equal(x, 400);
+  assert.equal(y, 310);
+  assert.ok(startX > x && startY > y && Math.hypot(startX - x, startY - y) <= 56.01);
+  assert.ok(duration < 90);
+  assert.equal(trajectory(dest, dest, display, 'normal').duration, 0);
+  const long = trajectory(dest, { x: -40, y: 480 }, display, 'normal');
+  assert.equal(long.startX, 1160);
+  assert.equal(long.startY, 780);
+  assert.ok(long.duration <= 165);
+  assert.ok(
+    path('fast').duration < path('normal').duration && path('normal').duration < path('slow').duration,
+  );
 });
 test('Landing precedes input and uses the same desktop point, including negative origins', async () => {
   const { env, land, log } = setup();

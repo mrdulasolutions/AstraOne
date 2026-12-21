@@ -9,10 +9,128 @@
   body {
     margin: 0;
     overflow: hidden;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    pointer-events: none;
+    user-select: none;
+    --accent: #9aaaff;
+  }
+  body.left {
+    flex-direction: row-reverse;
   }
   img {
     display: block;
     filter: drop-shadow(0 1px 1px #17163f55) drop-shadow(0 2px 2px #17163f26);
   }
+  #mark {
+    position: relative;
+  }
+  #badge {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    border-radius: 18px;
+    font: 550 13px/17px system-ui;
+    letter-spacing: -0.12px;
+    color: #fff;
+    background: linear-gradient(115deg, #252849f7, #10142afc);
+    box-shadow:
+      0 0 0 1px #ffffff66,
+      0 2px 6px #08134040,
+      inset 0 1px #ffffff18;
+    opacity: 0;
+    transition: opacity 130ms;
+    white-space: nowrap;
+  }
+  .show #badge {
+    opacity: 1;
+  }
+  [data-state='listening'],
+  [data-state='dictating'] {
+    --accent: #69efcf;
+  }
+  [data-state='missing'],
+  [data-state='check'],
+  [data-state='review'],
+  [data-state='choose'] {
+    --accent: #ffbd87;
+  }
+  [data-state='listening'] #mark::after,
+  [data-state='dictating'] #mark::after {
+    content: '';
+    position: absolute;
+    bottom: 5px;
+    right: 5px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+    border: 2px solid #142449;
+  }
+  #sound {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    height: 15px;
+  }
+  i {
+    background: var(--accent);
+    width: 3px;
+    height: 6px;
+    border-radius: 3px;
+  }
+  i:nth-child(2) {
+    height: 13px;
+  }
+  .show:is(
+      [data-state='listening'],
+      [data-state='dictating'],
+      [data-state='responding'],
+      [data-state='speaking']
+    )
+    i {
+    animation: listen 0.52s ease-in-out infinite alternate;
+  }
+  i:nth-child(2) {
+    animation-delay: -0.34s !important;
+  }
+  i:nth-child(3) {
+    animation-delay: -0.19s !important;
+  }
+  [data-state='working'] #sound {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    border: 2px solid #ffffff44;
+    border-top-color: var(--accent);
+    animation: turn 0.75s linear infinite;
+  }
+  [data-state='working'] i {
+    display: none;
+  }
+  @keyframes listen {
+    from {
+      transform: scaleY(0.45);
+    }
+    to {
+      transform: scaleY(1.22);
+    }
+  }
+  @keyframes turn {
+    to {
+      transform: rotate(1turn);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * {
+      animation: none !important;
+      transition: none !important;
+    }
+  }
 </style>
-<img src="assets/brand/pointer.svg" alt="" width="44" height="44" />
+<div id="mark"><img src="assets/brand/pointer.svg" alt="" width="44" height="44" /></div>
+<div id="badge">
+  <span id="sound"><i></i><i></i><i></i></span><span id="caption"></span>
+</div>

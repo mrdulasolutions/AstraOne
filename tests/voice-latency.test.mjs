@@ -51,7 +51,10 @@ test(
     const { plan } = require('../src/shared/commands.js');
     const { unifiedFiles, valid } = require('../src/main/speech/models.js');
     for (const [file, size, hash] of unifiedFiles)
-      assert.ok(await valid(path.join(dir, file), size, hash), 'Requires an installed Parakeet Unified model.');
+      assert.ok(
+        await valid(path.join(dir, file), size, hash),
+        'Requires an installed Parakeet Unified model.',
+      );
     const { recognizer } = require('../src/main/speech/recognizer.js');
     const { readWave, Vad } = require('sherpa-onnx-node');
     // v0.6.0 (bac87c7) closed every utterance on the first detected quiet
@@ -137,6 +140,19 @@ test(
       assert.equal(final?.type, expected);
       if (target) assert.deepEqual(plan(final.text), target);
       assert.ok(result.delay > 0 && result.delay < result.baselineMs);
+    }
+    for (const phrase of [
+      'Hey Astra, open the Legacy Lane folder on the desktop',
+      'Hey Astra, click on the plus button',
+    ]) {
+      const result = recognize(phrase, 'standby');
+      const final = intent(result.text, 'standby');
+      assert.equal(final?.type, 'command');
+      const args = plan(final.text, 'at.studio.AsideBrowser');
+      if (phrase.includes('folder')) {
+        assert.equal(args?.action, 'openFolder');
+        assert.equal(args.path.toLowerCase(), '~/desktop/legacy lane');
+      } else assert.deepEqual(args, { action: 'pressControl', label: '+', app: 'Aside' });
     }
     const note = recognize('Summarize this message', 'dictate', 'and send it tomorrow');
     assert.match(note.text, /summarize.*tomorrow/i);

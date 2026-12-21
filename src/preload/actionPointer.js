@@ -25,6 +25,7 @@ function caption({ action, app, direction }, phase) {
     revealItem: ['Showing item', 'Revealed'],
     findFiles: ['Searching', 'Search started'],
   };
+  if (phase === 'verified' && action === 'pressControl') return 'Pressed' + (app ? ' · ' + app : '');
   const text =
     phase === 'failed'
       ? 'Couldn’t confirm'
@@ -49,17 +50,17 @@ function draw(data, phase, from, duration) {
   label.style.top = (above ? -53 : 19) + 'px';
   root.style.transform = translate(x, y);
   const motion = duration && !reduce();
-  if (phase !== 'acting' && motion)
+  if (phase !== 'acting' && !reduce())
     label.animate([{ opacity: 1 }, { opacity: 0 }], {
       duration: 160,
-      delay: phase === 'failed' ? 1350 : data.spatial ? 540 : 1000,
+      delay: phase === 'failed' ? 1350 : data.spatial ? 390 : 720,
       fill: 'forwards',
     });
   if (!motion) return Promise.resolve();
   const start = translate(from.x, from.y);
   return root.animate([{ transform: start }, { transform: translate(x, y) }], {
     duration,
-    easing: 'cubic-bezier(.22,.64,.24,1)',
+    easing: 'cubic-bezier(.34,0,.22,1)',
   }).finished;
 }
 ipcRenderer.on('action', async (_, data) => {
@@ -75,6 +76,5 @@ ipcRenderer.on('outcome', (_, result) => {
   if (current?.id !== result.id) return;
   const old = current;
   current = { ...old, ...result };
-  const from = old.x >= 0 && old.x < innerWidth && old.y >= 0 && old.y < innerHeight ? old : current;
-  draw(current, result.phase, from, 165).catch(() => {});
+  draw(current, result.phase, current, 0).catch(() => {});
 });

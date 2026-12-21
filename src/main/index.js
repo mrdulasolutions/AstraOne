@@ -200,10 +200,10 @@ let acting = false,
   resting;
 const actionPointer = require('./actionPointer').createActionPointer({
   getOptions: () => options,
-  windowAnchor: nativeAccess?.windowAnchor,
+  origin: () => menu?.pointerPosition(),
   displayArea: () => (feed || live)?.area,
   idleChanged: (active, point) => {
-    if (!active) resting = point;
+    if (!active) resting = (activity.live ? activity.liveBusy : activity.working) ? point : undefined;
     if (acting === active) return;
     acting = active;
     updateTrayMenu();
@@ -1208,7 +1208,10 @@ function setupIpc() {
         status.control && direct && !direct.viewOnly && (direct.area || direct.layout))
       void prepareVision();
     const preparing = (status.listening && !activity.listening) || (status.liveBusy && !activity.liveBusy);
+    if (!(status.live ? status.liveBusy : status.working)) resting = undefined;
+    const starting = status.live ? status.liveBusy && !activity.liveBusy : status.working && !activity.working;
     activity = status;
+    if ((preparing || starting) && !activity.settings) actionPointer.prepare();
     if (preparing) prepareForeground();
     reportAccess();
     if (activity.docked && mainWindow.isVisible()) {

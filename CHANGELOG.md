@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0-rc.2 · Local candidate
+
+- Say “Hey Astra” for a listening pulse beside the cursor. Look for working, review, choice and reply indicators without opening the menu.
+- Start each pointer movement from Astra’s current position. Keyboard, folder and tab actions stay in place. A short handoff replaces long cross-display travel.
+- Try “Open the Legacy Lane folder on the desktop.” Finder now separates the name from the spoken location and rejects ambiguous matches.
+- Say “Click on the plus button.” Astra prefers visible plus controls, checks common accessible names and offers numbered choices for matching buttons. It rechecks the actual label before pressing.
+
 ## 1.1.0-rc.1 · Local candidate
 
 - Ask “What can I do here?” for commands specific to the current app. Explore all 16 guides in Workspace.

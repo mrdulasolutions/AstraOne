@@ -2,12 +2,17 @@ const $ = (id) => document.getElementById(id);
 
 let resizeDebounce = null;
 let attention = false,
+  wakePulse = 0,
+  missingTarget = false,
   liveBusy = false,
   choosing = false;
 // Background failures belong in the existing status row. The tray advertises
 // the issue without exposing its details or taking focus from another app.
 function noteIssue(message) {
-  if (compact()) attention = true;
+  if (compact()) {
+    attention = true;
+    missingTarget = /no (?:visible control matched|match in this window)|folder not found/i.test(message || '');
+  }
   if (message) setReply(message);
   updateMenu();
 }
@@ -578,6 +583,7 @@ const live = createLive({
       $('question').textContent = type === 'input' ? 'You' : 'AstraOne';
       $('replyBody').textContent = '';
       captionSide = type;
+      updateMenu();
     }
     $('replyPanel').classList.remove('is-hidden');
     $('replyBody').textContent += text;
@@ -674,6 +680,7 @@ async function send(spoken, endpoint) {
   document.body.classList.add('busy');
   $('providerChip').disabled = $('btnSettings').disabled = $('mode').disabled = true;
   setReply('Thinking…');
+  updateMenu();
   try {
     job = api.runAgent({
       endpoint: voice ? endpoint : undefined,
@@ -1288,7 +1295,9 @@ function stopTts() {
 }
 
 function updateSpeakBtn(on) {
+  const changed = speaking !== on;
   speaking = on;
+  if (changed) updateMenu();
   $('previewVoice').textContent = on ? 'Stop' : 'Preview voice';
   const btn = $('btnReplySpeak');
   if (!btn) return;
@@ -2217,6 +2226,11 @@ function updateMenu(openSize = null) {
     docked: compact(),
     attention,
     liveBusy,
+    liveHearing: liveBusy && captionSide === 'input',
+    wakePulse,
+    speaking,
+    missing: attention && missingTarget,
+    dictating: voicePhase === 'dictate',
     choosing: choosing?.count || 0,
     control: mode !== 'guide',
     openSize,
@@ -2227,7 +2241,7 @@ function updateMenu(openSize = null) {
     wakeReady: voiceEnabled && voicePhase === 'standby',
     mic: !!(awake || live.hasAudio || micRecorder),
     liveReady: live.ready,
-    listening: hearing,
+    listening: hearing && !speaking,
     bypass,
     live: !!live.active,
     approval: !!pendingApproval,
@@ -2281,6 +2295,10 @@ const speech = createSpeech({
     updateMenu();
   },
   changed(phase, enabled) {
+    if (phase === 'conversation' || phase === 'once') {
+      wakePulse++;
+      missingTarget = false;
+    }
     voicePhase = phase;
     voiceEnabled = enabled;
     updateMenu();

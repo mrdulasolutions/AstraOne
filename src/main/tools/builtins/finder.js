@@ -44,6 +44,34 @@ function finderScript(reveal) {
   );
 }
 
+// Match spoken casing and separators on case-sensitive volumes as well.
+// Never recurse, choose a partial match, or open an application as a folder.
+async function resolveFolder(item, signal) {
+  const stat = await fs.stat(item).catch((err) => {
+    if (err.code !== 'ENOENT') throw err;
+  });
+  if (!stat) {
+    const key = (s) =>
+      s
+        .normalize('NFC')
+        .toLowerCase()
+        .replace(/[\s_-]+/g, ' ')
+        .trim();
+    const name = key(path.basename(item));
+    if (!name) throw Error('Missing folder name.');
+    const parent = path.dirname(item);
+    const entries = await fs.readdir(parent, { withFileTypes: true });
+    signal.throwIfAborted();
+    const matches = entries.filter((entry) => entry.isDirectory() && key(entry.name) === name);
+    if (matches.length > 1) throw Error('More than one folder matches. Use the exact folder name.');
+    if (!matches.length) throw Error('Folder not found in that location.');
+    item = path.join(parent, matches[0].name);
+  }
+  if (!(stat || (await fs.stat(item))).isDirectory() || /\.app$/i.test(item))
+    throw Error('Choose a folder, not an application or file.');
+  return item;
+}
+
 async function finder(args, signal, run) {
   signal.throwIfAborted();
   const options = { signal, timeout: 15000, maxBuffer: 2 * 1024 * 1024 };
@@ -51,7 +79,11 @@ async function finder(args, signal, run) {
     const home = os.homedir();
     let output;
     try {
-      ({ stdout: output } = await run('/usr/bin/mdfind', ['-0', '-onlyin', home, '-name', args.text], options));
+      ({ stdout: output } = await run(
+        '/usr/bin/mdfind',
+        ['-0', '-onlyin', home, '-name', args.text],
+        options,
+      ));
     } catch {
       signal.throwIfAborted();
       throw Error('Spotlight could not complete the search. Try a more specific file name.');
@@ -75,17 +107,19 @@ async function finder(args, signal, run) {
         : 'No matching indexed files in your home folder.',
     };
   }
-  const item = finderPath(args.path);
+  let item = finderPath(args.path);
   const reveal = args.action === 'revealItem';
   try {
-    const stat = await fs.stat(item);
-    if (!reveal && !stat.isDirectory()) throw Error();
-  } catch {
-    throw Error(
-      reveal
-        ? 'The item is missing or inaccessible.'
-        : 'Choose an accessible folder. Use revealItem for files.',
-    );
+    if (reveal) await fs.stat(item);
+    else item = await resolveFolder(item, signal);
+  } catch (error) {
+    signal.throwIfAborted();
+    if (error.code === 'EPERM' || error.code === 'EACCES')
+      throw Error(
+        'Allow AstraOne access to that folder in System Settings → Privacy & Security → Files and Folders.',
+      );
+    if (!error.code) throw error;
+    throw Error(reveal ? 'The item is missing or inaccessible.' : 'That folder is missing or inaccessible.');
   }
   signal.throwIfAborted();
   try {

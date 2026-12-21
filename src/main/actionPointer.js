@@ -5,21 +5,27 @@ const { join } = require('node:path');
 function trajectory(point, from, bounds, speed) {
   const x = point.x - bounds.x,
     y = point.y - bounds.y;
-  const dx = from.x - bounds.x,
-    dy = from.y - bounds.y;
-  const same = dx >= 0 && dx < bounds.width && dy >= 0 && dy < bounds.height;
-  const startX = same ? dx : Math.max(0, Math.min(bounds.width - 1, dx));
-  const startY = same ? dy : Math.max(0, Math.min(bounds.height - 1, dy));
-  const distance = Math.hypot(startX - x, startY - y);
-  const scale = speed === 'slow' ? 1.55 : speed === 'fast' ? 0.6 : 1;
-  const duration = Math.round(scale * Math.min(365, 130 + distance * 0.15));
+  const dx = from.x - point.x,
+    dy = from.y - point.y;
+  const distance = Math.hypot(dx, dy);
+  const same =
+    from.x >= bounds.x &&
+    from.x < bounds.x + bounds.width &&
+    from.y >= bounds.y &&
+    from.y < bounds.y + bounds.height;
+  // A display change is a handoff. Never sweep an unrelated monitor.
+  const fraction = same || !distance ? 1 : Math.min(1, 56 / distance);
+  const startX = Math.max(0, Math.min(bounds.width - 1, x + dx * fraction));
+  const startY = Math.max(0, Math.min(bounds.height - 1, y + dy * fraction));
+  const travel = Math.hypot(startX - x, startY - y);
+  const scale = speed === 'slow' ? 1.4 : speed === 'fast' ? 0.65 : 1;
+  const duration = travel < 3 ? 0 : Math.round(scale * Math.min(165, 32 + Math.sqrt(travel) * 3.3));
   return { x, y, startX, startY, duration };
 }
 
-function createActionPointer({ getOptions, idleChanged, windowAnchor, displayArea }) {
+function createActionPointer({ getOptions, idleChanged, origin, displayArea }) {
   const { BrowserWindow, screen } = require('electron');
-  let lastPoint,
-    active,
+  let active,
     win,
     ready,
     disposeTimer,
@@ -65,40 +71,43 @@ function createActionPointer({ getOptions, idleChanged, windowAnchor, displayAre
     clearTimeout(disposeTimer);
     if (win && !win.isDestroyed()) win.destroy();
     win = null;
-    idleChanged(false, lastPoint);
+    idleChanged(false);
   }
   function dismiss() {
+    const point = active?.point;
     retire();
     if (win && !win.isDestroyed()) win.hide();
-    idleChanged(false, lastPoint);
-    disposeTimer = setTimeout(clear, 2500);
+    idleChanged(false, point && { x: Math.floor(point.x), y: Math.floor(point.y) });
+    disposeTimer = setTimeout(clear, 15000);
     disposeTimer.unref();
   }
-  function anchor(info) {
-    if (info.point) return info.point;
-    const point = windowAnchor?.(info.bundle || '');
+  function originPoint() {
+    const point = active?.point || origin?.() || screen.getCursorScreenPoint();
     const area = displayArea?.();
     if (area && !require('./displayLayout').inside(area, point))
-      return { x: Math.round(area.x + area.width / 2), y: area.y + 26 };
-    if (
-      point &&
-      screen
-        .getAllDisplays()
-        .some(
-          ({ bounds: b }) =>
-            point.x >= b.x && point.x < b.x + b.width && point.y >= b.y && point.y < b.y + b.height,
-        )
-    )
-      return point;
-    const b = lastPoint
-      ? screen.getDisplayNearestPoint(lastPoint).workArea
-      : screen.getPrimaryDisplay().workArea;
-    return { x: Math.round(b.x + b.width / 2), y: b.y + 26 };
+      return { x: area.x + area.width - 56, y: area.y + area.height - 56 };
+    return point;
+  }
+  function prepare() {
+    if (active || !getOptions()?.pointer || (win && !win.isDestroyed())) return;
+    let view;
+    try {
+      view = getWindow(screen.getDisplayNearestPoint(originPoint()).bounds);
+    } catch {
+      clear();
+      return;
+    }
+    ready.catch(() => {
+      if (view === win && !active) clear();
+    });
+    clearTimeout(disposeTimer);
+    disposeTimer = setTimeout(clear, 15000);
+    disposeTimer.unref();
   }
   function begin(info, signal) {
     const options = getOptions();
     if (!options.pointer || signal.aborted) return;
-    const from = active?.point || lastPoint;
+    const from = originPoint();
     retire();
     clearTimeout(disposeTimer);
     const { promise, resolve } = Promise.withResolvers();
@@ -109,22 +118,22 @@ function createActionPointer({ getOptions, idleChanged, windowAnchor, displayAre
       if (active === current) clear();
     }, 1200);
     const show = async () => {
-      const point = (current.point = anchor(info));
-      const { bounds } = screen.getDisplayNearestPoint(point);
+      // Only a resolved click or scroll has a spatial destination. File,
+      // tab, keyboard and inspection actions report progress in place.
+      const point = (current.point = info.point || from);
+      const { bounds } = screen.getDisplayNearestPoint({ x: Math.floor(point.x), y: Math.floor(point.y) });
       const view = getWindow(bounds);
       await ready;
       if (active !== current || view.isDestroyed()) return;
-      view.setBounds(bounds);
-      view.showInactive();
+      const previous = view.getBounds();
+      if (['x', 'y', 'width', 'height'].some((key) => previous[key] !== bounds[key])) {
+        view.hide();
+        view.setBounds(bounds);
+      }
       info.trace?.mark('Cursor shown');
       idleChanged(true);
-      lastPoint = point;
-      const path = trajectory(
-        point,
-        from || { x: bounds.x + bounds.width / 2, y: bounds.y },
-        view.getBounds(),
-        options.speed,
-      );
+
+      const path = trajectory(point, from, view.getBounds(), options.speed);
       current.shown = true;
       view.webContents.send('action', {
         ...path,
@@ -134,6 +143,7 @@ function createActionPointer({ getOptions, idleChanged, windowAnchor, displayAre
         direction: info.direction,
         spatial: !!info.point,
       });
+      if (!view.isVisible()) view.showInactive();
       if (current.outcome) finish(current.outcome);
     };
     show().catch(() => {
@@ -149,14 +159,8 @@ function createActionPointer({ getOptions, idleChanged, windowAnchor, displayAre
       current.release();
       clearTimeout(current.timer);
       try {
-        // A tab can open in another Space or on a different monitor.
-        const point = info.point || (phase === 'failed' ? current.point : anchor(info));
-        lastPoint = current.point = point;
-        const { bounds } = screen.getDisplayNearestPoint(point);
-        if (!info.point) win.setBounds(bounds);
-        const { x, y } = win.getBounds();
-        win.webContents.send('outcome', { id: current.id, phase, x: point.x - x, y: point.y - y });
-        current.timer = setTimeout(dismiss, phase === 'failed' ? 1550 : info.point ? 730 : 1200);
+        win.webContents.send('outcome', { id: current.id, phase });
+        current.timer = setTimeout(dismiss, phase === 'failed' ? 1550 : info.point ? 560 : 900);
       } catch {
         clear();
       }
@@ -168,6 +172,6 @@ function createActionPointer({ getOptions, idleChanged, windowAnchor, displayAre
       finish,
     };
   }
-  return { begin, clear };
+  return { begin, clear, prepare };
 }
 module.exports = { trajectory, createActionPointer };

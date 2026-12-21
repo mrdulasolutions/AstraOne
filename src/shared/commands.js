@@ -92,16 +92,23 @@ const desktopCommands = (() => {
     const inFinder = line.replace(/ in (?:the )?finder$/i, '');
     const go = inFinder.match(/^go to (.+)$/i);
     if (go && folder(go[1])) return { action: 'openFolder', path: folder(go[1]) };
-    const reveal = inFinder.match(/^(?:reveal|show|select|open) (.+)$/i);
+    // A spoken location is separate from the literal item name. Only accept
+    // one child of a known location, never a partial path or another step.
+    const reveal = inFinder.match(/^(reveal|show|select|open|go to) (.+)$/i);
     if (reveal) {
-      const item = literal(reveal[1]);
-      const nested = item.match(/^(.+) in (.+)$/i);
+      const item = literal(reveal[2]);
+      const nested = reveal[2].match(/^(.+) (?:in|on|inside|under|from) (.+)$/i);
       if (nested) {
         const base = folder(nested[2]);
-        const name = literal(nested[1]);
-        if (base && !/[/:]/.test(name) && !/^\.{1,2}$/.test(name))
-          return { action: /^open /i.test(line) ? 'openFolder' : 'revealItem', path: base + '/' + name };
+        const spoken = nested[1].replace(/^(?:the|my) /i, '');
+        const named = spoken.match(/^(?:folder|directory) (?:called|named) (.+)$/i);
+        const name = literal(named ? named[1] : spoken.replace(/ (?:folder|directory)$/i, '')).trim();
+        if (!base || !name || /[/:;"“”]|^\.{1,2}$|\b(?:then|afterwards|and (?:open|click|delete|run|move|type|send|close))\b/i.test(name))
+          return;
+        const open = /^(?:open|go to)$/i.test(reveal[1]);
+        return { action: open ? 'openFolder' : 'revealItem', path: base + '/' + name };
       }
+      if (/^go to$/i.test(reveal[1])) return;
       const path = folder(item);
       if (path && (line !== inFinder || / folder$/i.test(item) || !resolve(item)))
         return { action: 'openFolder', path };
@@ -439,6 +446,7 @@ const desktopCommands = (() => {
       return key(edge[1] === 'top' ? 'home' : 'end', []);
   }
 
+  const plusLabel = /^(?:plus(?: sign| symbol)?|[+＋➕])(?: icon)?$/iu;
   function browserAction(line, frontId) {
     const current = foreground(frontId);
     const scoped = line.match(
@@ -468,18 +476,19 @@ const desktopCommands = (() => {
     );
     if (!click) return;
     const label = literal(click[1]);
+    const plus = plusLabel.test(label);
     if (!label || label.length > 90 || /\b(?:and|then|twice|before|after|unless|instead)\b/i.test(label))
       return;
     const google = /^google(?: search)?$/i.test(click[2] || '');
     const app = click[2] && !google ? resolve(click[2]) : current;
     if (!app || (google && !app.browser)) return;
     if (
-      !click[2] &&
+      !click[2] && !plus &&
       !/ (?:button|link|control)$/i.test(line) &&
       !/^(?:show more|show less|see more|read more|load more|continue|next|cancel)$/i.test(label)
     )
       return;
-    return { action: 'pressControl', label, app: app.name };
+    return { action: 'pressControl', label: plus ? '+' : label, app: app.name, ...(plus && google && {webOnly:true}) };
   }
   function requestText(prompt) {
     if (typeof prompt !== 'string' || prompt.length > 600 || /[\x00-\x1f\x7f\u2028\u2029]/.test(prompt))
@@ -612,6 +621,8 @@ const desktopCommands = (() => {
     const fast = navigation(command, frontId, lastAction);
     if (fast) return fast;
     const intent = browserAction(command, frontId);
+    if (intent?.action === 'pressControl' && plusLabel.test(intent.label))
+      return { ...intent, label: '+' };
     if (intent && (intent.context || intent.action === 'closeTab')) return intent;
     const local = shortcut(command, frontId) || direct(request);
     if (local) return local;

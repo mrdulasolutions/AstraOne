@@ -252,6 +252,22 @@ static bool labelMatches(NSString *name, NSString *requested) {
   NSString *clean = cleanLabel(name);
   return clean.length && [clean caseInsensitiveCompare:cleanLabel(requested)] == NSOrderedSame;
 }
+// Spoken symbols are a press-only vocabulary. Never broaden a field,
+// section, link or checkbox match. A literal glyph outranks an alias.
+static bool plusRequest(NSString *requested) {
+  return [@[@"+", @"＋", @"➕", @"plus", @"plus sign", @"plus icon", @"plus button", @"plus symbol"]
+      containsObject:cleanLabel(requested).lowercaseString];
+}
+static int plusRank(NSString *name, NSString *role, bool web, bool browser) {
+  if (![@[@"AXButton", @"AXMenuButton", @"AXPopUpButton"] containsObject:role])
+    return 0;
+  if (plusRequest(name))
+    return 2;
+  NSString *key = cleanLabel(name).lowercaseString;
+  if ([@[@"add", @"add item", @"add button"] containsObject:key])
+    return 1;
+  return !web && browser && [@[@"new tab", @"open a new tab", @"add tab"] containsObject:key] ? 1 : 0;
+}
 static bool within(CGRect clip, CGRect frame) {
   return !CGRectIsNull(frame) && CGRectContainsPoint(clip, midpoint(frame));
 }
@@ -281,7 +297,16 @@ static NSString *controlLabel(AXUIElementRef element, CGRect clip, bool button =
     if (help.length && help.length <= 100)
       return help;
   }
-  return staticCaption(info[@"AXTitleUIElement"], clip);
+  NSString *caption = staticCaption(info[@"AXTitleUIElement"], clip);
+  if (button && !caption.length) {
+    // Some icon-only native controls expose just a system symbol identifier.
+    // Do not expose arbitrary AX identifiers or replace a real caption.
+    NSString *identifier = stringValue(attribute(element, kAXIdentifierAttribute)).lowercaseString;
+    if ([@[@"plus", @"plus.circle", @"plus.circle.fill", @"plus.square", @"plus.square.fill"]
+         containsObject:identifier])
+      return @"+";
+  }
+  return caption;
 }
 static constexpr int maxControlDepth = 64;
 static constexpr int maxControlNodes = 4500;
@@ -294,6 +319,10 @@ struct AXSearch {
   NSMutableArray *documents = nil;
   CGRect pinnedFrame = CGRectNull;
   NSString *pinnedRole = nil;
+  bool plus = false;
+  bool browser = false;
+  int bestRank = 0;
+  NSString *matchedName = nil;
   bool fields = false;
   bool webOnly = false;
   int remaining = maxControlNodes;
@@ -390,10 +419,17 @@ static NSString *scan(AXUIElementRef element, AXSearch &query, CGRect clip, bool
       query.incomplete = true;
       return @"";
     }
+    const int rank = query.plus ? plusRank(name, role, web, query.browser) : 0;
     if (query.inspect)
       inspectControl(element, attrs, frame, name, context, web, query);
-    else if (labelMatches(name, query.label) &&
+    else if ((query.plus ? (rank > 0 && rank >= query.bestRank) : labelMatches(name, query.label)) &&
              (!query.context.length || labelMatches(context, query.context))) {
+      if (rank > query.bestRank) {
+        [query.matches removeAllObjects];
+        [query.options removeAllObjects];
+        query.bestRank = rank;
+      }
+      query.matchedName = name;
       [query.matches addObject:(__bridge id)element];
       query.matchedPath = [query.path copy];
       query.matchedClip = clip;
@@ -402,7 +438,7 @@ static NSString *scan(AXUIElementRef element, AXSearch &query, CGRect clip, bool
         [query.options addObject:@{
           @"path": query.matchedPath, @"clip": [NSValue valueWithRect:clip],
           @"frame": [NSValue valueWithRect:frame], @"role": role, @"web": @(web),
-          @"source": source ?: NSNull.null, @"context": context
+          @"source": source ?: NSNull.null, @"context": context, @"name": name
         }];
     }
   }
@@ -586,7 +622,7 @@ static bool unchanged(AXUIElementRef node, const AXSearch &q, bool checkLabel = 
     return CGRectIsInfinite(q.area) || within(q.area, boundsOf(a));
   if (!(q.fields ? fieldRole(a[@"AXRole"]) : buttonRole(a[@"AXRole"])) ||
       !within(q.matchedClip, boundsOf(a)) ||
-      (checkLabel && !labelMatches(controlLabel(node, q.matchedClip, !q.fields), q.label)))
+      (checkLabel && !labelMatches(controlLabel(node, q.matchedClip, !q.fields), q.matchedName ?: q.label)))
     return false;
   AXUIElementRef child = node;
   bool web = false;
@@ -630,6 +666,7 @@ static void pinOption(AXSearch &q, NSDictionary *option) {
   q.matchedClip = [option[@"clip"] rectValue];
   q.pinnedFrame = [option[@"frame"] rectValue];
   q.pinnedRole = option[@"role"];
+  q.matchedName = option[@"name"];
   q.contextSource = option[@"source"] == NSNull.null ? nil : option[@"source"];
   q.context = option[@"context"];
   q.webOnly = [option[@"web"] boolValue];
@@ -686,6 +723,8 @@ static id selectOption(napi_env env, napi_value choose, AXUIElementRef app, id w
   AXSearch fresh;
   fresh.options = [NSMutableArray array];
   fresh.label = query.label;
+  fresh.plus = query.plus;
+  fresh.browser = query.browser;
   fresh.context = query.context;
   fresh.webOnly = query.webOnly;
   fresh.area = query.area;
@@ -730,6 +769,9 @@ static AXProof pressProof(NSDictionary *before, NSDictionary *after, NSString *r
   if (([role isEqual:@"AXTab"] || [role isEqual:@"AXRadioButton"]) &&
       toggled(before, after, @"AXSelected"))
     return AXProof::Selected;
+  if (!before[@"AXExpanded"] && plusRequest(from) &&
+      [@[@"-", @"−", @"minus", @"minus sign"] containsObject:cleanLabel(updated).lowercaseString])
+    return AXProof::Caption;
   if (inverse && !before[@"AXExpanded"] && labelMatches(updated, inverse))
     return AXProof::Caption;
   return AXProof::None;
@@ -819,6 +861,9 @@ static napi_value control(napi_env env, napi_callback_info info) {
     if (!window)
       return failure(env, "Open a document or app window first.");
     bool press = [action isEqual:@"pressControl"];
+    query.plus = press && plusRequest(label);
+    query.browser = [@[@"com.google.Chrome", @"com.apple.Safari", @"com.microsoft.edgemac",
+                       @"com.brave.Browser", @"at.studio.AsideBrowser"] containsObject:front.bundleIdentifier];
     query.deadline = NSProcessInfo.processInfo.systemUptime + 4.5;
     __attribute__((objc_precise_lifetime)) id target;
     napi_valuetype choiceType;
@@ -906,7 +951,10 @@ static napi_value control(napi_env env, napi_callback_info info) {
       // After the press a disclosure can resize. Its original identity,
       // ancestry, visible clip and requested section still have to match.
       query.pinnedFrame = CGRectNull;
-      return boolean(env, changes.confirm(1.4, current, [&]() {
+      // A simple add button with no expanded state rarely exposes a
+      // disclosure transition. A missing proof still reports unverified.
+      const double budget = query.plus && !prior[@"AXExpanded"] ? .42 : 1.4;
+      return boolean(env, changes.confirm(budget, current, [&]() {
         NSDictionary *a = metadata(node);
         if (unsafeNode(a) || ![a[@"AXRole"] isEqual:role] || !within(query.matchedClip, boundsOf(a)))
           return AXProof::None;
@@ -914,7 +962,7 @@ static napi_value control(napi_env env, napi_callback_info info) {
         if (!after)
           return AXProof::None;
         NSString *updated = !prior[@"AXExpanded"] ? controlLabel(node, query.matchedClip, true) : nil;
-        AXProof proof = pressProof(prior, after, role, label, updated);
+        AXProof proof = pressProof(prior, after, role, query.matchedName ?: label, updated);
         return proof != AXProof::None && unchanged(node, query, false) ? proof : AXProof::None;
       }));
     }

@@ -35,7 +35,7 @@ const aliases = [
   alias(
     'inspect_app',
     'inspect',
-    'Find current controls by label or context. Use query to rank likely matches. Omit app for the current app.',
+    'Read the foreground window only. Use query to rank likely matches. Omit app. Never open a browser to look for a control.',
     ['app', 'query', 'webOnly'],
     [],
   ),
@@ -94,7 +94,7 @@ function toolsFor(tools, anthropic, shared) {
   ];
 }
 
-function resolveCall(name, raw, frontId) {
+function resolveCall(name, raw, frontId, intent) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw Error('Provide a single action object.');
   const alias = byName.get(name);
   const args = Object.fromEntries(Object.entries(raw).filter(([, value]) => value !== null));
@@ -115,6 +115,14 @@ function resolveCall(name, raw, frontId) {
   }
   if (args.background === true && !args.app) throw Error('Name the browser for background tab control.');
   const front = commands.foreground(frontId);
+  if (
+    args.action === 'inspect' &&
+    args.app &&
+    !/^google(?: search)?$/i.test(args.app) &&
+    frontId &&
+    commands.resolve(args.app)?.id !== frontId
+  )
+    throw Error('Inspect the foreground app only. Omit app. Never launch a browser to inspect a control.');
   const website = /^google(?: search)?$/i.test(args.app);
   const closeShortcut =
     args.action === 'key' && args.key === 'w' && args.modifiers?.length === 1 && args.modifiers[0] === 'cmd';
@@ -142,6 +150,20 @@ function resolveCall(name, raw, frontId) {
       args.app = target.name;
     }
     if (!target && (alias || labeled)) throw Error('Specify the actual application showing this control.');
+  }
+  // A browser mentioned in a tool description or in page content isn't
+  // evidence that the user wants to switch browsers.
+  const destination = commands.resolve(args.app);
+  if (typeof intent === 'string' && destination?.browser && destination.id !== frontId) {
+    const names = {
+      'Google Chrome': /\bchrome\b/i,
+      Aside: /\ba ?side\b/i,
+      'Brave Browser': /\bbrave\b/i,
+      'Microsoft Edge': /\bedge\b/i,
+      Safari: /\bsafari\b/i,
+    };
+    if (!names[destination.name]?.test(intent))
+      throw Error('Use the current app. The user did not request a different browser.');
   }
   return args;
 }

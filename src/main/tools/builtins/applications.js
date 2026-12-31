@@ -7,15 +7,19 @@ const { resolve } = require('../../../shared/commands');
 const { tabScript, closeTabScript, selectTabScript } = require('./browserTabs');
 
 function createApplications(native, run = promisify(execFile)) {
-  function isFront(app) {
-    const target = resolve(app);
+  function isFront(app, pinnedApp) {
+    const target = pinnedApp || resolve(app);
     return !!target && native.frontBundle() === target.id;
   }
-  async function activate(app, signal) {
-    const target = resolve(app);
+  async function activate(app, signal, { existingOnly = false, pinnedApp } = {}) {
+    const target = pinnedApp || resolve(app);
     if (!target) throw Error('Unsupported application.');
     signal.throwIfAborted();
-    if (!isFront(app)) {
+    if (!isFront(app, pinnedApp) && existingOnly) {
+      if (!native.activateExisting?.(target.id))
+        throw Error('Focus an open ' + target.name + ' window first. No input was sent.');
+      for (let i = 0; i < 30 && !isFront(app, pinnedApp); i++) await pause(40, null, { signal });
+    } else if (!existingOnly && !isFront(app)) {
       try {
         await run('/usr/bin/open', ['-b', target.id], { signal, timeout: 5000 });
       } catch {
@@ -25,7 +29,8 @@ function createApplications(native, run = promisify(execFile)) {
       for (let i = 0; i < 80 && !isFront(app); i++) await pause(75, null, { signal });
     }
     signal.throwIfAborted();
-    if (!isFront(app)) throw Error(target.name + ' did not come to the foreground. No input was sent.');
+    if (!isFront(app, pinnedApp))
+      throw Error(target.name + ' did not come to the foreground. No input was sent.');
     return { verified: true, message: target.name + ' is in front.' };
   }
   async function newDocument(signal) {
@@ -192,7 +197,14 @@ function createApplications(native, run = promisify(execFile)) {
   }
   const finder = (args, signal) => require('./finder').finder(args, signal, run);
   const control = (args, signal, beforePress, area, choose) =>
-    require('./controls').control(args, resolve(args.app)?.id, signal, beforePress, area, choose);
+    require('./controls').control(
+      args,
+      require('../../displayPress').pinFor(args)?.app.id || resolve(args.app)?.id,
+      signal,
+      beforePress,
+      area,
+      choose,
+    );
   return { activate, newTab, selectTab, closeTab, newDocument, isFront, finder, control };
 }
 module.exports = { createApplications, tabScript, closeTabScript, selectTabScript };

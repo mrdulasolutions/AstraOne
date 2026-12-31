@@ -629,6 +629,33 @@ const desktopCommands = (() => {
       fill,
     ];
   }
+  // Keep the display qualifier separate from both the app and the label.
+  // A malformed scoped click must not become an unscoped model request.
+  function displayPress(prompt, frontId) {
+    const line = requestText(prompt).trim().replace(/\s+/g, ' ').replace(/,? please$/i, '');
+    const side = /\b(left|right)(?:[- ]hand)? (?:display|monitor|screen)\b/gi;
+    const matches = [...line.matchAll(side)];
+    if (!matches.length) {
+      // Unlisted running apps still support a named press without a model.
+      if (!frontId || foreground(frontId)) return null;
+      const named = line.match(/^(?:click|press|tap|hit)(?: on)? (?:the )?(.+?) (?:button|link|control)$/i);
+      const label = named && exactName(named[1]);
+      return label && !/\b(?:on|near|above|below|again)\b/i.test(label) ? { frontId, label } : null;
+    }
+    if (!/\b(?:click|press|tap|hit)\b/i.test(line)) return null;
+    const invalid = { invalid: true };
+    if (matches.length !== 1) return invalid;
+    const [name, direction] = matches[0];
+    const [before, after] = line.split(name);
+    const command = !after && / (?:on|in) (?:(?:the|my) )?$/i.test(before)
+      ? before.replace(/ (?:on|in) (?:(?:the|my) )?$/i, '')
+      : /^(?:(?:on|in) )?(?:(?:the|my) )?$/i.test(before) ? after.replace(/^,? */, '') : '';
+    const click = command.match(/^(?:click|press|tap|hit)(?: on)? (?:the )?(.+?)(?: (?:button|link|control))?$/i);
+    if (!click || /\b(?:on|in|under|near|above|below|except|twice|again|don't|never)\b/i.test(click[1])) return invalid;
+    const label = exactName(click[1]);
+    if (!label || label.length > 90) return invalid;
+    return { side: direction.toLowerCase(), label: plusLabel.test(label) ? '+' : label };
+  }
   function plan(prompt, frontId, lastAction) {
     const request = requestText(prompt);
     if (!request) return null;
@@ -790,6 +817,7 @@ const desktopCommands = (() => {
     resolve,
     plan,
     planSequence,
+    displayPress,
     requestText,
     continuation,
     backgroundRequest,

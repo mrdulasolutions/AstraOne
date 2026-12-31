@@ -8,6 +8,7 @@ const { position, inspectionTargets, inside } = require('../../displayLayout');
 const { resolve: resolveApp, foreground } = require('../../../shared/commands');
 const { guidanceFor: skillFor } = require('../../../shared/appSkills');
 const { shortlist } = require('../../grounding');
+const { pinFor } = require('../../displayPress');
 const marks = ['circle', 'highlight', 'point'];
 const finderActions = ['openFolder', 'revealItem', 'findFiles'];
 const targeted = ['type', 'key', 'inspect', 'fillField', 'pressControl'];
@@ -241,7 +242,7 @@ function validate(id, args) {
     throw Error('A new blank document requires only app Pages.');
   if (named || args.app !== undefined) {
     if (!named && !targeted.includes(a)) throw Error('This action cannot target an app by name.');
-    const target = resolveApp(args.app);
+    const target = pinFor(args)?.app || resolveApp(args.app);
     if (!target) throw Error('Choose a supported app by name.');
     if (a === 'newTab' && !target.browser) throw Error('Choose a supported browser for the new tab.');
   }
@@ -324,7 +325,7 @@ function preview(args) {
       ' to the requester.'
     );
   }
-  const name = resolveApp(args.app)?.name;
+  const name = pinFor(args)?.app.name || resolveApp(args.app)?.name;
   if (args.action === 'newDocument')
     return 'Create one unsaved document from Blank in Pages. macOS may ask for Automation access.';
   const browser = name + (args.background ? ' in the background' : '');
@@ -340,7 +341,10 @@ function preview(args) {
     (args.context ? ' under “' + args.context + '”' : '') +
     (args.webOnly ? ' on the page' : '') +
     (name ? ' in ' + name + '.' : ' · Focus the destination within 3 seconds after approval.');
-  if (args.action === 'pressControl') return 'Press “' + args.label + '”' + destination;
+  if (args.action === 'pressControl') {
+    const pin = pinFor(args);
+    return 'Press “' + args.label + '”' + (pin ? ' on the ' + pin.side + ' display' : '') + destination;
+  }
   if (args.action === 'fillField' && args.label)
     return 'Replace “' + args.label + '” with “' + args.text + '”' + destination;
   if (args.action === 'type' || args.action === 'fillField') return 'Type “' + args.text + '”' + destination;
@@ -389,7 +393,7 @@ async function inspect(signal, bundleId, area) {
 function checkWindow(env, app, required = true) {
   const area = env.displayArea?.();
   if (!area || !env.windowAnchor) return;
-  const window = env.windowAnchor(resolveApp(app)?.id || '');
+  const window = env.windowAnchor(env.pinnedApp?.id || resolveApp(app)?.id || '');
   if ((window || required) && !inside(area, window))
     throw Error('Focus the target window on the selected display or switch displays before continuing.');
 }
@@ -426,6 +430,11 @@ function readView(env, signal, id, area) {
 
 async function execute(args, env, signal, bypass = false, allowChoice = false, trace) {
   validate('astra.desktop', args);
+  const pin = pinFor(args);
+  if (pin) {
+    const previous = env.assertTarget;
+    env = { ...env, pinnedApp: pin.app, displayArea: () => pin.area, assertTarget() { previous?.(); pin.assertTarget(); } };
+  }
   if (args.controlId && !env.recheck)
     throw Error('No matching observation. Inspect the window again.');
   if (bypass && env.grantSignal) signal = AbortSignal.any([signal, env.grantSignal()]);
@@ -469,7 +478,7 @@ async function execute(args, env, signal, bypass = false, allowChoice = false, t
     target = env.pointerEvent(point.x, point.y);
     if (!target) throw Error('Could not identify the target window. No input was sent.');
   }
-  const app = resolveApp(finderActions.includes(args.action) ? 'Finder' : args.app);
+  const app = env.pinnedApp || resolveApp(finderActions.includes(args.action) ? 'Finder' : args.app);
   // AX may not expose a focused window in a background browser. If it
   // does, reject a scope mismatch early. The script always checks bounds.
   if (app && !finderActions.includes(args.action) && args.action !== 'newDocument')
@@ -536,7 +545,7 @@ async function dispatch(args, env, signal, bypass, point, target, beforePress, a
   if (closesTab(args)) return env.applications.closeTab(args.app, signal, tab.area, tab.options);
   if (opensTab(args)) return env.applications.newTab(args.app, signal, tab.area, tab.options);
   if (args.action === 'activateApp') return env.applications.activate(args.app, signal);
-  const lostFocus = () => args.app && !env.applications.isFront(args.app);
+  const lostFocus = () => args.app && !env.applications.isFront(args.app, env.pinnedApp);
   if (!env.access())
     throw new Error('Allow Accessibility in System Settings → Privacy & Security, then retry.');
   if (args.action === 'formatSelection') {
@@ -544,7 +553,9 @@ async function dispatch(args, env, signal, bypass, point, target, beforePress, a
     return require('./formatSelection').formatSelection(args.style, env, signal);
   }
   if (targeted.includes(args.action)) {
-    if (args.app) await env.applications.activate(args.app, signal);
+    if (args.action === 'inspect') {
+      if (lostFocus() || env.focused()) throw Error('Inspection requires the current app. No app was opened.');
+    } else if (args.app) await env.applications.activate(args.app, signal, { existingOnly: true, pinnedApp: env.pinnedApp });
     else if (!bypass || env.focused()) {
       env.notify('Focus the destination app now · 3 seconds');
       await pause(3000, null, { signal });

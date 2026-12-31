@@ -280,7 +280,7 @@ function createRouter(deps) {
         text,
         iterations,
         ...(needsAttention ? { needsAttention: true } : {}),
-        ...(command && (Array.isArray(command) || command.action === 'fillField') ? { localOnly: true } : {}),
+        ...(command && (Array.isArray(command) || command.action === 'fillField' || require('../displayPress').pinFor(command)) ? { localOnly: true } : {}),
         ...(opts.backup && providerId === opts.backup.id ? { usedBackup: providerId } : {}),
       };
     }
@@ -380,7 +380,7 @@ function createRouter(deps) {
             // Only malformed requests can be repaired. Never retry a handler
             // failure, an uncertain write, a denial or a scope violation.
             try {
-              const args = desktopTools.resolveCall(tc.name, tc.arguments, observedFront);
+              const args = desktopTools.resolveCall(tc.name, tc.arguments, observedFront, opts.prompt);
               if (textOnly() && desktopTools.needsPixels(args.action))
                 throw Error('This model cannot see pixels. Use a named control instead.');
               desktop.validate(tool.id, args);

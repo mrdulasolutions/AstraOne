@@ -35,6 +35,7 @@ static id attribute(AXUIElementRef element, CFStringRef name) {
   return CFBridgingRelease(value);
 }
 #include "controls.inc"
+#include "displayWindow.inc"
 #include "accessCheck.inc"
 #include "pointer.inc"
 #include "readback.inc"
@@ -187,7 +188,7 @@ static napi_value windowAnchor(napi_env env, napi_callback_info info) {
       }
       if (!match) return none;
       NSString *identity = [NSString stringWithFormat:@"%d:%u:%@", app.processIdentifier, match,
-                            NSStringFromRect(frame)];
+                            NSStringFromRect(CGRectIntegral(frame))];
       napi_value key;
       napi_create_string_utf8(env, identity.UTF8String, NAPI_AUTO_LENGTH, &key);
       napi_set_named_property(env, result, "identity", key);
@@ -225,6 +226,8 @@ static napi_value init(napi_env env, napi_value exports) {
                                         {"formatSelection", 0, formatSelection, 0, 0, 0, napi_default, 0},
                                         {"pointerEvent", 0, pointerEvent, 0, 0, 0, napi_default, 0},
                                         {"windowAnchor", 0, windowAnchor, 0, 0, 0, napi_default, 0},
+                                        {"displayWindow", 0, displayWindow, 0, 0, 0, napi_default, 0},
+                                        {"activateExisting", 0, activateExisting, 0, 0, 0, napi_default, 0},
                                         {"frontBundle", 0, frontBundle, 0, 0, 0, napi_default, 0},
                                         {"installedApps", 0, installedApps, 0, 0, 0, napi_default, 0},
                                         {"readVision", 0, readVision, 0, 0, 0, napi_default, 0},

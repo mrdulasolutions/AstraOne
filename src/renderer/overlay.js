@@ -653,7 +653,7 @@ async function send(spoken, endpoint) {
   const spec = catalog[activeProvider];
   const localCommand =
     localCommands &&
-    (pairedPageRequest(prompt) || desktopCommands.workflowRequest(prompt) || desktopCommands.shortcutRequest(prompt) || desktopCommands.helpRequest(prompt) || desktopCommands.plan(prompt) ||
+    (pairedPageRequest(prompt) || desktopCommands.displayPress(prompt) || desktopCommands.workflowRequest(prompt) || desktopCommands.shortcutRequest(prompt) || desktopCommands.helpRequest(prompt) || desktopCommands.plan(prompt) ||
       ((!spec?.hasKey || (feed.active && !feed.ready)) && (await api.canPlan(prompt))));
   if (!localCommand && !spec?.cli && !spec?.local && !spec?.hasKey) {
     if (!compact()) openSettings();

@@ -106,6 +106,14 @@ function plan(prompt) {
   return desktopCommands.planSequence(prompt, front) || desktopCommands.plan(prompt, front);
 }
 function localPlan(prompt) {
+  const press = desktopCommands.displayPress(prompt, currentApp());
+  if (press) {
+    workspace.clear();
+    if (options.privateApp || !access?.canControl()) throw Error('Check Accessibility and leave private sharing first.');
+    return require('./displayPress').planDisplayPress(press, {
+      screens: () => screen.getAllDisplays(), getScope: activeScope, currentApp, native: nativeAccess,
+    });
+  }
   const action = plan(prompt);
   if (!desktopCommands.continuation(prompt)) workspace.clear();
   if (!action) {
@@ -1727,6 +1735,13 @@ function setupIpc() {
           if (live?.sessionId !== sessionId || signal.aborted) throw Error('This Live session ended.');
           if (displayRequest || live?.viewOnly)
             throw Error('Desktop actions need direct display access. Check Screen Recording in Permissions.');
+          const scoped = desktopCommands.displayPress(intent);
+          if (scoped && id === 'astra.desktop') {
+            if (scoped.invalid || args.action !== 'pressControl' ||
+                args.label?.trim().toLowerCase() !== scoped.label.toLowerCase())
+              throw Error('Use only the exact named button for this display request. No action was sent.');
+            args = localPlan(intent);
+          }
           return useDesktop(id, args, signal, 'live', intent, afterAction);
         },
         emit: (msg) => {
@@ -2009,7 +2024,7 @@ function setupIpc() {
 
   ipcMain.handle(
     'glass:canPlan',
-    (event, prompt) => fromMainFrame(event) && (desktopCommands.helpRequest(prompt) || !!numberRequest(prompt) || pairedRequest(prompt) || !!plan(prompt)),
+    (event, prompt) => fromMainFrame(event) && (desktopCommands.helpRequest(prompt) || !!desktopCommands.displayPress(prompt, currentApp()) || !!numberRequest(prompt) || pairedRequest(prompt) || !!plan(prompt)),
   );
   ipcMain.handle('glass:runAgent', async (event, payload = {}) => {
     if (!fromMainFrame(event)) return { ok: false, error: 'Unexpected sender.' };
@@ -2022,7 +2037,7 @@ function setupIpc() {
     const model = getModel(prefs, providerId);
     if (desktopCommands.helpRequest(payload.prompt))
       return { ok: true, text: workspaceHelp(), localOnly: true };
-    if (!model && !numberRequest(payload.prompt) && !pairedRequest(payload.prompt) && !plan(payload.prompt)) {
+    if (!model && !numberRequest(payload.prompt) && !pairedRequest(payload.prompt) && !desktopCommands.displayPress(payload.prompt, currentApp()) && !plan(payload.prompt)) {
       return {
         ok: false,
         error: `No model id set for provider "${providerId}". Open ⚙ Settings and pick one.`,

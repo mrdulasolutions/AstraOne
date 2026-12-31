@@ -184,7 +184,7 @@ function startLive({ apiKey, model, share, control, viewOnly = false, layout, cu
           try {
             if (!share || !tool) throw new Error('Tool unavailable.');
             const action =
-              tool.id === 'astra.desktop' ? desktopTools.resolveCall(name, args, currentApp?.()) : args;
+              tool.id === 'astra.desktop' ? desktopTools.resolveCall(name, args, currentApp?.(), intent) : args;
             const change = tool.id === 'astra.desktop' && changesView(action?.action);
             if (change && revision !== basedOn)
               throw Error(

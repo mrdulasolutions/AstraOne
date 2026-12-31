@@ -407,6 +407,7 @@ test('Live reuses the frame streamed during context verification without waiting
       return { verified: true, context: { controls: [] } };
     },
   });
+  live.input('text', 'Open a new tab in Aside');
   receive({
     toolCall: {
       functionCalls: [{ name: 'astra_desktop', id: 'a', args: { action: 'newTab', app: 'Aside' } }],

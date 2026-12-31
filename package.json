@@ -1,7 +1,7 @@
 {
   "name": "astraone",
   "productName": "AstraOne",
-  "version": "2.0.2",
+  "version": "2.1.0-rc.1",
   "private": true,
   "description": "The open-source, model-independent AI control layer for macOS.",
   "homepage": "https://mrdula.solutions",
@@ -34,6 +34,7 @@
     "dist:x64": "electron-builder --mac --x64",
     "dist:universal": "electron-builder --mac --universal",
     "test:finder": "node scripts/finder-smoke.cjs",
+    "test:mac:usage": "node scripts/mac-regression.cjs",
     "test:pages": "node scripts/pages-document-smoke.cjs",
     "test:aside": "ASTRA_LIVE_ASIDE=1 node --test tests/a2a-sdk.test.mjs",
     "benchmark:targets": "node scripts/benchmark-targets.cjs",

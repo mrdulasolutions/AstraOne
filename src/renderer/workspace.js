@@ -1,6 +1,7 @@
 'use strict';
 
 function createWorkspacePage(api) {
+  api.onAppsChanged?.((apps) => desktopCommands.setInstalledApps(apps));
   let data,
     editing,
     expires,
@@ -105,6 +106,9 @@ function createWorkspacePage(api) {
       data.profiles.map((p) => choice(p.name, p.name, p.category, 'orbit')),
       selected,
     );
+    $('indexStatus').textContent = data.index
+      ? data.index.count + ' app names · updates automatically' + (data.index.lastScan ? ' · scanned ' + new Date(data.index.lastScan).toLocaleTimeString() : '')
+      : 'Installed and running apps · refreshed daily';
     $('workspaceStatus').textContent =
       (data.current || 'No active app guide') +
       ' · ' +
@@ -116,6 +120,11 @@ function createWorkspacePage(api) {
   }
   $('profileApp').onchange = showProfile;
   $('forgetWorkspace').onclick = () => refresh({ action: 'forget' });
+  $('refreshApps').onclick = async () => {
+    $('refreshApps').disabled = true;
+    try { await refresh({ action: 'refreshApps' }); }
+    finally { $('refreshApps').disabled = false; }
+  };
   $('newRoutine').onclick = () => openEditor();
   $('useSuggestion').onclick = () => openEditor(data.suggestion);
   $('cancelRoutine').onclick = () => {

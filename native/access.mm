@@ -36,6 +36,8 @@ static id attribute(AXUIElementRef element, CFStringRef name) {
 }
 #include "controls.inc"
 #include "displayWindow.inc"
+#include "catalog.inc"
+#include "observe.inc"
 #include "accessCheck.inc"
 #include "pointer.inc"
 #include "readback.inc"
@@ -55,7 +57,7 @@ static napi_value warmUp(napi_env env, napi_callback_info info) {
     if (!argc || napi_get_value_string_utf8(env, arg, target, sizeof(target), nullptr) != napi_ok ||
         !target[0] || !AXIsProcessTrusted())
       return boolean(env, false);
-    NSRunningApplication *front = NSWorkspace.sharedWorkspace.frontmostApplication;
+    NSRunningApplication *front = focusedApplication();
     if (!front || front.processIdentifier == NSProcessInfo.processInfo.processIdentifier ||
         ![front.bundleIdentifier isEqualToString:[NSString stringWithUTF8String:target]] ||
         !(chromium(front.bundleIdentifier) || pages(front.bundleIdentifier)))
@@ -73,7 +75,7 @@ static napi_value warmUp(napi_env env, napi_callback_info info) {
 // Called only inside a worker after an explicitly approved inspect action.
 static napi_value inspect(napi_env env, napi_callback_info info) {
   @autoreleasepool {
-    NSRunningApplication *front = NSWorkspace.sharedWorkspace.frontmostApplication;
+    NSRunningApplication *front = focusedApplication();
     if (!AXIsProcessTrusted() || !front ||
         front.processIdentifier == NSProcessInfo.processInfo.processIdentifier) {
       napi_throw_error(env, nullptr, "Allow Accessibility and focus the destination app.");
@@ -141,7 +143,7 @@ static napi_value windowAnchor(napi_env env, napi_callback_info info) {
     char target[256] = {};
     if (argc && napi_get_value_string_utf8(env, argv[0], target, sizeof(target), nullptr) != napi_ok)
       return none;
-    NSRunningApplication *app = NSWorkspace.sharedWorkspace.frontmostApplication;
+    NSRunningApplication *app = focusedApplication();
     if (target[0]) {
       NSString *bundle = [NSString stringWithUTF8String:target];
       if (![bundle isEqualToString:app.bundleIdentifier])
@@ -200,7 +202,7 @@ static napi_value windowAnchor(napi_env env, napi_callback_info info) {
 // Read only the bundle ID, never the front window title or its contents.
 static napi_value frontBundle(napi_env env, napi_callback_info) {
   @autoreleasepool {
-    NSString *identifier = NSWorkspace.sharedWorkspace.frontmostApplication.bundleIdentifier;
+    NSString *identifier = focusedApplication().bundleIdentifier;
     napi_value out;
     napi_create_string_utf8(env, (identifier ?: @"").UTF8String, NAPI_AUTO_LENGTH, &out);
     return out;
@@ -230,6 +232,9 @@ static napi_value init(napi_env env, napi_value exports) {
                                         {"activateExisting", 0, activateExisting, 0, 0, 0, napi_default, 0},
                                         {"frontBundle", 0, frontBundle, 0, 0, 0, napi_default, 0},
                                         {"installedApps", 0, installedApps, 0, 0, 0, napi_default, 0},
+                                        {"runningApps", 0, runningApps, 0, 0, 0, napi_default, 0},
+                                        {"bundleInfo", 0, bundleInfo, 0, 0, 0, napi_default, 0},
+                                        {"observeWindow", 0, observeWindow, 0, 0, 0, napi_default, 0},
                                         {"readVision", 0, readVision, 0, 0, 0, napi_default, 0},
                                         {"warmUp", 0, warmUp, 0, 0, 0, napi_default, 0},
                                         {"control", 0, control, 0, 0, 0, napi_default, 0},

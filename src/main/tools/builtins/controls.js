@@ -38,7 +38,7 @@ function release(slot, state) {
 
 // Keep AX traversal off the main thread. Worker.terminate() cannot interrupt
 // native code, so hand it a shared cancellation flag as well.
-async function control(args, bundle, signal, beforePress, area, choose) {
+async function control(args, bundle, signal, beforePress, area, choose, visualFrame) {
   if (process.platform !== 'darwin') throw Error('Accessibility controls require macOS.');
   const canChoose = args.action === 'pressControl' && typeof choose === 'function';
   // The user has up to 15 seconds to choose, followed by a second bounded scan.
@@ -61,7 +61,7 @@ async function control(args, bundle, signal, beforePress, area, choose) {
       return Atomics.load(w.selection,0);
     } : undefined;
     parentPort.postMessage(require(w.path).control(
-      w.bundle,w.action,w.label,w.text,w.cancelled,animate,w.area,w.context,w.webOnly,choose
+      w.bundle,w.action,w.label,w.text,w.cancelled,animate,w.area,w.context,w.webOnly,choose,w.visualFrame
     ));`,
     {
       eval: true,
@@ -77,6 +77,7 @@ async function control(args, bundle, signal, beforePress, area, choose) {
         landing,
         selection,
         canChoose,
+        visualFrame,
         animate: !!beforePress,
         area,
       },

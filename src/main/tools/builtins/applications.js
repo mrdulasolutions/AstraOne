@@ -196,7 +196,7 @@ function createApplications(native, run = promisify(execFile)) {
     return { verified: true, message: 'Opened ' + item + ' in ' + name + '.' };
   }
   const finder = (args, signal) => require('./finder').finder(args, signal, run);
-  const control = (args, signal, beforePress, area, choose) =>
+  const control = (args, signal, beforePress, area, choose, visualFrame) =>
     require('./controls').control(
       args,
       require('../../displayPress').pinFor(args)?.app.id || resolve(args.app)?.id,
@@ -204,6 +204,7 @@ function createApplications(native, run = promisify(execFile)) {
       beforePress,
       area,
       choose,
+      visualFrame,
     );
   return { activate, newTab, selectTab, closeTab, newDocument, isFront, finder, control };
 }

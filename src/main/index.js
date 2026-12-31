@@ -52,7 +52,9 @@ const profiles = require('../shared/appSkills');
 const { createWorkspace, tabScope } = require('./workspace');
 let prepareForeground = () => {}, prepareVision = () => {};
 let suggestion;
+const awareness = require('./awareness').createAwareness();
 function forgetSession() {
+  awareness.clear();
   workspace.clear();
   suggestion = undefined;
 }
@@ -111,7 +113,7 @@ function localPlan(prompt) {
     workspace.clear();
     if (options.privateApp || !access?.canControl()) throw Error('Check Accessibility and leave private sharing first.');
     return require('./displayPress').planDisplayPress(press, {
-      screens: () => screen.getAllDisplays(), getScope: activeScope, currentApp, native: nativeAccess,
+      screens: () => screen.getAllDisplays(), getScope: activeScope, currentApp, native: nativeAccess, awareness,
     });
   }
   const action = plan(prompt);
@@ -148,6 +150,7 @@ function workspaceHelp() {
   return profile.name + ' · ' + profile.summary + '\n\nTry “' + profile.examples.join('” or “') + '”.';
 }
 let installedApps = [];
+let appIndex;
 const access =
   process.platform === 'darwin'
     ? macAccess.createAccess({
@@ -1121,6 +1124,7 @@ function initAgentStack() {
       choices.chooseControl(items, AbortSignal.any([signal, grantController.signal])),
     currentApp,
     readVision: (args, signal) => vision.inspect(args, signal),
+    readSurface: (args, signal, analyze) => vision.inspect(args, signal, analyze),
     actionPointer,
     mark: (args) => {
       if (!options.annotations) throw Error('Screen drawings are turned off in General.');
@@ -1457,7 +1461,7 @@ function setupIpc() {
     return require('./buttonCheck').checkButton({ app, BrowserWindow, parent: mainWindow, active });
   });
   ipcMain.handle('glass:privateApps', (event) =>
-    inSettings(event) ? nativeAccess?.installedApps?.() || [] : [],
+    inSettings(event) ? installedApps : [],
   );
   ipcMain.handle('glass:browserBridge', async(event,action,name)=>{
     if(!inSettings(event)) return null;
@@ -1530,13 +1534,14 @@ function setupIpc() {
       servers:mcpClient?.list()||[],
     });
   });
-  ipcMain.handle('glass:workspace', (event, request) => {
+  ipcMain.handle('glass:workspace', async (event, request) => {
     if (!fromMainFrame(event) || !mainWindow.isVisible()) return null;
     const prefs = loadPrefs();
     if (request) {
       if (!activity.settings || agentRouter.isRunning() || live) return null;
       try {
         if (request.action === 'forget') forgetSession();
+        else if (request.action === 'refreshApps') await appIndex?.refresh();
         else {
           prefs.routines = routines.change(prefs.routines, request);
           savePrefs(prefs);
@@ -1550,6 +1555,7 @@ function setupIpc() {
     if (suggestion && performance.now() >= suggestion.until) suggestion = undefined;
     return {
       profiles: profiles.listProfiles(), current: profiles.profileFor({ id: front })?.name,
+      index: { count: installedApps.length, ...appIndex?.status() },
       buttons: routines.buttons, browsers: routines.browsers, routines: routines.list(prefs.routines),
       suggestion: suggestion?.labels,
       suggestionMs: suggestion ? Math.max(0, Math.ceil(suggestion.until - performance.now())) : 0,
@@ -2424,6 +2430,17 @@ else
     screen.on('display-metrics-changed', displaysChanged);
     installedApps = nativeAccess?.installedApps?.() || [];
     desktopCommands.setInstalledApps(installedApps);
+    if (nativeAccess?.bundleInfo) {
+      appIndex = require('./appIndex').createIndex({
+        native: nativeAccess,
+        publish: rows => {
+          installedApps = rows;
+          desktopCommands.setInstalledApps(rows);
+          if (mainWindow && !mainWindow.isDestroyed()) emitToRenderer('glass:appsChanged', rows);
+        },
+      });
+      void appIndex.start();
+    }
     options = desktopOptions(loadPrefs());
     if (process.platform === 'darwin' && app.isPackaged) app.dock.hide();
     speech = require('./speech/controller').setupSpeech({
@@ -2439,9 +2456,11 @@ else
     // a permitted share, prepare the new app once. Ignore our own menu.
     let observed;
     const monitor = setInterval(() => {
-      if (!options.continuity || !mainWindow || mainWindow.isDestroyed()) return;
+      if (!options.continuity || !mainWindow || mainWindow.isDestroyed()) return awareness.clear();
       const sharing = activity.screenReady && activity.control && inputSession.active() &&
         (feed || live) && !displayRequest && !activity.settings;
+      if (!sharing || options.privateApp || activity.approval || activity.choosing) awareness.clear();
+      else if (!agentRouter.isRunning()) void awareness.tick(activeScope());
       if (!sharing && !workspace.tracking()) {
         observed = undefined;
         return;
@@ -2483,6 +2502,8 @@ else
   });
 
 app.on('before-quit', () => {
+  awareness.clear();
+  appIndex?.stop();
   browserBridge.stop();
   studio.cancel();
   benchmarkController?.abort();

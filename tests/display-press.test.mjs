@@ -10,6 +10,13 @@ import { resolveCall } from '../src/main/desktopTools.js';
 import { displayLayout } from '../src/main/displayLayout.js';
 
 const phrase = 'click the allow investigation button on the left screen';
+test('link can be part of a button name or a role suffix', () => {
+  assert.equal(commands.displayPress('click copy link').label, 'copy link');
+  assert.equal(commands.displayPress('click copy link on the left screen').label, 'copy link');
+  assert.equal(commands.plan('click copy link in Aside').label, 'copy link');
+  assert.equal(commands.displayPress('click help link').label, 'help');
+  assert.equal(commands.displayPress('click copy button').label, 'copy');
+});
 const screens = [
   { id: 1, bounds: { x: 0, y: 0, width: 1728, height: 1117 } },
   { id: 2, bounds: { x: 1728, y: -150, width: 3440, height: 1440 } },

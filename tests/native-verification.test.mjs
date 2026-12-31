@@ -68,6 +68,26 @@ test(
           CHECK(pressProof(off, on, @"AXButton", @"Show more", nil) == AXProof::Expanded);
           CHECK(pressProof(@{}, @{}, @"AXButton", @"+", @"−") == AXProof::Caption);
           CHECK(pressProof(@{}, @{}, @"AXButton", @"+", @"Processing") == AXProof::None);
+          CHECK(pressProof(@{}, @{}, @"AXButton", @"Save changes", @"Changes saved") == AXProof::Completion);
+          CHECK(pressProof(@{}, @{}, @"AXButton", @"Save changes", @"Saving…") == AXProof::None);
+          CHECK(pressProof(@{}, @{}, @"AXButton", @"Copy", @"Copy failed") == AXProof::None);
+          {
+            AXSearch before,after;
+            before.destination=destinationFor(@"View Report");
+            after.destination=@"report";
+            [before.matches addObject:@1];
+            CHECK(!arrived(before,after));
+            after.destinationCount=1;
+            CHECK(arrived(before,after));
+            after.incomplete=true;
+            CHECK(!arrived(before,after));
+            after.incomplete=false;
+            before.destinationCount=1;
+            CHECK(!arrived(before,after));
+            before.destinationCount=0;
+            after.destinationCount=2;
+            CHECK(!arrived(before,after));
+          }
           CHECK(plusRequest(@"Plus button"));
           CHECK(plusRequest(@"+"));
           CHECK(!plusRequest(@"C++"));

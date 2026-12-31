@@ -208,7 +208,7 @@ function createVision({ ipcMain, getWindow, getOwner, getDisplays, recognize: re
       );
     return preparing;
   }
-  async function inspect(args = {}, abort) {
+  async function inspect(args = {}, abort, analyze) {
     if (busy) throw Error('Text inspection is already running.');
     const owner = getOwner();
     const displays = scope(owner, getDisplays());
@@ -272,6 +272,7 @@ function createVision({ ipcMain, getWindow, getOwner, getDisplays, recognize: re
         const reply = await requestCrop(ipcMain, contents, mainFrame, request, signal);
         check();
         const frame = validateFrame(reply, crop, budget);
+        analyze?.(frame, display);
         frames.push({
           displayId: display.id,
           freshness: reply.freshness === 'new-frame' ? 'new-frame' : 'current-video',

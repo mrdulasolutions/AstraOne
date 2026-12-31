@@ -597,7 +597,21 @@ async function dispatch(args, env, signal, bypass, point, target, beforePress, a
       const choose = !env.expectedCenter && allowChoice === true && args.action === 'pressControl'
         ? env.chooseControl : undefined;
       env.assertTarget?.();
-      return env.applications.control(args, signal, beforePress, env.displayArea?.(), choose);
+      try {
+        return await env.applications.control(args, signal, beforePress, env.displayArea?.(), choose);
+      } catch (error) {
+        // A native no-match is emitted only before input. Never attempt
+        // recovery after a failed, ambiguous, or unverified dispatch.
+        const pin = pinFor(args);
+        if (!pin || !env.readSurface || !/^No match in this window\./.test(error.message)) throw error;
+        const frame = await require('../../hybrid').locate({
+          label: args.label, pin, inspect: env.readControls || inspect, read: env.readSurface, signal,
+        });
+        if (!frame) throw error;
+        env.assertTarget();
+        if (lostFocus()) throw Error('Focus changed before visual confirmation.');
+        return env.applications.control(args, signal, beforePress, pin.area, undefined, frame);
+      }
     }
   }
   const canSelect = args.action === 'key' && args.key === 'a' &&
@@ -825,6 +839,7 @@ function register(registry, env) {
         throw Error('Formatting requires a pinned local Pages request.');
       const controlMap = external ? null : env.controlMap;
       let targetEnv = external ? { ...env, controlMap: null } : env;
+      if (!hasScreen || external) targetEnv = { ...targetEnv, readSurface: undefined };
       if (args?.controlId !== undefined) {
         if (!controlMap) throw Error('This client has no control observation.');
         const pin = controlMap.take(args);

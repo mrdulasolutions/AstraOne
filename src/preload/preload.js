@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('glass', {
   speechStart: (id, multilingual) => ipcRenderer.send('speech:start', id, multilingual),
   speechInput: (id, packet) => ipcRenderer.send('speech:input', id, packet),
   workspace: (request) => ipcRenderer.invoke('glass:workspace', request),
+  onAppsChanged: (fn) => listen('glass:appsChanged', fn),
   saveRoutine: (value) => ipcRenderer.invoke('glass:saveRoutine', value),
   onChoosing: (fn) => listen('glass:choosing', fn),
   pickControl: (id, text) => ipcRenderer.invoke('glass:pickControl', id, text),

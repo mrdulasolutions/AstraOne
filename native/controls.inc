@@ -1,4 +1,34 @@
 #include <initializer_list>
+// PID lookup can briefly return nil for a visible Chromium window. Use
+// independent Workspace snapshots, never substitute another process.
+static NSRunningApplication *desktopApplication(pid_t pid) {
+  if (pid <= 0) return nil;
+  NSWorkspace *workspace = NSWorkspace.sharedWorkspace;
+  NSRunningApplication *front = workspace.frontmostApplication;
+  if (front.processIdentifier == pid && !front.terminated) return front;
+  NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
+  if (app) return app.terminated ? nil : app;
+  for (NSRunningApplication *candidate in workspace.runningApplications)
+    if (candidate.processIdentifier == pid && !candidate.terminated) return candidate;
+  return nil;
+}
+
+// NSWorkspace can lag behind activation until its run loop drains. For
+// desktop input, ask Accessibility for the focused PID, including when two
+// instances share a bundle ID. Never prompt from a passive status check.
+static NSRunningApplication *focusedApplication() {
+  NSRunningApplication *snapshot = NSWorkspace.sharedWorkspace.frontmostApplication;
+  if (!AXIsProcessTrusted()) return snapshot;
+  AXUIElementRef system = AXUIElementCreateSystemWide();
+  AXUIElementSetMessagingTimeout(system, .05);
+  id focused = attribute(system, kAXFocusedApplicationAttribute);
+  CFRelease(system);
+  pid_t pid = 0;
+  if (!focused || CFGetTypeID((__bridge CFTypeRef)focused) != AXUIElementGetTypeID() ||
+      AXUIElementGetPid((__bridge AXUIElementRef)focused, &pid) != kAXErrorSuccess || pid <= 0)
+    return snapshot;
+  return snapshot.processIdentifier == pid ? snapshot : desktopApplication(pid);
+}
 // Enumerate only the standard application folders. Never launch a bundle while
 // resolving a spoken name, or treat a prompt as a path to an executable.
 static napi_value installedApps(napi_env env, napi_callback_info) {
@@ -313,11 +343,14 @@ static constexpr int maxControlNodes = 4500;
 static constexpr NSUInteger maxControlChoices = 9;
 struct AXSearch {
   NSString *label = @"";
+  NSString *destination = nil;
+  int destinationCount = 0;
   NSString *context = @"";
   NSMutableArray *matches = [NSMutableArray array];
   NSMutableArray *options = nil;
   NSMutableArray *documents = nil;
   CGRect pinnedFrame = CGRectNull;
+  bool visual = false;
   NSString *pinnedRole = nil;
   bool plus = false;
   bool browser = false;
@@ -411,6 +444,9 @@ static NSString *scan(AXUIElementRef element, AXSearch &query, CGRect clip, bool
     source = nil;
   }
   const bool visible = within(clip, frame);
+  if (visible && query.destination.length && [role isEqual:@"AXHeading"] &&
+      labelMatches(contextName(element,role,clip),query.destination))
+    query.destinationCount++;
   const bool field = fieldRole(role);
   if (visible && (!query.webOnly || web) &&
       (query.inspect ? (field || buttonRole(role)) : (query.fields ? field : buttonRole(role)))) {
@@ -422,7 +458,9 @@ static NSString *scan(AXUIElementRef element, AXSearch &query, CGRect clip, bool
     const int rank = query.plus ? plusRank(name, role, web, query.browser) : 0;
     if (query.inspect)
       inspectControl(element, attrs, frame, name, context, web, query);
-    else if ((query.plus ? (rank > 0 && rank >= query.bestRank) : labelMatches(name, query.label)) &&
+    else if ((query.visual ? (!name.length && [role isEqual:@"AXButton"] &&
+                            [attrs[@"AXEnabled"] isEqual:@YES] && CGRectEqualToRect(query.pinnedFrame,frame))
+                        : query.plus ? (rank > 0 && rank >= query.bestRank) : labelMatches(name, query.label)) &&
              (!query.context.length || labelMatches(context, query.context))) {
       if (rank > query.bestRank) {
         [query.matches removeAllObjects];
@@ -523,7 +561,21 @@ static bool findNamedControl(AXUIElementRef app, id window, AXSearch &q) {
   return !cancelled(q);
 }
 
-enum class AXProof { None, Expanded, Selected, Checked, Caption, Text, Dialog, Focus, Scroll };
+enum class AXProof { None, Expanded, Selected, Checked, Caption, Text, Dialog, Focus, Scroll, Navigation, Completion };
+static NSString *destinationFor(NSString *label) {
+  NSString *text=cleanLabel(label).lowercaseString;
+  for(NSString *verb in @[@"view ",@"open ",@"read ",@"go to ",@"visit "]) {
+    if([text hasPrefix:verb] && text.length>verb.length+1)
+      return cleanLabel([text substringFromIndex:verb.length]);
+  }
+  return nil;
+}
+static bool arrived(const AXSearch &before,const AXSearch &after) {
+  return before.destination.length && before.destinationCount==0 &&
+    !before.incomplete && before.matches.count==1 &&
+    !after.incomplete && after.matches.count==0 && after.destinationCount==1 &&
+    [after.destination isEqual:before.destination];
+}
 struct StableProof {
   AXProof last = AXProof::None;
   double since = 0;
@@ -651,9 +703,22 @@ static bool unchanged(AXUIElementRef node, const AXSearch &q, bool checkLabel = 
   if (!q.label.length)
     return CGRectIsInfinite(q.area) || within(q.area, boundsOf(a));
   if (!(q.fields ? fieldRole(a[@"AXRole"]) : buttonRole(a[@"AXRole"])) ||
-      !within(q.matchedClip, boundsOf(a)) ||
-      (checkLabel && !labelMatches(controlLabel(node, q.matchedClip, !q.fields), q.matchedName ?: q.label)))
+      !within(q.matchedClip, boundsOf(a)))
     return false;
+  if (checkLabel) {
+    NSString *label=controlLabel(node,q.matchedClip,!q.fields);
+    if(q.visual) {
+      if(!label || label.length || ![a[@"AXEnabled"] isEqual:@YES])return false;
+      AXUIElementRef system=AXUIElementCreateSystemWide(), hit=nullptr;
+      CGPoint point=midpoint(boundsOf(a));
+      AXUIElementSetMessagingTimeout(system,.15);
+      AXError error=AXUIElementCopyElementAtPosition(system,point.x,point.y,&hit);
+      CFRelease(system);
+      bool valid=error==kAXErrorSuccess && hit && CFEqual(hit,node);
+      if(hit)CFRelease(hit);
+      if(!valid)return false;
+    } else if(!labelMatches(label, q.matchedName ?: q.label))return false;
+  }
   AXUIElementRef child = node;
   bool web = false;
   bool contextFound = !q.context.length;
@@ -804,6 +869,12 @@ static AXProof pressProof(NSDictionary *before, NSDictionary *after, NSString *r
     return AXProof::Caption;
   if (inverse && !before[@"AXExpanded"] && labelMatches(updated, inverse))
     return AXProof::Caption;
+  // Exact transitions only. A disabled button or a spinner is not success.
+  NSDictionary *done=@{@"save":@"saved",@"save changes":@"changes saved",@"copy":@"copied",
+                       @"copy link":@"link copied",@"export":@"exported",@"download":@"downloaded",
+                       @"apply":@"applied",@"mark complete":@"completed"};
+  if ([role isEqual:@"AXButton"] && done[from] && labelMatches(updated,done[from]))
+    return AXProof::Completion;
   return AXProof::None;
 }
 #include "dialog.inc"
@@ -841,8 +912,8 @@ static bool confirmedInsertion(AXUIElementRef node, CFIndex start, NSString *tex
 // sent to a model. A failed verification never causes a second write.
 static napi_value control(napi_env env, napi_callback_info info) {
   @autoreleasepool {
-    size_t argc = 10;
-    napi_value argv[10];
+    size_t argc = 11;
+    napi_value argv[11];
     napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
     if (argc < 5)
       return failure(env, "Missing control parameters.");
@@ -878,7 +949,7 @@ static napi_value control(napi_env env, napi_callback_info info) {
     if ((!label.length && (!query.fields || query.context.length || query.webOnly)) ||
         (query.fields && ![action isEqual:@"fillField"] && ![action isEqual:@"type"]))
       return failure(env, "Invalid action or missing control name.");
-    NSRunningApplication *front = NSWorkspace.sharedWorkspace.frontmostApplication;
+    NSRunningApplication *front = focusedApplication();
     if (!AXIsProcessTrusted() || !front ||
         front.processIdentifier == NSProcessInfo.processInfo.processIdentifier ||
         (bundle.length && ![front.bundleIdentifier isEqual:bundle]))
@@ -892,7 +963,17 @@ static napi_value control(napi_env env, napi_callback_info info) {
     if (!window)
       return failure(env, "Open a document or app window first.");
     bool press = [action isEqual:@"pressControl"];
+    napi_valuetype visualType;
+    if(argc>=11 && napi_typeof(env,argv[10],&visualType)==napi_ok && visualType!=napi_undefined){
+      if (!press || !label.length || query.webOnly || query.context.length || CGRectIsInfinite(query.area) ||
+          !readArea(env,argv[10],query.pinnedFrame) || CGRectIsNull(query.pinnedFrame) ||
+          !CGRectContainsRect(query.area,query.pinnedFrame))
+        return failure(env,"Invalid visual control bounds.");
+      query.visual=true;
+      query.pinnedRole=@"AXButton";
+    }
     query.plus = press && plusRequest(label);
+    if (press && !query.visual && !query.context.length) query.destination=destinationFor(label);
     query.browser = [@[@"com.google.Chrome", @"com.apple.Safari", @"com.microsoft.edgemac",
                        @"com.brave.Browser", @"at.studio.AsideBrowser"] containsObject:front.bundleIdentifier];
     query.deadline = NSProcessInfo.processInfo.systemUptime + 4.5;
@@ -991,6 +1072,7 @@ static napi_value control(napi_env env, napi_callback_info info) {
       const double budget = query.plus && !prior[@"AXExpanded"] ? .42 : 1.4;
       // Pin one specific attached dialog through both stability samples.
       id presented = nil;
+      double nextRead=0;
       auto sameSurface = [&]() {
         if (cancelled(query)) return false;
         NSDictionary *state = batch(app, @[@"AXFocusedWindow", @"AXFrontmost"]);
@@ -1005,13 +1087,25 @@ static napi_value control(napi_env env, napi_callback_info info) {
       };
       return boolean(env, changes.confirm(budget, sameSurface, [&]() {
         if (presented) return AXProof::Dialog;
+        if (query.destination.length && !query.destinationCount && query.matches.count==1 &&
+            NSProcessInfo.processInfo.systemUptime>=nextRead) {
+          AXSearch after;
+          after.area=query.area;
+          after.label=query.label;
+          after.destination=query.destination;
+          after.cancelled=query.cancelled;
+          after.deadline=MIN(query.deadline,NSProcessInfo.processInfo.systemUptime+.42);
+          scan((__bridge AXUIElementRef)window,after,after.area);
+          if(arrived(query,after) && current())return AXProof::Navigation;
+          nextRead=NSProcessInfo.processInfo.systemUptime+.15;
+        }
         NSDictionary *a = metadata(node);
         if (unsafeNode(a) || ![a[@"AXRole"] isEqual:role] || !within(query.matchedClip, boundsOf(a)))
           return AXProof::None;
         NSDictionary *after = batch(node, keys);
         if (!after)
           return AXProof::None;
-        NSString *updated = !prior[@"AXExpanded"] ? controlLabel(node, query.matchedClip, true) : nil;
+        NSString *updated = controlLabel(node, query.matchedClip, true);
         AXProof proof = pressProof(prior, after, role, query.matchedName ?: label, updated);
         return proof != AXProof::None && unchanged(node, query, false) ? proof : AXProof::None;
       }));

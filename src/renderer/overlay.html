@@ -999,7 +999,10 @@
               </label>
               <div class="setting"><span id="workspaceStatus"></span><button id="forgetWorkspace">Clear context</button></div>
             </div>
-            <p class="wsHint">Context stays in memory. During direct sharing with Full Bypass, Astra prepares supported apps as you switch. No window titles or document text are saved.</p>
+            <p class="wsHint">During direct sharing with Full Bypass, Astra tracks the top window and available controls on each shared display. Turn off navigation tracking to stop. No window titles or document text are saved.</p>
+            <div class="group">
+              <div class="setting"><span>App discovery<em id="indexStatus">Scanning application folders…</em></span><button id="refreshApps">Rescan</button></div>
+            </div>
             <h3>App guides</h3>
             <div class="wsProfile">
               <label for="profileApp">Choose an app</label>

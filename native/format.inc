@@ -65,7 +65,7 @@ static napi_value formatSelection(napi_env env, napi_callback_info info) {
         type!=napi_int32_array || length!=1 || !gate || !AXIsProcessTrusted() || stoppedAX(gate))
       return failure(env, "Allow Accessibility to format a selection.");
     NSString *style = [NSString stringWithUTF8String:name];
-    NSRunningApplication *front=NSWorkspace.sharedWorkspace.frontmostApplication;
+    NSRunningApplication *front=focusedApplication();
     pid_t pid=front.processIdentifier;
     if (!pages(front.bundleIdentifier) || pid<=0 || pid==getpid() ||
         ![@[@"bold",@"italic",@"underline"] containsObject:style])

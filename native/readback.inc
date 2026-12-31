@@ -69,7 +69,7 @@ static napi_value prepareReadback(napi_env env, napi_callback_info info) {
     NSString *expected = [NSString stringWithUTF8String:pin];
     // Verify only foreground targets. Unsupported background input remains
     // unverified rather than using the foreground window as a substitute.
-    pid_t pid = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
+    pid_t pid = focusedApplication().processIdentifier;
     if (pid <= 0 || pid == getpid()) return boolean(env, false);
     __attribute__((objc_precise_lifetime)) id appObject = CFBridgingRelease(AXUIElementCreateApplication(pid));
     AXUIElementRef app = (__bridge AXUIElementRef)appObject;

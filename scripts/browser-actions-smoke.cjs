@@ -54,10 +54,13 @@ const fixture = `<!doctype html><meta charset="utf-8"><title>Astra button lab TO
 <style>body{font:18px system-ui;padding:30px;background:#f7f9fc;color:#172747}button,input{padding:10px 14px;font-size:16px}
 #editor {font:18px system-ui;padding:16px;background:white;border:1px solid #7585ac;margin-top:24px}
 #bar{margin-top:18px}button{background:#fff;border:1px solid #7585ac;border-radius:6px}</style>
-<h1>AstraOne · Browser checks</h1><label>Project name <input id="field"></label><p>
+<h1>AstraOne · Browser checks</h1><label>Project name <input id="field" autofocus></label><p>
 <button id="more" aria-expanded="false"><span>Show more</span></button><span id="details" hidden> Additional results</span></p>
 <button id="left">Left</button><button id="middle">Middle</button><button id="right">Right</button>
 <button disabled>Unavailable</button><button>Duplicate</button><button>Duplicate</button>
+<div><button id="openReport">View Report</button><button id="save">Save Changes</button>
+<button id="pending">Begin review</button>
+<button aria-expanded="false" id="visual" style="padding:0;border:0;vertical-align:middle"><canvas aria-hidden="true" width="220" height="46" style="display:block"></canvas></button></div>
 <div role="group" aria-label="Reviews"><button id="reviews" aria-expanded="false">Expand section</button></div>
 <div role="group" aria-label="Summary"><button id="summary" aria-expanded="false">Expand section</button></div>
 <div contenteditable id="editor"  role="textbox" aria-label="Draft">Astra test text</div>
@@ -65,6 +68,19 @@ const fixture = `<!doctype html><meta charset="utf-8"><title>Astra button lab TO
 <p><a href="#destination">Open details</a></p><p id="destination">Test destination</p>
 <script>
 const $=id=>document.getElementById(id),counts={};
+$('openReport').onclick=()=>setTimeout(()=>{
+ const heading=document.createElement('h2');
+ heading.style='display:inline;font-size:16px';
+ heading.textContent='Report';
+ $('openReport').replaceWith(heading);
+},170);
+$('save').onclick=()=>$('save').textContent='Changes saved';
+$('visual').onclick=()=>$('visual').setAttribute('aria-expanded','true');
+const canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d');
+ctx.fillStyle='#1542a3';ctx.fillRect(0,0,220,46);
+ctx.fillStyle='white';ctx.font='bold 23px Arial';ctx.textAlign='center';
+ctx.fillText('Review File',110,31);
+fetch(location.pathname+'/canvas',{method:'POST',body:ctx.getImageData(0,0,220,46).data});
 // Dense web apps put action controls below navigation trees and nested groups.
 const navigation=document.createElement('div');
 for(let n=0;n<950;n++){
@@ -101,12 +117,25 @@ async function report(){
 }
 report();
 </script>`;
-let state = {},
+let canvasBytes,
+  state = {},
   url,
   windowID,
   tabID,
   ownedTab;
 const server = http.createServer((req, res) => {
+  if (req.method === 'POST' && req.url === '/' + token + '/canvas') {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (b) => {
+      if ((size += b.length) <= 220 * 46 * 4) chunks.push(b);
+    });
+    req.on('end', () => {
+      if (size === 220 * 46 * 4) canvasBytes = Buffer.concat(chunks);
+      res.end();
+    });
+    return;
+  }
   if (req.url !== '/' + token) {
     res.writeHead(404);
     return res.end();
@@ -156,6 +185,7 @@ async function suite(display, layout) {
   const rect = [x + 80, y + 80, x + Math.min(width - 50, 1150), y + Math.min(height - 50, 930)];
   console.log('Display', width, height, 'scale', display.scaleFactor);
   token = require('node:crypto').randomUUID();
+  canvasBytes = undefined;
   url = 'http://127.0.0.1:' + server.address().port + '/' + token;
   state = {};
   const result = await script(
@@ -256,6 +286,7 @@ async function suite(display, layout) {
       assert.equal(activated.context?.app, resolve(app).name);
       assert.ok(activated.context.controls.some((c) => c.label === 'Show more' && c.enabled && c.target));
     });
+    const { pinFor, planDisplayPress } = load('main/displayPress.js');
     const other = layout.displays?.find((d) => d.id !== display.id);
     if (single && other) {
       await test('reject named press on unshared monitor', async () => {
@@ -281,6 +312,96 @@ async function suite(display, layout) {
         assert.ok(!state.filled);
       });
     }
+    await test('fill text', async () => {
+      await act('Fill the Project name field in ' + app + ' with Blue Ridge');
+      await until(() => state.filled, 'field content');
+    });
+    async function localPress(text) {
+      await checkTarget();
+      const request = load('shared/commands.js').displayPress(text, bundle);
+      const args = planDisplayPress(request, {
+        screens: () => layout.displays?.map(({ id, ...bounds }) => ({ id, bounds })) || [display],
+        getScope: () => ({ bounds: shared }),
+        native: binding,
+        currentApp: binding.frontBundle,
+      });
+      assert.equal(pinFor(args).app.id, bundle);
+      assert.equal(pinFor(args).displayId, display.id);
+      return act(args);
+    }
+    await test('observe scratch window controls', async () => {
+      await checkTarget();
+      const { observeDisplays, key } = load('main/awareness.js');
+      const [row] = await observeDisplays(
+        [{ ...display.bounds, id: display.id }],
+        token,
+        AbortSignal.timeout(5500),
+      );
+      assert.ok(
+        row.identity && row.labels.includes(key('View Report', token)),
+        'Missing control in observation',
+      );
+    });
+    for (const [label, id, verified] of [
+      ['save changes', 'save', true],
+      ['view report', 'openReport', true],
+      ['begin review', 'pending', false],
+    ]) {
+      await test('click ' + label, async () => {
+        const result = await localPress('click ' + label);
+        await until(() => state.counts[id] === 1, label);
+        assert.equal(Boolean(result.verified), verified);
+      });
+    }
+    await test('unlabeled AX button with canvas text and edges', async () => {
+      // Feed only the page's synthetic canvas to Apple Vision. No monitor capture.
+      env.readSurface = async ({ displayId }, signal, analyze) => {
+        await checkTarget();
+        assert.ok(canvasBytes);
+        const snapshot = JSON.parse(binding.inspect(bundle, display.bounds));
+        const buttons = snapshot.controls.filter(
+          (c) =>
+            c.web &&
+            c.role === 'AXButton' &&
+            !c.label &&
+            Math.abs(c.size[0] - 220) <= 1 &&
+            Math.abs(c.size[1] - 46) <= 1,
+        );
+        assert.equal(buttons.length, 1, 'Scratch canvas must have a single unnamed AX button');
+        const [x, y] = buttons[0].position;
+        const width = 252,
+          height = 78;
+        const data = new Uint8Array(width * height * 4).fill(255);
+        for (let i = 0; i < 46; i++)
+          data.set(canvasBytes.subarray(i * 880, (i + 1) * 880), ((i + 16) * width + 16) * 4);
+        const frame = {
+          pixels: data.buffer,
+          width,
+          height,
+          x: x - display.bounds.x - 16,
+          y: y - display.bounds.y - 16,
+          scaleX: 1,
+          scaleY: 1,
+        };
+        analyze(frame, display.bounds);
+        const rows = await load('main/vision.js').recognize(frame, signal);
+        return {
+          items: rows.map((r) => ({
+            ...r,
+            displayId,
+            position: [x + r.x - 16, y + r.y - 16],
+            size: [r.width, r.height],
+          })),
+        };
+      };
+      try {
+        const result = await localPress('click review file');
+        await until(() => state.counts.visual === 1, 'canvas press');
+        assert.ok(result.verified);
+      } finally {
+        delete env.readSurface;
+      }
+    });
     let inspected = await act({ action: 'inspect', app });
     const target = (name) => {
       const c = inspected.controls.find((c) => c.label === name);
@@ -311,10 +432,6 @@ async function suite(display, layout) {
       assert.equal(result.verified, true);
       await until(() => state.counts.summary === 1, 'target section');
       assert.equal(state.counts.reviews, undefined);
-    });
-    await test('fill text', async () => {
-      await act('Fill the Project name field in ' + app + ' with Blue Ridge');
-      await until(() => state.filled, 'field content');
     });
     await test('select text', async () => {
       inspected = await act({ action: 'inspect', app });
@@ -410,7 +527,12 @@ async function suite(display, layout) {
   const selected = [...screens]
     .reverse()
     .filter(
-      (s) => !process.argv[3] || process.argv[3] === '--single' || s.bounds.width === Number(process.argv[3]),
+      (s) =>
+        !process.argv[3] ||
+        process.argv[3] === '--single' ||
+        (process.argv[3] === '--primary' && s === screens[0]) ||
+        (process.argv[3] === '--secondary' && s === screens[1]) ||
+        s.bounds.width === Number(process.argv[3]),
     );
   assert.ok(selected.length, 'No matching display found');
   for (const display of selected) {

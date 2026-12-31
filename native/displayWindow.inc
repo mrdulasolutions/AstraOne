@@ -22,7 +22,7 @@ static napi_value displayWindow(napi_env env, napi_callback_info info) {
             (__bridge CFDictionaryRef)row[(__bridge NSString *)kCGWindowBounds], &frame) ||
           CGRectIsEmpty(frame) || !CGRectContainsPoint(area, CGPointMake(CGRectGetMidX(frame),
             CGRectGetMinY(frame) + MIN(26, frame.size.height / 2)))) continue;
-      NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
+      NSRunningApplication *app = desktopApplication(pid);
       // Cursor companions, floating menu widgets and helper processes can
       // publish layer-zero windows above the actual document.
       if (app && app.activationPolicy != NSApplicationActivationPolicyRegular) continue;

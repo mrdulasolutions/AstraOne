@@ -2,6 +2,12 @@
 
 Opening the menu, sharing a screen, sending a request and joining a Live session are separate actions. Check the menu bar for sharing, microphone and bypass status. **⌘ Esc** ends the current session. Closing the popover leaves it running.
 
+## App discovery and control recognition in 2.1
+
+- Astra keeps app names and bundle identifiers in memory. It watches standard Applications folders for changes, refreshes the list daily and includes running desktop apps. It reads bundle metadata without opening apps or indexing your documents.
+- With continuity enabled, Full Bypass and direct screen sharing active, Astra can check the front window on each shared display for enabled controls. It compares short-lived, session-salted hashes of control labels locally. It discards the hints when sharing stops or changes. These observations do not read field contents or send the index to a model.
+- For a local click command with no matching accessible name, Astra can use Apple Vision and button edges in the existing shared stream. An enabled Accessibility button and a fresh hit test must agree before input. Private app sharing excludes this fallback. This local check does not change what an active Live session can receive.
+
 ## What changes in 2.0
 
 - **Private app sharing** filters one selected display on this Mac. It can show windows behind other windows. One-app mode includes windows of that app, including other documents. Exclusions include only eligible apps present when the session starts. Restart sharing after changing apps or displays. The selected provider can still receive filtered frames. Desktop control, OCR and tools are disabled in this mode.

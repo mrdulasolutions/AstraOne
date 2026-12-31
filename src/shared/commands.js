@@ -130,7 +130,7 @@ const desktopCommands = (() => {
       inFinder.match(/^(?:search finder for|find files? (?:named|called)) (.+)$/i) ||
       (line !== inFinder && inFinder.match(/^(?:find|search for) (.+)$/i));
     if (search) return { action: 'findFiles', text: literal(search[1]) };
-    const press = line.match(/^(?:press|click|tap)(?: on)? (?:the )?(.+?) (?:button|link|control) in (.+)$/i);
+    const press = pressText(line).match(/^(?:press|click|tap)(?: on)? (?:the )?(.+?) (?:button|link|control) in (.+)$/i);
     const type = line.match(/^(?:type|insert) (.+) (?:in|into) (.+)$/i);
     const match = press || type;
     if (!match) return null;
@@ -482,7 +482,16 @@ const desktopCommands = (() => {
   }
 
   const plusLabel = /^(?:plus(?: sign| symbol)?|[+＋➕])(?: icon)?$/iu;
+  // In “Copy Link”, Link is part of the accessible name. Keep the
+  // role suffix optional without accidentally pressing a separate Copy button.
+  function pressText(line) {
+    return line.replace(
+      /^((?:click|press|tap|hit)(?: on)? (?:the )?(?:copy|share|insert|edit|remove|get) link)(?=$| (?:in|on|under|within|beneath) )/i,
+      '$1 button',
+    );
+  }
   function browserAction(line, frontId) {
+    line = pressText(line);
     const current = foreground(frontId);
     // "The tab I'm looking at" is intentionally foreground-only. A named
     // background browser must use "the active tab in <app>" instead.
@@ -634,7 +643,7 @@ const desktopCommands = (() => {
   // View Report button". Keep key combos, relative positions, app names and
   // sequences out of this path. The AX press must still prove an exact match.
   function plainPressLabel(line) {
-    const match = line.match(/^(click|tap|hit|press)(?: on)? (?:the )?(.+?)(?: (button|link|control))?$/i);
+    const match = pressText(line).match(/^(click|tap|hit|press)(?: on)? (?:the )?(.+?)(?: (button|link|control))?$/i);
     if (!match) return null;
     const [, verb, raw, kind] = match;
     if (!kind && /^(?:press|hit)$/i.test(verb) && (!/\s/.test(raw) ||
@@ -662,7 +671,7 @@ const desktopCommands = (() => {
     const command = !after && / (?:on|in) (?:(?:the|my) )?$/i.test(before)
       ? before.replace(/ (?:on|in) (?:(?:the|my) )?$/i, '')
       : /^(?:(?:on|in) )?(?:(?:the|my) )?$/i.test(before) ? after.replace(/^,? */, '') : '';
-    const click = command.match(/^(?:click|press|tap|hit)(?: on)? (?:the )?(.+?)(?: (?:button|link|control))?$/i);
+    const click = pressText(command).match(/^(?:click|press|tap|hit)(?: on)? (?:the )?(.+?)(?: (?:button|link|control))?$/i);
     if (!click || /\b(?:on|in|under|near|above|below|except|twice|again|don't|never)\b/i.test(click[1])) return invalid;
     const label = exactName(click[1]);
     if (!label || label.length > 90) return invalid;

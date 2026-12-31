@@ -1735,7 +1735,7 @@ function setupIpc() {
           if (live?.sessionId !== sessionId || signal.aborted) throw Error('This Live session ended.');
           if (displayRequest || live?.viewOnly)
             throw Error('Desktop actions need direct display access. Check Screen Recording in Permissions.');
-          const scoped = desktopCommands.displayPress(intent);
+          const scoped = desktopCommands.displayPress(intent, currentApp());
           if (scoped && id === 'astra.desktop') {
             if (scoped.invalid || args.action !== 'pressControl' ||
                 args.label?.trim().toLowerCase() !== scoped.label.toLowerCase())

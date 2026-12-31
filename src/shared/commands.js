@@ -543,7 +543,8 @@ const desktopCommands = (() => {
     if (
       !click[2] && !plus &&
       !/ (?:button|link|control)$/i.test(line) &&
-      !/^(?:show more|show less|see more|read more|load more|continue|next|cancel)$/i.test(label)
+      !/^(?:show more|show less|see more|read more|load more|continue|next|cancel)$/i.test(label) &&
+      !plainPressLabel(line)
     )
       return;
     return { action: 'pressControl', label: plus ? '+' : label, app: app.name, ...(plus && google && {webOnly:true}) };
@@ -629,6 +630,20 @@ const desktopCommands = (() => {
       fill,
     ];
   }
+  // "Click View Report" names a control just as precisely as "Click the
+  // View Report button". Keep key combos, relative positions, app names and
+  // sequences out of this path. The AX press must still prove an exact match.
+  function plainPressLabel(line) {
+    const match = line.match(/^(click|tap|hit|press)(?: on)? (?:the )?(.+?)(?: (button|link|control))?$/i);
+    if (!match) return null;
+    const [, verb, raw, kind] = match;
+    if (!kind && /^(?:press|hit)$/i.test(verb) && (!/\s/.test(raw) ||
+      /\b(?:cmd|command|option|shift|control|ctrl|alt|key|space|return|escape|enter|fn)\b/i.test(raw))) return null;
+    if (/\b(?:on|near|above|below|again|beside|next to|right of|left of|at|that|this|here|there|me|it|paired page)\b/i.test(raw)) return null;
+    if (plusLabel.test(raw)) return '+';
+    const label = exactName(raw);
+    return label && label.length <= 90 ? label : null;
+  }
   // Keep the display qualifier separate from both the app and the label.
   // A malformed scoped click must not become an unscoped model request.
   function displayPress(prompt, frontId) {
@@ -636,11 +651,8 @@ const desktopCommands = (() => {
     const side = /\b(left|right)(?:[- ]hand)? (?:display|monitor|screen)\b/gi;
     const matches = [...line.matchAll(side)];
     if (!matches.length) {
-      // Unlisted running apps still support a named press without a model.
-      if (!frontId || foreground(frontId)) return null;
-      const named = line.match(/^(?:click|press|tap|hit)(?: on)? (?:the )?(.+?) (?:button|link|control)$/i);
-      const label = named && exactName(named[1]);
-      return label && !/\b(?:on|near|above|below|again)\b/i.test(label) ? { frontId, label } : null;
+      const label = plainPressLabel(line);
+      return label ? { frontId, label } : null;
     }
     if (!/\b(?:click|press|tap|hit)\b/i.test(line)) return null;
     const invalid = { invalid: true };

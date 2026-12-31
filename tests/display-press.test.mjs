@@ -185,3 +185,80 @@ test('Already-running unlisted Mac app can be targeted without adding a trusted 
     assert.equal(commands.resolve(id), undefined);
   }
 });
+
+test('Bare visible labels take the local path, while shortcuts and ambiguous references stay out', () => {
+  for (const label of ['View Report', 'Review Changes', 'Download PDF', 'View Results', 'Generate Summary']) {
+    for (const phrase of [
+      'click ' + label,
+      'Hey Astra, click on the ' + label + '.',
+      'tap ' + label + ' button',
+      'Please click “' + label + '”',
+    ]) {
+      const request = commands.displayPress(phrase, other);
+      assert.equal(request.label, label, phrase);
+      assert.equal(request.frontId, other);
+    }
+    assert.equal(commands.plan('click ' + label, other).label, label.toLowerCase());
+  }
+  for (const text of [
+    'click it',
+    'click here',
+    'press command space',
+    'press enter',
+    'click the second button',
+    'click View Report then click Save',
+    'click View Report in Aside',
+    'click Show more under Summary',
+    'click on the paired page',
+  ])
+    assert.equal(commands.displayPress(text, other), null, text);
+});
+
+test('Click View Report uses only the selected Retina window even when focus is on another display', async () => {
+  const { state, deps } = fixture();
+  const id = 'org.example.NoCatalogEntry';
+  state.window = { identity: '123:13:report', bundle: id };
+  state.front = 'com.superlogical.rex';
+  deps.native.windowAnchor = (bundle) => {
+    assert.equal(bundle, id);
+    return { identity: state.window.identity, x: 920, y: 131 };
+  };
+  deps.native.activateExisting = (bundle) => {
+    assert.equal(bundle, id);
+    state.front = id;
+    return true;
+  };
+  let chosen = screens[0];
+  deps.getScope = () => ({ bounds: chosen.bounds, owner: state.owner });
+  const apps = createApplications(deps.native, assert.fail);
+  apps.control = async (args, signal, before, area) => {
+    assert.equal(args.label, 'view report');
+    assert.equal(args.app, id);
+    assert.deepEqual(area, screens[0].bounds);
+    await before({ x: 1277, y: 413 });
+    state.pressed++;
+    return { verified: true, message: 'Changed' };
+  };
+  const registry = createRegistry();
+  register(registry, {
+    applications: apps,
+    windowAnchor: deps.native.windowAnchor,
+    access: () => true,
+    focused: () => false,
+  });
+  const router = createRouter({
+    registry,
+    plan: (p) => planDisplayPress(commands.displayPress(p, state.front), deps),
+    providers: {},
+    permissions: { evaluate: assert.fail },
+    getProviderApiKey: assert.fail,
+    awaitApproval: async () => 'approve',
+  });
+  const result = await router.run({ prompt: 'click view report', screen: { next: assert.fail } });
+  assert.equal(result.localOnly, true);
+  assert.equal(state.pressed, 1);
+  const command = planDisplayPress(commands.displayPress('click view report', state.front), deps);
+  chosen = screens[1];
+  assert.throws(() => pinFor(command).assertTarget(), /changed/);
+  assert.equal(state.pressed, 1);
+});

@@ -609,6 +609,36 @@ public:
   }
 };
 
+// Some AppKit windows flatten a single full-window AXUnknown content view
+// in AXChildren but keep it in AXParent. Prove both paths still describe
+// the exact same direct child of the original window. Never skip a group,
+// scroll area, sheet, hidden wrapper or arbitrary intermediate ancestor.
+static bool flattenedContentView(NSDictionary *view, NSDictionary *root, id child) {
+  CGRect frame = boundsOf(root);
+  if (![root[@"AXRole"] isEqual:@"AXWindow"] || ![view[@"AXRole"] isEqual:@"AXUnknown"] ||
+      unsafeNode(view) || [view[@"AXEnabled"] isEqual:@NO] || unsafeNode(root) ||
+      [root[@"AXEnabled"] isEqual:@NO] || CGRectIsNull(frame) || !CGRectEqualToRect(frame, boundsOf(view)))
+    return false;
+  for (NSDictionary *row in @[view, root]) {
+    NSArray *children = row[@"AXChildren"];
+    if (![children isKindOfClass:NSArray.class] || ![children containsObject:child]) return false;
+  }
+  return true;
+}
+static bool sameControlParent(AXUIElementRef child, id expected, AXUIElementRef target) {
+  id actual = attribute(child, kAXParentAttribute);
+  if (sameNode(expected, actual)) return true;
+  if (!actual || CFGetTypeID((__bridge CFTypeRef)actual) != AXUIElementGetTypeID()) return false;
+  AXUIElementRef window = (__bridge AXUIElementRef)expected;
+  AXUIElementRef wrapper = (__bridge AXUIElementRef)actual;
+  if (![attribute(window, kAXRoleAttribute) isEqual:@"AXWindow"] ||
+      !sameNode(attribute(wrapper, kAXParentAttribute), expected) ||
+      !sameNode(attribute(wrapper, kAXWindowAttribute), expected) ||
+      !sameNode(attribute(child, kAXWindowAttribute), expected) ||
+      !sameNode(attribute(target, kAXWindowAttribute), expected)) return false;
+  return flattenedContentView(metadata(wrapper, true), metadata(window, true), (__bridge id)child);
+}
+
 // Validate the exact AX ancestry again after animations and focus changes.
 // If a view was reparented or a heading replaced, never follow it.
 static bool unchanged(AXUIElementRef node, const AXSearch &q, bool checkLabel = true) {
@@ -628,7 +658,7 @@ static bool unchanged(AXUIElementRef node, const AXSearch &q, bool checkLabel = 
   bool web = false;
   bool contextFound = !q.context.length;
   for (id parent in q.matchedPath.reverseObjectEnumerator) {
-    if (cancelled(q) || !sameNode(parent, attribute(child, kAXParentAttribute)))
+    if (cancelled(q) || !sameControlParent(child, parent, node))
       return false;
     AXUIElementRef ref = (__bridge AXUIElementRef)parent;
     NSDictionary *info = metadata(ref);

@@ -37,6 +37,31 @@ test(
       int main() {
         @autoreleasepool {
           NSDictionary *off = @{@"AXExpanded": @NO};
+          {
+            CGPoint p = CGPointMake(352,127);
+            CGSize s = CGSizeMake(1024,710);
+            NSObject *child = [NSObject new];
+            NSDictionary *root = @{
+              @"AXRole":@"AXWindow", @"AXChildren":@[child],
+              @"AXPosition":CFBridgingRelease(AXValueCreate(kAXValueTypeCGPoint,&p)),
+              @"AXSize":CFBridgingRelease(AXValueCreate(kAXValueTypeCGSize,&s))
+            };
+            NSMutableDictionary *view = [root mutableCopy];
+            view[@"AXRole"] = @"AXUnknown";
+            CHECK(flattenedContentView(view,root,child));
+            for (NSDictionary *change in @[
+                @{@"AXRole":@"AXGroup"}, @{@"AXHidden":@YES}, @{@"AXProtectedContent":@YES},
+                @{@"AXEnabled":@NO}, @{@"AXVisible":@NO}, @{@"AXChildren":@[]},
+                @{@"AXChildren":@[[NSObject new]]}, @{@"AXPosition":NSNull.null}
+            ]) {
+              NSMutableDictionary *wrong = [view mutableCopy];
+              [wrong addEntriesFromDictionary:change];
+              CHECK(!flattenedContentView(wrong,root,child));
+            }
+            s.width--;
+            view[@"AXSize"] = CFBridgingRelease(AXValueCreate(kAXValueTypeCGSize,&s));
+            CHECK(!flattenedContentView(view,root,child));
+          }
           NSDictionary *on = @{@"AXExpanded": @YES};
           NSDictionary *selected = @{@"AXSelected": @YES};
           NSDictionary *unselected = @{@"AXSelected": @NO};

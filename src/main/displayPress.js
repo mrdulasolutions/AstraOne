@@ -29,11 +29,25 @@ function chooseDisplay(side, screens, scope, anchor) {
 // accept a monitor or window ID supplied by a model or IPC payload.
 function planDisplayPress(request, { screens, getScope, native, currentApp }) {
   if (request.invalid) throw Error('Name one button, for example “Click Continue on the left screen”.');
-  const { side = 'current', label, frontId } = request;
+  const { label } = request;
   const initial = getScope();
+  // A single selected screen wins over keyboard focus on a different screen.
+  // With all displays shared, an unqualified request stays in the focused window.
+  const single = !request.side && initial?.bounds && !initial.bounds.displays;
+  const side = request.side || (single ? 'selected' : 'current');
+  const frontId = single ? undefined : request.frontId;
+  if (!request.side && !single && !frontId) throw Error('Focus a window or name a display first.');
   const anchor = frontId && native.windowAnchor(frontId, true);
   if (frontId && !anchor?.identity) throw Error('Focus the intended window first.');
-  const display = chooseDisplay(side, screens(), initial, anchor);
+  function resolveDisplay(scope) {
+    const connected = screens();
+    if (!single) return chooseDisplay(side, connected, scope, anchor);
+    const selected = connected.filter((d) => isDeepStrictEqual(scope?.bounds, d.bounds));
+    if (scope?.owner?.signal?.aborted || selected.length !== 1)
+      throw Error('Select one connected display before pressing a button.');
+    return { id: selected[0].id, area: { ...selected[0].bounds } };
+  }
+  const display = resolveDisplay(initial);
   const window = native?.displayWindow?.(display.area);
   if (frontId && (frontId !== window?.bundle || anchor.identity !== window?.identity))
     throw Error('The focused window changed. No press was sent.');
@@ -45,11 +59,7 @@ function planDisplayPress(request, { screens, getScope, native, currentApp }) {
   const args = Object.freeze({ action: 'pressControl', app: app.name, label });
   function assertTarget() {
     const scope = getScope();
-    if (
-      !scope ||
-      scope.owner !== initial.owner ||
-      !isDeepStrictEqual(display, chooseDisplay(side, screens(), scope, anchor))
-    )
+    if (!scope || scope.owner !== initial.owner || !isDeepStrictEqual(display, resolveDisplay(scope)))
       throw Error('Display selection changed. No press was sent.');
     const now = native.displayWindow(display.area);
     if (now?.bundle !== window.bundle || now.identity !== window.identity)

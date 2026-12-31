@@ -35,7 +35,11 @@ static id attribute(AXUIElementRef element, CFStringRef name) {
   return CFBridgingRelease(value);
 }
 #include "controls.inc"
+#include "accessCheck.inc"
 #include "pointer.inc"
+#include "readback.inc"
+#include "format.inc"
+#include "private.inc"
 #include "vision.inc"
 #include "speech.inc"
 
@@ -213,6 +217,12 @@ static napi_value init(napi_env env, napi_value exports) {
                                         {"speechStop", 0, speechStop, 0, 0, 0, napi_default, 0},
                                         {"canPost", 0, canPost, 0, 0, 0, napi_default, 0},
                                         {"requestPost", 0, requestPost, 0, 0, 0, napi_default, 0},
+                                        {"checkOwnButton", 0, checkOwnButton, 0, 0, 0, napi_default, 0},
+                                        {"startPrivate", 0, startPrivate, 0, 0, 0, napi_default, 0},
+                                        {"pollPrivate", 0, pollPrivate, 0, 0, 0, napi_default, 0},
+                                        {"stopPrivate", 0, stopPrivate, 0, 0, 0, napi_default, 0},
+                                        {"prepareReadback", 0, prepareReadback, 0, 0, 0, napi_default, 0},
+                                        {"formatSelection", 0, formatSelection, 0, 0, 0, napi_default, 0},
                                         {"pointerEvent", 0, pointerEvent, 0, 0, 0, napi_default, 0},
                                         {"windowAnchor", 0, windowAnchor, 0, 0, 0, napi_default, 0},
                                         {"frontBundle", 0, frontBundle, 0, 0, 0, napi_default, 0},

@@ -101,6 +101,16 @@ app
     await wait(140);
     assert.equal((await state()).label, 'Click sent');
     await shot('sent');
+    for (const [action, expected] of [
+      ['click', 'Click verified'],
+      ['fillField', 'Field updated'],
+      ['key', 'Shortcut verified'],
+    ]) {
+      const operation = pointer.begin({ action, point: center }, signal.signal);
+      await operation.landed;
+      operation.finish('verified');
+      await poll(async () => (await state()).label === expected);
+    }
     const tab = pointer.begin({ action: 'newTab', app: 'Aside' }, signal.signal);
     await tab.landed;
     tab.finish('verified');

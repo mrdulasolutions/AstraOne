@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 // Exercise the actual pure Objective-C++ verification routines. No Electron,
 // active window, Accessibility session, screen or user model is involved.
 test(
-  'Native readback rejects unrelated changes, unstable evidence and replacement web documents',
+  'Native readback and private sharing reject unrelated evidence across 150 modal and app policy cases',
   { skip: process.platform !== 'darwin' },
   (t) => {
     const headers = [
@@ -30,6 +30,9 @@ test(
       static id attribute(AXUIElementRef, CFStringRef) { abort(); }
       static napi_value boolean(napi_env, bool) { abort(); }
       #include "controls.inc"
+      #include "pointer.inc"
+      #include "readback.inc"
+      #include "sharePolicy.inc"
       #define CHECK(expression) do { if (!(expression)) return __LINE__; } while (0)
       int main() {
         @autoreleasepool {
@@ -59,6 +62,57 @@ test(
           CHECK(pressProof(unselected, selected, @"AXButton", @"Send", nil) == AXProof::None);
           CHECK(pressProof(unselected, selected, @"AXTab", @"Home", nil) == AXProof::Selected);
           CHECK(pressProof(@{@"AXValue": @0}, @{@"AXValue": @1}, @"AXCheckBox", @"Wrap", nil) == AXProof::Checked);
+          NSDictionary *sheet = @{@"AXRole": @"AXSheet", @"AXTitle": @"Export"};
+          CHECK(dialogIdentity(sheet, @"Export…", false));
+          CHECK(!dialogIdentity(sheet, @"Create", false));
+          CHECK(dialogIdentity(sheet, @"+", true));
+          CHECK(!dialogIdentity(@{@"AXRole": @"AXWindow"}, @"+", true));
+          CHECK(!dialogIdentity(@{@"AXRole": @"AXSheet", @"AXHidden": @YES}, @"+", true));
+          CHECK(!dialogIdentity(@{@"AXRole": @"AXWindow", @"AXSubrole": @"AXDialog"}, @"+", true));
+          CHECK(movedInDirection(@.4, @.7, -1));
+          CHECK(movedInDirection(@.7, @.4, 1));
+          CHECK(!movedInDirection(@.4, @.7, 1));
+          CHECK(!movedInDirection(@.4, @.4, 1));
+          CHECK(!movedInDirection(nil, @.1, -1));
+          CHECK(!movedInDirection(@.4, @1.1, -1));
+          CFRange r = CFRangeMake(0, 7);
+          id range = CFBridgingRelease(AXValueCreate(kAXValueTypeCFRange, &r));
+          CHECK(allSelected(@{@"AXSelectedTextRange": range, @"AXNumberOfCharacters": @7}));
+          CHECK(!allSelected(@{@"AXSelectedTextRange": range, @"AXNumberOfCharacters": @8}));
+          CHECK(!allSelected(@{@"AXSelectedTextRange": @0, @"AXNumberOfCharacters": @7}));
+          // 90 policy cases span requested app, captured PID, activation
+          // policy and exclusions. NSSets avoid substring/prefix matches.
+          int cases = 0;
+          for (NSString *requested in @[@"com.app", @"com.app.helper", @"*"]) {
+            for (int pid : {-3, 0, 1, 12, 42}) {
+              for (bool regular : {false, true}) {
+                for (NSString *blocked in @[@"com.app", @"com.app.helper", @"other.app"]) {
+                  bool eligible = regular && (pid == 1 || pid == 12) &&
+                      ![requested isEqual:@"com.app.helper"] && ![blocked isEqual:@"com.app"];
+                  CHECK(permitsApplication(requested, [NSSet setWithObject:blocked],
+                                           @"com.app", pid, 42, regular) == eligible);
+                  cases++;
+                }
+              }
+            }
+          }
+          // 60 modal identity cases. A sheet name alone cannot overrule
+          // protected content, a hidden surface or an unrelated role.
+          for (NSString *role in @[@"AXSheet", @"AXWindow", @"AXAlert", @"AXButton", @"AXDialog"]) {
+            for (NSString *title in @[@"Export", @"Cancel", @"Export settings"]) {
+              for (bool linked : {false, true}) {
+                for (bool hidden : {false, true}) {
+                  NSDictionary *info = @{@"AXRole":role, @"AXSubrole":@"AXDialog", @"AXModal":@YES,
+                                         @"AXTitle":title, @"AXHidden":@(hidden)};
+                  CHECK(dialogIdentity(info, @"Export…", linked) ==
+                        (!hidden && ([role isEqual:@"AXSheet"] || [role isEqual:@"AXWindow"]) &&
+                         (linked || [title isEqual:@"Export"])));
+                  cases++;
+                }
+              }
+            }
+          }
+          CHECK(cases == 150);
           StableProof proof;
           CHECK(!proof.observed(AXProof::None, 0));
           CHECK(!proof.observed(AXProof::Expanded, 1));

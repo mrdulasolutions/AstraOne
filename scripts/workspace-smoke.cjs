@@ -28,6 +28,8 @@ const commands = require(path.join(root, 'src/shared/commands.js'));
 const prefs = {
   version: require(path.join(root, 'package.json')).version,
   setupStep: 'complete',
+  privateApp: '',
+  privateExcluded: [],
   continuity: true,
   annotations: true,
   pointer: true,
@@ -41,6 +43,11 @@ let items = [],
   suggestion = { app: 'Aside', section: 'Summary', field: 'Project name', button: 'Show more' };
 const front = commands.resolve('Aside').id;
 const submitted = [];
+let shortcuts = [],
+  flows = [],
+  brief = '';
+const workflows = require(path.join(root, 'src/main/workflows.js'));
+const diagnostics = require(path.join(root, 'src/main/diagnostics.js'));
 let personal = 'ask',
   requests = 0,
   preview;
@@ -75,15 +82,83 @@ const stubs = {
   'glass:preferences': (changes) => Object.assign(prefs, changes),
   'glass:permissions': () => ({
     autoStart: false,
-    screen: 'denied',
-    accessibility: 'denied',
-    microphone: 'denied',
+    screen: 'granted',
+    accessibility: 'granted',
+    microphone: 'granted',
   }),
   'glass:getElevenLabsKeyPresent': () => ({ present: false }),
   'glass:listTools': () => ({ ok: true, tools: [{ id: 'astra.desktop', effect: 'write', locked: true }] }),
-  'glass:getAuditLog': () => ({ ok: true, entries: [] }),
+  'glass:getAuditLog': () => ({
+    ok: true,
+    entries: [
+      {
+        id: 'astra.desktop',
+        action: 'pressControl',
+        source: 'live',
+        status: 'error',
+        outcome: 'failed',
+        reason: 'missing',
+        ts: '2026-12-22T16:00:00Z',
+        duration_ms: 142,
+      },
+      {
+        id: 'astra.desktop',
+        action: 'newTab',
+        provider: 'local',
+        status: 'ok',
+        verified: true,
+        ts: '2026-12-22T16:02:00Z',
+        duration_ms: 295,
+      },
+    ],
+  }),
+  'speech:vocabulary': (entries) => ({ ok: true, entries: entries || [] }),
+  'glass:privateApps': () => [
+    { name: 'Aside', id: 'at.studio.AsideBrowser' },
+    { name: 'Messages', id: 'com.apple.MobileSMS' },
+  ],
+  'glass:workflows': (change) => {
+    if (change) flows = workflows.change(flows, change);
+    return { items: flows, browsers: workflows.browsers };
+  },
+  'glass:shortcuts': (change) => ({ list: (shortcuts = diagnostics.changeShortcuts(shortcuts, change)) }),
+  'glass:readiness': () =>
+    diagnostics.readiness({
+      access: {
+        ax: true,
+        post: true,
+        microphone: 'granted',
+        screen: 'granted',
+        appPath: '/Applications/AstraOne.app',
+      },
+      options: prefs,
+      displays: prefs.displays,
+      validScope: true,
+      model: 'OpenRouter',
+      configured: true,
+      loaded: true,
+      frame: true,
+      servers: [],
+      version: prefs.version,
+      packaged: true,
+    }),
+  'glass:studio': (change) => {
+    if (change.action === 'remember') brief = change.text;
+    return {
+      models: [
+        { id: 'ollama', name: 'Ollama', model: 'qwen3-vl:8b' },
+        { id: 'lmstudio', name: 'LM Studio', model: 'Local' },
+      ],
+      sources: [],
+      state: { phase: 'idle', jobs: [], answer: '' },
+      memory: brief,
+    };
+  },
+  'glass:browserBridge': () => ({ enabled: false }),
   'glass:resizeToContent': () => ({ ok: true }),
   'glass:runBenchmark': async ({ id }) => {
+    if (id === 'suite')
+      return { ok: true, report: await require(path.join(root, 'src/main/suite.js')).run() };
     assert.equal(id, 'practice');
     const { runPractice } = require(path.join(root, 'src/main/practice.js'));
     return { ok: true, report: await runPractice() };
@@ -201,6 +276,14 @@ app
     await until('$("applyMacVoice").hidden');
     assert.equal(replyOptions.voice, 'av:mine');
     await shot('voice');
+    await run('$("speechTerms").open=true');
+    await until('!$("termForm").hidden');
+    await run(
+      '$("termHeard").value="blue rich";$("termReplacement").value="Blue Ridge";$("termForm").requestSubmit()',
+    );
+    await until('$("termList").textContent.includes("Blue Ridge")');
+    await shot('dictionary');
+    await run('$("speechTerms").open=false');
     await run('$("systemVoice").value="av:zoe";$("systemVoice").dispatchEvent(new Event("change"))');
     await shot('voice-preview');
     personal = 'denied';
@@ -213,15 +296,56 @@ app
     assert.equal(await run('$("systemVoice").value'), 'av:mine');
     for (const page of ['general', 'models', 'tools', 'privacy', 'mcp', 'agents', 'benchmark', 'about']) {
       await run('selectPage("' + page + '")');
+      if (page === 'tools') {
+        await run('$("runDoctor").click()');
+        await until('!$("doctorResults").hidden && $("auditList").textContent.includes("Control not found")');
+        assert.match(await run('$("activitySummary").textContent'), /1 verified/);
+      }
+      if (page === 'mcp') await run('$("pairPanel").open=true');
+      if (page === 'privacy') {
+        await until('$("privateApp").options.length>=2');
+        await run(
+          '$("privateMode").value="one";$("privateMode").dispatchEvent(new Event("change"));$("privateApp").value="at.studio.AsideBrowser";$("privateApp").dispatchEvent(new Event("change"))',
+        );
+      }
+      if (page === 'benchmark') {
+        await run('$("runSuite").click()');
+        await until('$("suiteScope").textContent.includes("1378 passed")');
+      }
       await shot(page);
     }
     await run('openSettings("workspace")');
     await until('$("profileApp").value==="Aside"');
     assert.equal(await run('$("profileApp").options.length'), profiles.listProfiles().length);
     await shot('workspace');
+    await run('$("agentStudio").open=true');
+    await until('$("reviewAgent").value==="lmstudio"');
+    await run(
+      '$("jobText").value="Prepare a launch checklist and point out any missing steps.";$("jobBrief").value="A desktop app for Mac.";$("saveBrief").click()',
+    );
+    await until('$("jobStatus").textContent==="Brief saved locally."');
+    assert.equal(brief, 'A desktop app for Mac.');
+    await shot('agents-workspace');
+    await run('$("eraseBrief").click();$("agentStudio").open=false');
+    await until('$("jobStatus").textContent==="Brief forgotten."');
     await run('$("profileApp").value="Pages";$("profileApp").dispatchEvent(new Event("change"))');
     assert.match(await run('$("profileExamples").textContent'), /Pages/);
     await run('selectPage("layout")');
+    await run(
+      '$("newShortcut").click();$("shortcutName").value="Fresh page";$("shortcutCommand").value="Open a blank document in Pages";$("shortcutForm").requestSubmit()',
+    );
+    await until('$("voiceShortcuts").textContent.includes("Fresh page")');
+    assert.equal(shortcuts[0].app, 'Pages');
+    await run(
+      '$("workflowNew").click();$("workflowName").value="New brief";$("workflowField").value="Project name";document.querySelector("#workflowSteps .row input").value="Summary";$("workflowEditor").requestSubmit()',
+    );
+    await until('$("workflowList").textContent.includes("New brief")');
+    await run(
+      '$("workflowNew").click();$("workflowName").value="Review";$("workflowField").value="City";document.querySelector("#workflowSteps .row input").value="Location";$("workflowName").dispatchEvent(new Event("input",{bubbles:true}))',
+    );
+    await shot('workflow');
+    await run('$("workflowCancel").click()');
+    await shot('shortcuts');
     await until('!$("suggestRoutine").hidden');
     await run('$("useSuggestion").click();$("routineName").value="Project"');
     assert.equal(await run('$("fieldLabel").value'), 'Project name');

@@ -12,7 +12,7 @@ function resolveChoice(text, items) {
   if (typeof text !== 'string' || text.length > 160) return;
   const value = normalize(text);
   if (!value) return;
-  if (/^(?:cancel|never mind|nevermind|stop)$/.test(value)) return null;
+  if (/^(?:cancel|never mind|nevermind|stop|hide (?:the )?numbers)$/.test(value)) return null;
   const ordinal = value.match(
     /^(?:(?:click|pick|choose|select) )?(?:the )?(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth)(?: one)?$/,
   );
@@ -51,7 +51,7 @@ function createChoices(emit) {
     return true;
   }
   function chooseControl(items, signal) {
-    if (signal.aborted || pending || items.length < 2 || items.length > 9) return Promise.resolve(null);
+    if (signal.aborted || pending || items.length < 1 || items.length > 9) return Promise.resolve(null);
     return new Promise((resolve) => {
       const id = randomUUID(),
         windows = [],

@@ -1,8 +1,26 @@
 'use strict';
 const { join } = require('node:path');
 const { app, ipcMain, utilityProcess, dialog } = require('electron');
+const vocabulary = require('./vocabulary');
 
 function setupSpeech({ available, getWindow, panic, emit, loadPrefs, savePrefs }) {
+  let terms = vocabulary.normalize(loadPrefs().speechVocabulary) || [];
+  ipcMain.handle('speech:vocabulary', (event, value) => {
+    const window = getWindow();
+    if (
+      !window?.isVisible() ||
+      event.sender !== window.webContents ||
+      event.senderFrame !== window.webContents.mainFrame
+    )
+      return { ok: false };
+    if (value !== undefined) {
+      const entries = vocabulary.normalize(value);
+      if (!entries) return { ok: false };
+      savePrefs({ ...loadPrefs(), speechVocabulary: entries });
+      terms = entries;
+    }
+    return { ok: true, entries: terms };
+  });
   let child,
     ready = false,
     session;
@@ -86,7 +104,7 @@ function setupSpeech({ available, getWindow, panic, emit, loadPrefs, savePrefs }
       if (message.type === 'ready') ready = true;
       if (message.type === 'stop') return panic();
       if (message.type === 'error') return fail(message.error);
-      notify(message);
+      notify(vocabulary.correct(message, terms));
     });
   });
   ipcMain.on('speech:input', (event, id, packet) => {
@@ -102,6 +120,6 @@ function setupSpeech({ available, getWindow, panic, emit, loadPrefs, savePrefs }
       child.postMessage(packet);
     if (['flush', 'extend'].includes(packet.type)) child.postMessage({ type: packet.type });
   });
-  return { stop };
+  return { stop, isReady: () => ready && !!child };
 }
 module.exports = { setupSpeech };

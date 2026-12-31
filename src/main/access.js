@@ -60,6 +60,6 @@ function createAccess({ app, systemPreferences: system, shell, native, loadPrefs
     }
     return status();
   }
-  return { handle, screenPermission, canControl };
+  return { handle, screenPermission, canControl, status };
 }
 module.exports = { createAccess, loadNative: () => require('./access.node') };

@@ -28,7 +28,7 @@ function change(next) {
 let early = false;
 function onPartial(text) {
   const prepared = prepareIntent(text, mode, shortName);
-  if (!early && mode === 'conversation' && text.trim()) {
+  if (!early && (mode === 'conversation' || mode === 'once') && text.trim() && prepared.holdMs > 0) {
     early = true;
     send({ type: 'prepare' });
   }

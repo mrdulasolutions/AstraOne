@@ -1004,6 +1004,19 @@ footer .primary {
 #systemOptions select {
   width: 100%;
 }
+#shortcutForm {display:grid; gap:10px; padding:14px;}
+#shortcutForm label {display:grid; gap:4px;}
+#shortcutForm input, #shortcutForm select {width:100%;}
+#voiceShortcuts .setting span, #doctorResults .setting span {flex:1; overflow-wrap:anywhere;}
+#doctorResults .setting, #voiceShortcuts .setting {gap:8px;}
+#doctorResults button[data-health='ok'], #auditList [data-status='verified'] {color:#047554;}
+#doctorResults button[data-health='warn'], #auditList [data-status='unverified'] {color:#9b4d00;}
+#auditList [data-status='failed'], #auditList [data-status='blocked'] {color:#b91c1c;}
+#auditList {padding:0;}
+#auditList .audit-row {display:flex; gap:10px; align-items:center; padding:9px 0; border-bottom:1px solid var(--edge);}
+#auditList .audit-id {font-size:12px; overflow-wrap:anywhere;}
+#auditList em {display:block; font-size:11px; color:var(--muted); font-style:normal; margin-top:2px;}
+#auditList .audit-status {font-weight:600; text-transform:capitalize;}
 #delegateForm label {
   display: grid;
   gap: 5px;

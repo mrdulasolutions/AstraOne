@@ -2,7 +2,9 @@
 
 [RC3 Settings](#rc3-settings) · [Menu bar](#menu-bar) · [Setup](#setup) · [Sharing](#sharing) · [Desktop actions](#desktop-actions) · [Aside routine](#aside-routine) · [Benchmark](#benchmark) · [Settings](#settings) · [Installer](#installer)
 
-[Try 1.1 RC3](https://github.com/mrdulasolutions/AstraOne/releases/tag/v1.1.0-rc.3) · [Download stable v1.0.0](https://github.com/mrdulasolutions/AstraOne/releases/tag/v1.0.0)
+**[See AstraOne 2.0 and all 11 current Settings tabs](v2.md)** · [Download the stable release](https://github.com/mrdulasolutions/AstraOne/releases/tag/v2.0.0)
+
+The gallery below includes earlier versions for comparison.
 
 ## RC3 Settings
 
@@ -17,7 +19,7 @@ All 11 tabs captured from the 1.1 RC3 interface. The examples use a disposable p
   <a href="screenshots/rc3/voice.png"><img src="screenshots/rc3/voice.png" width="48%" alt="AstraOne RC3 Voice settings"></a>
 </p>
 
-[Allow Personal Voice access](screenshots/rc3/voice-access.png) · [Preview before saving](screenshots/rc3/voice-preview.png) · [Setup guide](wiki/Connectors.md#personal-voice-in-11-rc3)
+[Allow Personal Voice access](screenshots/rc3/voice-access.png) · [Preview before saving](screenshots/rc3/voice-preview.png) · [Setup guide](wiki/Connectors.md#personal-voice-in-astraone)
 
 ### Models and Permissions
 

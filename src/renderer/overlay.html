@@ -277,6 +277,7 @@
             <h2>Privacy</h2>
             <h3>Screen access</h3>
             <div id="scopeHome"></div>
+            <div id="privateSharing"></div>
             <h3>What leaves your Mac</h3>
             <div class="group">
               <div class="setting">
@@ -284,7 +285,7 @@
               </div>
               <div class="setting">
                 <span
-                  >Text on screen<em>Apple Vision reads shared regions locally. A model or approved tool can request recognized text, including private details. Stop sharing before opening sensitive windows.</em></span>
+                  >Text on screen<em>Private app sharing disables OCR. Otherwise, Apple Vision reads shared regions locally. A model or approved tool can request recognized text, including private details. Stop sharing before opening sensitive windows.</em></span>
               </div>
               <div class="setting">
                 <span
@@ -297,7 +298,7 @@
               <div class="setting">
                 <span
                   >Conversation history<em
-                    >Up to eight recent messages stay in memory and accompany requests. Stop clears this
+                    >Up to eight recent messages stay in memory and accompany requests. Private app sharing omits this context. Stop clears this
                     history.</em
                   ></span
                 >
@@ -322,6 +323,14 @@
                 </p>
               </div>
               <button id="runPractice" aria-describedby="practiceScope">Run practice</button>
+            </div>
+            <div class="practiceChoice">
+              <div>
+                <strong>Command and targeting checks</strong>
+                <span>Offline</span>
+                <p id="suiteScope" role="status">Test spoken phrases, display layouts and control identity with simulated inputs. No desktop actions or API calls.</p>
+              </div>
+              <button id="runSuite" aria-describedby="suiteScope">Run checks</button>
             </div>
             <h3 class="benchmarkSimulation">Four simulated tasks</h3>
             <div class="benchmarkControls">
@@ -632,6 +641,7 @@
             </select>
             <div class="settingsOnly">
               <p>Starting multilingual or cloud dictation turns off hands-free listening.</p>
+              <div id="vocabulary"></div>
               <h2>Gemini Live</h2>
               <p>Live uses your Gemini key for voice and typed requests. End Live to return to your usual model.</p>
               <label>Live model<input id="liveModel" spellcheck="false" /></label>
@@ -767,18 +777,36 @@
               </details>
             </div>
             <div class="settingsOnly">
+              <div class="wsTitle"><strong>System check</strong><button id="runDoctor">Check this Mac</button></div>
+              <p id="doctorNote" role="status">Check permissions, displays and connected services locally. No recording or model calls.</p>
+              <div class="group" id="doctorResults" hidden></div>
+              <div class="group" id="deviceChecks">
+                <div class="setting">
+                  <span>Input level<em>Listen locally for 3 seconds. Nothing is saved or sent.</em>
+                    <meter id="micLevel" aria-label="Microphone input level" min="0" max="1" hidden></meter>
+                  </span>
+                  <button type="button" id="checkMicLevel">Test microphone</button>
+                </div>
+                <div class="setting">
+                  <span>Accessibility<em>Open a temporary AstraOne window and press its test button once.</em></span>
+                  <button type="button" id="checkOwnButton">Test button</button>
+                </div>
+              </div>
+              <p id="deviceResult" role="status"></p>
               <h2>Tool permissions</h2>
               <p>
                 Full Bypass overrides these prompts for your tasks until you turn it off or end the session.
               </p>
               <ul class="model-list" id="toolList"></ul>
-              <h2>Recent activity</h2>
+              <div class="wsTitle"><strong>Recent activity</strong><button id="refreshActivity">Refresh</button></div>
+              <p id="activitySummary"></p>
               <ul id="auditList"></ul>
             </div>
           </section>
           <section id="mcp" hidden>
             <h2>Connections</h2>
             <p>Connect an app, then ask Astra to use it. Review tools before registering them.</p>
+            <div id="browserPairing"></div>
             <div class="group" id="quickConnections">
               <div class="setting">
                 <span>Aside<em>Browser agent and browser tools via local MCP.</em></span
@@ -963,6 +991,7 @@
           </section>
           <section id="workspace" hidden>
             <h2>Workspace</h2>
+            <div id="studio"></div>
             <div class="group">
               <label class="setting"><span>Keep track of navigation
                 <em>For 30 seconds, say “A little more” or “Actually, the third tab” in the same window. A change of app or display ends the follow-up.</em></span>
@@ -1014,6 +1043,17 @@
               <p id="routineNote" role="status">Only the labels are saved on this Mac. Use standard voice or text.</p>
             </div>
             </details>
+            <div class="wsTitle"><strong>Voice shortcuts</strong><button id="newShortcut">New shortcut</button></div>
+            <p>Say “Run shortcut” and the name in the selected app. Use standard voice or type locally.</p>
+            <div id="voiceShortcuts" class="group" hidden></div>
+            <form id="shortcutForm" class="group" hidden>
+              <label>App<select id="shortcutApp"></select></label>
+              <label>Shortcut name<input id="shortcutName" required maxlength="36" placeholder="Fresh page" /></label>
+              <label>Local command<input id="shortcutCommand" required maxlength="160" placeholder="Open a blank document in Pages" /></label>
+              <div class="wsActions"><button type="button" id="cancelShortcut">Cancel</button><button class="primary">Save shortcut</button></div>
+            </form>
+            <p id="shortcutStatus" role="status"></p>
+            <div id="workflows"></div>
             <h3>Keyboard shortcuts</h3>
             <div class="shortcuts">
               <p>Send or redirect <kbd>Enter</kbd></p>
@@ -1084,6 +1124,12 @@
     <script src="../shared/commands.js"></script>
     <script src="workspace.js"></script>
     <script src="overlay.js"></script>
+    <script src="vocabulary.js"></script>
+    <script src="diagnostics.js"></script>
+    <script src="privateSharing.js"></script>
+    <script src="deviceChecks.js"></script>
+    <script src="workflows.js"></script>
+    <script src="studio.js"></script>
     <script src="updates.js"></script>
   </body>
 </html>

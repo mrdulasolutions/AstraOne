@@ -1,7 +1,7 @@
 {
   "name": "astraone",
   "productName": "AstraOne",
-  "version": "1.1.0-rc.3",
+  "version": "2.0.0",
   "private": true,
   "description": "The open-source, model-independent AI control layer for macOS.",
   "homepage": "https://mrdula.solutions",
@@ -23,6 +23,9 @@
     "dev": "electron .",
     "check:licenses": "node scripts/check-licenses.mjs",
     "test": "node --test tests/*.test.mjs",
+    "test:boot": "node scripts/boot-v2.cjs",
+    "test:paired": "node scripts/paired-smoke.cjs",
+    "benchmark:commands": "node scripts/benchmark-commands.cjs",
     "pack": "electron-builder --dir",
     "dist": "electron-builder",
     "dist:unsigned": "CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --config.mac.identity=null",
@@ -31,6 +34,7 @@
     "dist:x64": "electron-builder --mac --x64",
     "dist:universal": "electron-builder --mac --universal",
     "test:finder": "node scripts/finder-smoke.cjs",
+    "test:pages": "node scripts/pages-document-smoke.cjs",
     "test:aside": "ASTRA_LIVE_ASIDE=1 node --test tests/a2a-sdk.test.mjs",
     "benchmark:targets": "node scripts/benchmark-targets.cjs",
     "test:desktop": "electron scripts/smoke.cjs",
@@ -91,6 +95,10 @@
       "!**/*.map"
     ],
     "extraResources": [
+      {
+        "from": "extensions/astra-browser",
+        "to": "astra-browser"
+      },
       {
         "from": "LICENSE",
         "to": "LICENSE.txt"

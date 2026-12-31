@@ -183,7 +183,11 @@ function createAuditLog(opts = {}) {
     if (entry.id === 'astra.desktop' && entry.action &&
         require('./builtins/desktop').definitions.find(t => t.id === entry.id).jsonSchema.properties.action.enum.includes(entry.action))
       baseline.action = entry.action;
-    if (entry.error) baseline.error = String(entry.error).slice(0, 500);
+    if (entry.id === 'astra.desktop' || entry.id === 'astra.annotate') {
+      const { reason, classify } = require('../diagnostics');
+      baseline.outcome = classify(baseline);
+      if (baseline.status !== 'ok') baseline.reason = reason(entry.error);
+    } else if (entry.error) baseline.error = String(entry.error).slice(0, 500);
     if (redactionMode === 'redact' && args != null) {
       baseline.args = redactArgs(args);
     }

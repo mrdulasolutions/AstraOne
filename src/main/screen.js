@@ -21,6 +21,7 @@ function createScreen(id, provider, display, refresh) {
       if (signal.aborted || !(data instanceof ArrayBuffer) || data.byteLength > 3 * 1024 * 1024) return;
       const bytes = Buffer.from(data);
       if (bytes.length < 4 || bytes[0] !== 255 || bytes[1] !== 216) return;
+      this.lastReceived = Date.now();
       frames.emit('frame', bytes, capturedAt);
     },
     async next(abort) {

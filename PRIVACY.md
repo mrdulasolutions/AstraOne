@@ -2,6 +2,15 @@
 
 Opening the menu, sharing a screen, sending a request and joining a Live session are separate actions. Check the menu bar for sharing, microphone and bypass status. **⌘ Esc** ends the current session. Closing the popover leaves it running.
 
+## What changes in 2.0
+
+- **Private app sharing** filters one selected display on this Mac. It can show windows behind other windows. One-app mode includes windows of that app, including other documents. Exclusions include only eligible apps present when the session starts. Restart sharing after changing apps or displays. The selected provider can still receive filtered frames. Desktop control, OCR and tools are disabled in this mode.
+- **Browser pairing** uses an expiring code and a local loopback connection. The optional [extension](extensions/astra-browser/README.md) reads visible controls in the paired page. It receives requested labels and typed values. A website can save an edit without a Submit button. Pair only sites you trust. Screen sharing remains independent.
+- **Shortcuts, workflows and personal vocabulary** are stored in local preferences. Avoid secrets in names, corrections and commands. Workflows ask for a fresh field value each time. Spoken or typed values can still enter the target app, chat history or a Live session.
+- **Agent workspace** sends the task and current brief to both agents. An optional MCP read requires a separate confirmation before Astra calls the server and shares up to 1,600 characters of its text. The lead receives both responses for synthesis. No screen, chat history or desktop tools are attached. An A2A peer can process or keep its task independently. Stopping locally may leave a remote task running. Use Connections to check it.
+- A saved project brief uses Electron safeStorage on this Mac. Forget the brief to remove the stored copy. Clear the job separately to discard the visible output. Neither action deletes copies already sent to providers.
+- The system check runs locally. The microphone test measures level and the button test targets an AstraOne control. Desktop audit entries use fixed failure categories. The offline benchmark uses generated inputs. Provider benchmarks are separate.
+
 ## Where data goes
 
 | Feature | On this Mac | May leave the Mac |

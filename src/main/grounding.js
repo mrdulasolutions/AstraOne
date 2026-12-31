@@ -83,7 +83,20 @@ function shortlist(snapshot, bounds, query, limit = 48, app = snapshot.app) {
     if (section && matches && normalize(context) === section) relevance += 80;
     if (enabled === false) relevance -= 25;
     // Never pass values, selected document text, raw AX objects or global points.
-    rows.push({ relevance, control: { role, label, context, web, target, enabled, expanded, selected } });
+    rows.push({
+      relevance,
+      control: {
+        role,
+        label,
+        context,
+        web,
+        target,
+        enabled,
+        expanded,
+        selected,
+        ...(item.controlId && { controlId: item.controlId }),
+      },
+    });
   }
   rows.sort((a, b) => b.relevance - a.relevance);
   return {

@@ -13,7 +13,7 @@ Start with a text-only request. For a vision test, share a display containing a 
 
 ## Cerebras
 
-Cerebras and Benchmark are available in [AstraOne v1.0.0](https://github.com/mrdulasolutions/AstraOne/releases/tag/v1.0.0). [See the new controls](https://github.com/mrdulasolutions/AstraOne/blob/main/docs/screenshots.md#models).
+Cerebras and Benchmark are available in [AstraOne v2.0.0](https://github.com/mrdulasolutions/AstraOne/releases/tag/v2.0.0). [See the new controls](https://github.com/mrdulasolutions/AstraOne/blob/main/docs/screenshots.md#models).
 
 In **Models**, choose **Cerebras**, enter your key and check the connection to load your account’s model IDs. Save your choice. The default is `qwen-3.8-27b`. For screens use a vision model. `gpt-oss-120b` receives text and available tool results only, with coordinate actions disabled. See the [Cerebras model list](https://api.cerebras.ai/public/v1/models).
 
@@ -23,7 +23,9 @@ Open **Settings → Benchmark** and run **Local controls** for an offline baseli
 
 The simulated browser supplies text labels and checks the resulting state. The four simulated tasks do not use personal windows, audio, images or conversation history. Times include tool routing and network waits. This test does not measure speech recognition, visual targeting or physical mouse movement. Each run allows two model requests per task, eight total. Stopping cancels remaining work. Already sent requests may incur charges.
 
-**Run practice** uses an isolated Chromium window with generated page content. The 1.1 preview runs 30 scenarios twice. Browser tests use the accessibility tree and check the result on the page. Safeguards test when action should stop. Routing checks only how commands are interpreted. It uses no provider or system input. This measures the practice page only. It does not measure native Mac controls or speech quality.
+**Run checks** tests 652 command phrases, 576 generated display targets and 150 simulated interactions. A successful check can mean refusing an unsafe or stale target.
+
+**Run practice** uses an isolated Chromium window with generated page content. AstraOne runs 30 scenarios twice. Browser tests use the accessibility tree and check the result on the page. Safeguards test when action should stop. Routing checks only how commands are interpreted. It uses no provider or system input. This measures the practice page only. It does not measure native Mac controls or speech quality.
 
 **Last request** shows elapsed time to each stage of the latest standard voice or text request. The starting point is the detected speech endpoint when available, otherwise receipt of the request. Approval time appears separately. “Unverified” means the app received an input request but Astra could not confirm the change.
 
@@ -31,7 +33,7 @@ The simulated browser supplies text labels and checks the resulting state. The f
 
 ## Working without opening the menu
 
-- In a browser, try “Scroll down” followed by “A little more” or “The other way” within 30 seconds in 1.1. A follow-up applies only to recent local scrolling, zoom or tab navigation in the same window and session. Commands such as typing, pressing a button or closing a tab cannot be replayed this way.
+- In a browser, try “Scroll down” followed by “A little more” or “The other way” within 30 seconds. A follow-up applies only to recent local scrolling, zoom or tab navigation in the same window and session. Commands such as typing, pressing a button or closing a tab cannot be replayed this way.
 - In supported Chromium browsers Astra can manage tabs in a single existing background window. Bring the intended window forward if several are open. Opening a new window, keyboard input and other app actions can still change focus.
 - When several enabled buttons match, click a numbered marker within 15 seconds. With standard hands-free listening you can also say “Number two” or a unique section name. In Gemini Live, click the marker. A change of target cancels the press. Press **⌘ Esc** to stop.
 - To reuse a two-step request, open **Settings → Shortcuts → Aside routine**. Save the exact section and field label, for example **Summary** and **Project name**. With the page in front in Aside, say “Run routine with Blue Ridge” using standard voice. Astra presses **Show more** in Summary, checks the change, waits briefly for Project name, and fills it with Blue Ridge. It sends no submit command. The site may save changes automatically.
@@ -50,7 +52,7 @@ On rate limits, temporary service or network failures, or a 30-second initial ti
 - **Speak** uses the reply engine in Voice. Pick a macOS voice and speed for local playback, or select ElevenLabs to send answer text to its voice service. Try **Preview voice** and enable **Speak replies** for automatic playback.
 - **Gemini Live** requires a Gemini key even with another chat provider selected. Choose voice only or add the screen. Speak over a response or type a correction to interrupt. End Live before switching providers.
 
-## Personal Voice in 1.1 RC3
+## Personal Voice in AstraOne
 
 1. On a supported Apple silicon Mac running macOS 14 or later, finish creating a voice and allow apps to use it in [Apple’s Personal Voice settings](https://support.apple.com/en-gb/guide/mac-help/mchl4b5f02ec/27/mac/27). Apple limits Personal Voice to personal, noncommercial use.
 2. In AstraOne, open **Settings → Voice** and choose **macOS** for **Reply voice**. Select **Allow access** beside **Personal Voice** and respond to the macOS prompt.

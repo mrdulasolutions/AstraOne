@@ -25,6 +25,8 @@ function displayOptions() {
   }
   for (const b of document.querySelectorAll('[data-scope]')) {
     b.hidden = b.dataset.scope === 'picker' && !preferences.picker;
+    b.disabled = !!preferences.privateApp;
+    if (b.dataset.scope === 'primary') b.textContent = preferences.privateApp ? 'Filtered apps' : 'Entire screen';
     b.setAttribute(
       'aria-pressed',
       String(b.dataset.scope === (preferences.scope === 'all' ? 'primary' : preferences.scope)),
@@ -44,6 +46,10 @@ function displayOptions() {
   $('autoNote').textContent = picker
     ? 'The microphone listens locally. You choose a window each time you share.'
     : 'Once allowed, the display streams locally and Parakeet listens for your wake phrase. Your model receives frames with requests.';
+  if (preferences.privateApp) {
+    $('scopeNote').textContent = 'Private app filter on. Only permitted app windows appear. Desktop control is off.';
+    $('autoNote').textContent = 'Start private app sharing manually. Voice can still listen on launch.';
+  }
   $('version').textContent = 'Version ' + preferences.version;
 }
 async function changeOptions(changes) {
@@ -183,7 +189,7 @@ function renderDisplays() {
         'monitor',
       );
     });
-    if (screens.length > 1)
+    if (screens.length > 1 && !preferences.privateApp)
       screens.push(choice('all', 'All displays', screens.length + ' screens', 'panels-top-left'));
     if (missing) screens.push(new Option('Disconnected · Choose display', ''));
     setChoices(selector, screens, missing ? '' : all ? 'all' : String(preferences.displayId));
@@ -303,13 +309,18 @@ function discloseLive() {
   if (bypassEnabled && catalog.gemini?.hasKey)
     $('disclosureDetail').textContent =
       'Full Bypass continues with display sharing. Voice only or a window ends Bypass.';
-  $('privateChoice').hidden = !preferences.picker || preferences.scope === 'picker';
+  $('privateChoice').hidden = !!preferences.privateApp || !preferences.picker || preferences.scope === 'picker';
   $('agree').textContent =
     preferences.scope === 'picker'
       ? 'Voice + window'
       : preferences.scope === 'all'
         ? 'Voice + all displays'
         : 'Voice + display';
+  if (preferences.privateApp) {
+    $('agree').textContent = 'Voice + filtered apps';
+    if (catalog.gemini?.hasKey)
+      $('disclosureDetail').textContent = 'The private app filter applies to video. Desktop tools are off. Voice only skips video.';
+  }
   dialog.returnValue = 'cancel';
   dialog.showModal();
   updateMenu();

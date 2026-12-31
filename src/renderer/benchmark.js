@@ -7,6 +7,7 @@ function createBenchmarkPage(api) {
   const suggestions = createModelSuggestions(model, $('benchmarkSuggestions'), browse);
   suggestions.wire();
   const run = $('runBenchmark');
+  const suite = $('runSuite');
   const practice = $('runPractice');
   const cancel = $('cancelBenchmark');
   const status = $('benchmarkStatus');
@@ -21,7 +22,7 @@ function createBenchmarkPage(api) {
 
   function lock() {
     const busy = !!active;
-    provider.disabled = model.disabled = browse.disabled = practice.disabled = busy;
+    provider.disabled = model.disabled = browse.disabled = practice.disabled = suite.disabled = busy;
     $('benchmarkExample').hidden = busy || !results.hidden;
     run.hidden = busy;
     run.disabled = busy || (provider.value !== 'local' && !model.value.trim());
@@ -156,7 +157,9 @@ function createBenchmarkPage(api) {
     timing.replaceChildren();
     const ordered = windowTest ? rows.toSorted((a, b) => Number(a.passed) - Number(b.passed)) : rows;
     if (windowTest) practiceSummary(report, timing, ordered);
-    $('benchmarkRows').closest('table').tHead.rows[0].cells[3].textContent = windowTest ? 'Variants' : 'Calls';
+    $('benchmarkRows').closest('table').tHead.rows[0].cells[3].textContent = windowTest
+      ? 'Variants'
+      : 'Calls';
     $('benchmarkPassed').textContent = passed + ' / ' + total;
     $('benchmarkPassed').classList.toggle('perfect', passed === total);
     $('benchmarkMedian').textContent = untested === total ? '—' : time(medianMs);
@@ -200,9 +203,9 @@ function createBenchmarkPage(api) {
     );
   }
 
-  async function start(windowTest) {
+  async function start(windowTest, checks = false) {
     if (active || !available || (!windowTest && run.disabled)) return;
-    const id = windowTest ? 'practice' : provider.value;
+    const id = checks ? 'suite' : windowTest ? 'practice' : provider.value;
     const spec = windowTest ? { name: 'Practice window' } : available[id];
     const offline = windowTest || id === 'local';
     const modelId = offline ? '' : model.value.trim();
@@ -217,14 +220,31 @@ function createBenchmarkPage(api) {
     results.hidden = true;
     lock();
     cancel.focus();
+    if (checks) $('suiteScope').textContent = 'Checking simulated inputs…';
     message(
-      windowTest
-        ? 'Testing controls inside the hidden practice window…'
-        : 'Testing ' + spec.name + '…' + (offline ? '' : ' This may take up to 80 seconds.'),
+      checks
+        ? 'Running offline checks…'
+        : windowTest
+          ? 'Testing controls inside the hidden practice window…'
+          : 'Testing ' + spec.name + '…' + (offline ? '' : ' This may take up to 80 seconds.'),
     );
     try {
       const result = await api.runBenchmark({ id, model: modelId });
       if (task.cancelled || !available) return;
+      if (checks) {
+        const r = result?.report;
+        $('suiteScope').textContent = result?.ok
+          ? r.total +
+            ' passed · ' +
+            r.commands +
+            ' phrases · ' +
+            r.targets +
+            ' display targets · ' +
+            r.controls +
+            ' control checks. Simulated inputs only.'
+          : result?.error || 'Could not finish checks.';
+        return message(result?.ok ? 'Offline checks complete.' : $('suiteScope').textContent, !result?.ok);
+      }
       if (!result?.ok) return message(result?.error || 'The benchmark could not finish. Try again.', true);
       render(result.report, spec.name);
     } catch {
@@ -235,7 +255,9 @@ function createBenchmarkPage(api) {
       active = null;
       lock();
       if (available && task.cancelled) message('Test cancelled.');
-      if (available && focused) (windowTest ? practice : run).focus();
+      if (checks && $('suiteScope').textContent.startsWith('Checking'))
+        $('suiteScope').textContent = task.cancelled ? 'Checks cancelled.' : 'Checks stopped.';
+      if (available && focused) (checks ? suite : windowTest ? practice : run).focus();
     }
   }
 
@@ -259,6 +281,7 @@ function createBenchmarkPage(api) {
   model.addEventListener('input', lock);
   model.onchange = lock;
   run.onclick = () => start(false);
+  suite.onclick = () => start(true, true);
   practice.onclick = () => start(true);
   cancel.onclick = stop;
   $('benchmarkModels').onclick = () => selectPage('models');

@@ -4,12 +4,12 @@
 
 On an Apple silicon Mac, macOS may warn that an app or component running through Rosetta will stop working in macOS 28. Opening an Intel test copy can also trigger the warning. [Apple explains the change](https://support.apple.com/en-us/102527).
 
-1. Check **Apple menu → About This Mac**. If you see an Apple M-series chip, use the [Apple silicon DMG](https://github.com/mrdulasolutions/AstraOne/releases/download/v1.0.0/AstraOne-1.0.0-arm64.dmg).
+1. Check **Apple menu → About This Mac**. If you see an Apple M-series chip, use the [Apple silicon DMG](https://github.com/mrdulasolutions/AstraOne/releases/download/v2.0.0/AstraOne-2.0.0-arm64.dmg).
 2. In Finder, select **Applications → AstraOne** and press **⌘ I**. If Kind already says Apple silicon and you opened an Intel copy elsewhere, quit that copy and use the one in Applications.
 3. If Kind says Intel on an M-series Mac, quit AstraOne, drag the Apple silicon copy into Applications, choose **Replace** and open it there. Keep your existing settings.
 4. If the warning returns when opening only the Apple silicon copy, [report the version, Mac chip and exact alert](https://github.com/mrdulasolutions/AstraOne/issues/new/choose). Leave out keys and personal information.
 
-On a Mac with an Intel processor, use the [Intel installer](https://github.com/mrdulasolutions/AstraOne/releases/download/v1.0.0/AstraOne-1.0.0-x64.dmg).
+On a Mac with an Intel processor, use the [Intel installer](https://github.com/mrdulasolutions/AstraOne/releases/download/v2.0.0/AstraOne-2.0.0-x64.dmg).
 
 ## Screen Recording says allowed but sharing never starts
 

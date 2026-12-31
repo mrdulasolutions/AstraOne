@@ -144,7 +144,7 @@ async function control(args, bundle, signal, beforePress, area, choose) {
       verified,
       message: verified
         ? args.action === 'pressControl'
-          ? 'Pressed “' + args.label + '”. The control changed.'
+          ? 'Pressed “' + args.label + '”. A related state change was verified.'
           : args.label
             ? 'The field now contains the requested text.'
             : 'Text inserted and verified.'
@@ -159,4 +159,61 @@ async function control(args, bundle, signal, beforePress, area, choose) {
     void worker.terminate();
   }
 }
-module.exports = { control, warmUp };
+// Prepare and sample on the same isolated worker. Native AX references and
+// numeric state stay there. No keystrokes, document text or screenshots cross.
+async function prepareReadback(request, signal) {
+  signal.throwIfAborted();
+  const gate = new Int32Array(new SharedArrayBuffer(4));
+  const worker = new Worker(
+    `const {workerData:w,parentPort}=require('node:worker_threads');
+     const ready=()=>{
+       parentPort.postMessage('ready');
+       Atomics.wait(w.gate,0,0,500);
+       return Atomics.load(w.gate,0)===1;
+     };
+     const r=w.request;
+     const result=require(w.path).prepareReadback(
+       r.action, r.x, r.y, r.amount, r.target, r.area, ready, w.gate
+     );
+     parentPort.postMessage(result===true);`,
+    { eval: true, workerData: { path: nativePath(), request, gate } },
+  );
+  const ready = Promise.withResolvers();
+  const done = Promise.withResolvers();
+  let closed = false;
+  function close() {
+    if (closed) return;
+    closed = true;
+    clearTimeout(timer);
+    signal.removeEventListener('abort', close);
+    Atomics.store(gate, 0, -1);
+    Atomics.notify(gate, 0);
+    ready.resolve(false);
+    done.resolve(false);
+    void worker.terminate();
+  }
+  let timer = setTimeout(close, 220);
+  worker.on('message', (value) => {
+    if (value === 'ready') {
+      clearTimeout(timer);
+      timer = setTimeout(close, 550);
+      ready.resolve(true);
+    } else {
+      done.resolve(value === true);
+      close();
+    }
+  });
+  worker.once('error', close);
+  worker.once('exit', close);
+  signal.addEventListener('abort', close, { once: true });
+  if (!(await ready.promise)) return null;
+  return {
+    confirm() {
+      release(gate, 1);
+      return done.promise;
+    },
+    close,
+  };
+}
+
+module.exports = { control, warmUp, prepareReadback };

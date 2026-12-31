@@ -32,6 +32,8 @@
 
 const { changesView, instructions, inputKey } = require('../grounding');
 const desktopTools = require('../desktopTools');
+const { numberRequest } = require('../numbers');
+const { pairedRequest } = require('../browserBridge');
 const desktop = require('../tools/builtins/desktop');
 const { decodeIdFromOpenAI } = require('../tools/registry.js');
 
@@ -104,27 +106,30 @@ function createRouter(deps) {
       else userSignal.addEventListener('abort', () => controller.abort(), { once: true });
     }
 
-    const command = deps.plan?.(opts.prompt);
+    const numbered = deps.numbered && numberRequest(opts.prompt);
+    const paired = deps.paired && pairedRequest(opts.prompt);
+    const command = numbered || paired ? { action: paired ? 'paired' : 'numbers' } : deps.plan?.(opts.prompt);
     opts.trace?.routed(!!command);
     const steps = Array.isArray(command) ? command : [command];
-    // Only the trusted local parser can return a sequence. Validate both
-    // operations before the first approval. Models cannot queue a workflow.
+    // Only the trusted workflow compiler may extend the two-step routine.
+    // Validate the entire plan before the first approval.
+    const workflow = Array.isArray(command) && require('../workflows').isCompiled(command);
     if (Array.isArray(command)) {
       if (
-        steps.length !== 2 ||
-        steps[0]?.action !== 'pressControl' ||
-        steps[1]?.action !== 'fillField' ||
-        !steps[0].app ||
-        steps[0].app !== steps[1].app ||
-        !steps[1].label ||
-        !steps.every((s) => s.webOnly === true)
+        steps.length < 2 || steps.length > (workflow ? 6 : 2) || steps.length > maxIterations ||
+        !steps[0]?.app ||
+        !steps.slice(0,-1).every(s => s?.action === 'pressControl') ||
+        steps.at(-1)?.action !== 'fillField' || !steps.at(-1).label ||
+        !steps.every((s) => s.webOnly === true && s.app === steps[0].app)
       )
         throw Error('Unsupported local workflow.');
       for (const step of steps) desktop.validate('astra.desktop', step);
     }
-    if (command && (opts.control === false || opts.screen?.viewOnly))
+    if (command && (opts.control === false || opts.screen?.viewOnly || deps.privateMode?.()))
       throw Error('Desktop actions are off. Leave Guide mode and view-only sharing to control an app.');
-    const assertTarget = command && deps.bindLocal?.(opts.prompt, command);
+    const assertTarget = command && !numbered && !paired && deps.bindLocal?.(opts.prompt, command);
+    if (workflow && (typeof assertTarget !== 'function' || !deps.checkSequenceTarget))
+      throw Error('Cannot verify the workflow window.');
     let providerId = opts.providerId || 'openrouter';
     let model = opts.model;
     let provider = providers[providerId];
@@ -164,6 +169,7 @@ function createRouter(deps) {
     timer.unref?.();
     const textOnly = () => !command && provider.supportsImages?.(model) === false;
     const allowed = (t) => {
+      if (opts.screen?.private || deps.privateMode?.()) return false;
       if (opts.screen?.viewOnly && (t.id === 'astra.desktop' || t.id === 'astra.annotate')) return false;
       if ((!opts.screen || textOnly()) && t.id === 'astra.annotate') return false;
       return opts.control !== false || (t.id !== 'astra.desktop' && t.effect === 'read');
@@ -177,6 +183,7 @@ function createRouter(deps) {
     });
     let needsSnapshot = true;
     const canObserve = () =>
+      !opts.screen?.private && !deps.privateMode?.() &&
       opts.screen &&
       !opts.screen.viewOnly &&
       opts.control !== false &&
@@ -283,12 +290,20 @@ function createRouter(deps) {
     const localResults = [];
     const sameTarget = () => deps.checkSequenceTarget?.(steps[0].app);
     const stoppedSequence = () =>
-      finish(localResults.join(' ') + ' The target changed. I stopped before filling the field.', 2, true);
+      finish(localResults.join(' ') + ' The target changed. I stopped before filling the field.', localResults.length + 1, true);
     const uncertain = new Set();
     inFlight = { runId, controller };
     emit('tool:event', { runId, phase: 'thinking' });
 
     try {
+      if (numbered || paired) {
+        controller.signal.throwIfAborted();
+        const result = paired
+          ? await deps.paired(opts.prompt, controller.signal, opts.trace)
+          : await deps.numbered(numbered, controller.signal, opts.trace);
+        controller.signal.throwIfAborted();
+        return { ...finish(result.text, 1, result.needsAttention), localOnly: true };
+      }
       for (let iter = 0; iter < maxIterations; iter++) {
         if (controller.signal.aborted) throw new Error('agent cancelled');
         if (Date.now() > deadline) throw new Error('agent wall-clock budget exceeded');
@@ -598,7 +613,7 @@ function createRouter(deps) {
             });
             if (command) {
               if (steps.length === 1) deps.didLocal?.(tc.arguments, result);
-              else if (verified && iter === steps.length - 1) deps.didWorkflow?.(steps, opts.prompt);
+              else if (!workflow && verified && iter === steps.length - 1) deps.didWorkflow?.(steps, opts.prompt);
               localResults.push(verified ? result.message : 'Unverified · ' + result.message);
               if (iter + 1 < steps.length) {
                 if (verified) continue;
@@ -647,6 +662,7 @@ function createRouter(deps) {
       throw new Error(`agent exceeded iteration cap (${maxIterations})`);
     } finally {
       clearTimeout(timer);
+      deps.clearControls?.();
       inFlight = null;
     }
   }

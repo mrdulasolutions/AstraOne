@@ -297,7 +297,7 @@ const feed = createScreenFeed((on, reason) => {
   $('screenBar').hidden = !on || (feed.ready && !feed.viewOnly);
   $('screenLabel').textContent = feed.ready
     ? feed.viewOnly
-      ? 'Live · View only. Allow Screen Recording in Permissions for desktop control.'
+      ? preferences.privateApp ? 'Private app filter · View only' : 'Live · View only. Allow Screen Recording in Permissions for desktop control.'
       : 'Live · Selected display shared with ' + catalog[activeProvider]?.name + ' on each turn'
     : 'Starting screen share…';
   $('screen').querySelector('span').textContent = on ? 'Stop sharing' : 'Share screen';
@@ -343,6 +343,7 @@ function selectPage(page) {
   updateMenu();
   guide.watch();
   if (page === 'workspace' || page === 'layout') void workspacePage.refresh();
+  if (page === 'layout') void shortcutPage.refresh();
   if (page === 'tools') {
     void loadTools();
     void loadAuditLog();
@@ -352,6 +353,7 @@ function selectPage(page) {
     void updateConnections();
   } else $('agentToken').value = '';
   if (page === 'agents') void loadAcpStatus();
+  if (page === 'privacy') void privateSharing.refresh();
   if (page === 'voice' && !wizard())
     api.getElevenLabsKeyPresent().then((k) => {
       if (k.present) void loadVoices(false);
@@ -505,6 +507,7 @@ function renderMode(grant) {
     guide: 'AstraOne can point things out without taking control.',
     bypass: 'All enabled tools run without approval, including inspection and MCP. Press ⌘ Esc to stop.',
   }[mode];
+  if (preferences.privateApp) $('modeHelp').textContent = 'View only while private app sharing is enabled.';
   $('quickHelp').textContent = $('modeHelp').textContent;
   $('mode').classList.toggle('bypass', !!grant);
   $('bypassBar').hidden = !grant;
@@ -549,7 +552,7 @@ const live = createLive({
         : !share
           ? 'Microphone only'
           : viewOnly
-            ? 'Microphone + window · View only'
+            ? preferences.privateApp ? 'Microphone + filtered apps · View only' : 'Microphone + window · View only'
             : preferences.scope === 'all'
               ? 'Microphone + all displays'
               : 'Microphone + ' + displayName();
@@ -594,9 +597,10 @@ const live = createLive({
 
 api.onChoosing((value) => {
   choosing = value;
-  if (value) setReply('Choose a numbered button (1–' + value.count + ') or cancel.');
+  if (value) setReply(value.count === 1 ? 'Say “Click one” or cancel.' : 'Say “Click one” through “Click ' + value.count + '” or cancel.');
   updateMenu();
 });
+const pairedPageRequest = text => /\bpaired (?:page|tab)\b/i.test(text);
 async function send(spoken, endpoint) {
   const voice = typeof spoken === 'string';
   const prompt = voice ? spoken.trim() : $('prompt').value.trim();
@@ -611,6 +615,8 @@ async function send(spoken, endpoint) {
     return;
   }
   if (switchingDisplay) return setReply('Wait for the selected display to connect.');
+  if ((live.active || !localCommands) && pairedPageRequest(prompt))
+    return noteIssue('Use standard voice or text for a paired browser page.');
   if (choosing) {
     const choice = choosing;
     if (await api.pickControl(choice.id, prompt)) {
@@ -618,9 +624,17 @@ async function send(spoken, endpoint) {
         $('prompt').value = '';
         syncPromptSize();
       }
-    } else if (choosing === choice) setReply('Choose 1–' + choice.count + ' or cancel.');
+    } else if (choosing === choice) setReply('Choose a visible number or say “Hide numbers.”');
     return;
   }
+  if (
+    desktopCommands.workflowRequest(prompt) &&
+    (live.active || !localCommands || !(await api.canPlan(prompt)))
+  ) return noteIssue('Use standard voice or text with the workflow browser in front. Check the name and value in Shortcuts.');
+  if (
+    desktopCommands.shortcutRequest(prompt) &&
+    (live.active || !localCommands || !(await api.canPlan(prompt)))
+  ) return noteIssue('Use standard voice or text with the saved app in front. Check the name in Shortcuts.');
   if (
     desktopCommands.routineRequest(prompt) &&
     (live.active || !localCommands || !(await api.canPlan(prompt)))
@@ -639,7 +653,7 @@ async function send(spoken, endpoint) {
   const spec = catalog[activeProvider];
   const localCommand =
     localCommands &&
-    (desktopCommands.helpRequest(prompt) || desktopCommands.plan(prompt) ||
+    (pairedPageRequest(prompt) || desktopCommands.workflowRequest(prompt) || desktopCommands.shortcutRequest(prompt) || desktopCommands.helpRequest(prompt) || desktopCommands.plan(prompt) ||
       ((!spec?.hasKey || (feed.active && !feed.ready)) && (await api.canPlan(prompt))));
   if (!localCommand && !spec?.cli && !spec?.local && !spec?.hasKey) {
     if (!compact()) openSettings();
@@ -661,7 +675,7 @@ async function send(spoken, endpoint) {
   const context = historyTurns.slice(boundary);
   if (previous) {
     context.push(
-      { role: 'user', content: task, localOnly: desktopCommands.routineRequest(task) || /\bfill\b/i.test(task) },
+      { role: 'user', content: task, localOnly: pairedPageRequest(task) || desktopCommands.workflowRequest(task) || desktopCommands.shortcutRequest(task) || desktopCommands.routineRequest(task) || /\bfill\b/i.test(task) },
       {
         role: 'assistant',
         content: 'Interrupted. Earlier actions may already have completed. Follow the latest instruction.',
@@ -789,6 +803,7 @@ function connect() {
   for (const b of document.querySelectorAll('[data-mode]'))
     b.onclick = async () => {
       if (authorizing || mode === b.dataset.mode) return;
+      if (preferences.privateApp) return setReply('Turn off the private app filter in Privacy to change control mode.');
       if (b.dataset.mode === 'bypass' && (feed.viewOnly || preferences.scope === 'picker'))
         return setReply('Choose Full display under Privacy before enabling desktop control.');
       authorizing = true;
@@ -941,7 +956,7 @@ function connect() {
     clearAnswer();
     captionSide = '';
     speech.stop();
-    void live.start(choice !== 'voice', mode !== 'guide', feed.id);
+    void live.start(choice !== 'voice', mode !== 'guide' && !preferences.privateApp, feed.id);
   };
   $('endLive').onclick = endLiveManually;
   $('btnPanic').onclick = () => api.panic();
@@ -1771,12 +1786,19 @@ async function loadAuditLog() {
   const list = $('auditList');
   if (!list) return;
   const r = await window.glass.getAuditLog(20);
+  $('activitySummary').textContent='';
   if (!r?.ok || !r.entries?.length) {
     list.innerHTML = '<li class="model-empty">No tool calls yet.</li>';
     return;
   }
   // Show newest first.
   const entries = [...r.entries].reverse();
+  const desktop = entries.filter(e=>e.id==='astra.desktop');
+  const proved = desktop.filter(e=>e.verified===true).length;
+  const uncertain = desktop.filter(e=>e.verified===false).length;
+  const failed = desktop.filter(e=>e.status!=='ok').length;
+  if(desktop.length) $('activitySummary').textContent=desktop.length+' desktop calls · '+proved+' verified · '+uncertain+' unverified · '+failed+' stopped or failed';
+  const reasons={missing:'Control not found',scope:'Check display scope',permission:'Check access',protected:'Protected control',ambiguous:'Multiple matches',changed:'Target changed',timeout:'Timed out',cancelled:'Cancelled',invalid:'Invalid request',uncertain:'Check before repeating',failed:'Action failed'};
   list.innerHTML = entries
     .map((e) => {
       let ts;
@@ -1785,10 +1807,14 @@ async function loadAuditLog() {
       } catch {
         ts = '—';
       }
+      const label = String(e.action || e.id || '').replace(/([a-z])([A-Z])/g,'$1 $2');
+      const outcome=e.outcome || (e.verified===true?'verified':e.verified===false?'unverified':e.status==='ok'?'completed':e.status);
+      const hint = e.reason && Object.hasOwn(reasons,e.reason) ? reasons[e.reason] : outcome==='unverified'?'Check before repeating':'';
+      const route = e.source==='live'?'Live':e.provider==='local'?'Local':e.provider||e.source||'';
       return `<li class="audit-row">
       <span class="audit-ts">${escapeHtml(ts)}</span>
-      <span class="audit-id">${escapeHtml(e.id || '')}</span>
-      <span class="audit-status" data-status="${escapeHtml(e.status || '')}">${escapeHtml(e.status || '')} · ${Math.round(e.duration_ms || 0)}ms</span>
+      <span class="audit-id">${escapeHtml(label)}<em>${escapeHtml([route,hint].filter(Boolean).join(' · '))}</em></span>
+      <span class="audit-status" data-status="${escapeHtml(outcome||'')}">${escapeHtml(outcome||'')} · ${Math.round(e.duration_ms || 0)}ms</span>
     </li>`;
     })
     .join('');
@@ -2300,13 +2326,13 @@ function updateMenu(openSize = null) {
   $('contextText').textContent = live.active
     ? live.ready
       ? live.sharing
-        ? (live.viewOnly ? 'Window' : displayName()) + ' → Google'
+        ? (live.viewOnly ? (preferences.privateApp ? 'Filtered apps' : 'Window') : displayName()) + ' → Google'
         : 'Mic → Google'
       : 'Gemini Live setup'
     : sharing
       ? feed.ready
         ? feed.viewOnly
-          ? 'Selected view on request'
+          ? preferences.privateApp ? 'Filtered apps on request' : 'Selected view on request'
           : preferences.scope === 'all'
             ? 'All displays shared on request'
             : displayName() + ' on request'
@@ -2483,7 +2509,7 @@ function setupVoice() {
 }
 
 const guide = createAccessGuide({
-  pickerMode: () => preferences.scope === 'picker',
+  pickerMode: () => !!preferences.privateApp || preferences.scope === 'picker',
   $,
   api,
   fail: setReply,
@@ -2500,7 +2526,7 @@ const guide = createAccessGuide({
   start(key, test = false) {
     if (switchingDisplay || job || pendingApproval || live.active || micRecorder) return;
     if (key === 'screen') {
-      if (preferences.scope === 'picker') return;
+      if (preferences.privateApp || preferences.scope === 'picker') return;
       if (
         preferences.scope === 'all'
           ? !preferences.allReady

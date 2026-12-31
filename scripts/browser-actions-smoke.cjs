@@ -199,6 +199,7 @@ async function suite(display, layout) {
     bounds: () => shared,
     displayArea: () => (single ? shared : null),
     windowAnchor: binding.windowAnchor,
+    prepareReadback: load('main/tools/builtins/controls.js').prepareReadback,
     covered: () => false,
     pointerEvent: binding.pointerEvent,
     driver: () => require('@nut-tree-fork/libnut/dist/import_libnut').libnut,

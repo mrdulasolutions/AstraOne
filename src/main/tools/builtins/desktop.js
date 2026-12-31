@@ -135,7 +135,18 @@ const definitions = [
 function validate(id, args) {
   const mark = id === 'astra.annotate';
   const a = args?.action;
+  // Local requests only. Keep this action out of provider schemas and require
+  // the foreground window pin from bindLocal at dispatch.
+  if (id === 'astra.desktop' && a === 'formatSelection') {
+    if (args.app !== 'Pages' || !['bold', 'italic', 'underline'].includes(args.style) ||
+        Object.keys(args).some((key) => !['action', 'app', 'style'].includes(key)))
+      throw Error('Choose bold, italic or underline for the current Pages selection.');
+    return;
+  }
   if (!(mark ? marks : actions).includes(a)) throw new Error('Unknown action');
+  if (args.controlId !== undefined &&
+      (a !== 'pressControl' || !args.app || typeof args.controlId !== 'string' || !/^c_[A-Za-z0-9_-]{12}$/.test(args.controlId)))
+    throw Error('Use the control ID from the latest inspection with its exact button label.');
   const validName = (v) =>
     typeof v === 'string' && !!v.trim() && v.length <= 120 && !/[\x00-\x1f\x7f]/.test(v);
   if (a === 'inspect' && args.context === undefined) {
@@ -287,6 +298,8 @@ function closesTab(args) {
 }
 function preview(args) {
   validate('astra.desktop', args);
+  if (args.action === 'formatSelection')
+    return 'Check the current Pages selection and apply ' + args.style + ' only if missing.';
   if (args.action === 'openFolder') return 'Open folder ' + args.path + ' in Finder.';
   if (args.action === 'revealItem') return 'Select ' + args.path + ' in Finder.';
   if (args.action === 'findFiles')
@@ -406,8 +419,15 @@ function tabScope(env, args) {
   return { area, options: { background: args.background === true, scopeCurrent } };
 }
 
+function readView(env, signal, id, area) {
+  const read = env.readControls || inspect;
+  return env.controlMap ? env.controlMap.observe(read, signal, id, area) : read(signal, id, area);
+}
+
 async function execute(args, env, signal, bypass = false, allowChoice = false, trace) {
   validate('astra.desktop', args);
+  if (args.controlId && !env.recheck)
+    throw Error('No matching observation. Inspect the window again.');
   if (bypass && env.grantSignal) signal = AbortSignal.any([signal, env.grantSignal()]);
   signal.throwIfAborted();
   env.assertTarget?.();
@@ -471,11 +491,13 @@ async function execute(args, env, signal, bypass = false, allowChoice = false, t
   const namedPress = args.action === 'pressControl';
   let visual = namedPress ? null : begin(point);
   const beforePress =
-    namedPress && (env.actionPointer || trace || env.assertTarget)
+    namedPress && (env.actionPointer || trace || env.assertTarget || env.expectedCenter)
       ? async (center) => {
           signal.throwIfAborted();
           const area = env.displayArea?.();
           if (area && !inside(area, center)) throw Error('That button is outside the selected display.');
+          if (env.expectedCenter && (center.x !== env.expectedCenter.x || center.y !== env.expectedCenter.y))
+            throw Error('The numbered control moved. Show numbers again. No press was sent.');
           trace?.mark('Target ready');
           visual = begin(center);
           if (visual) await visual.landed;
@@ -517,6 +539,10 @@ async function dispatch(args, env, signal, bypass, point, target, beforePress, a
   const lostFocus = () => args.app && !env.applications.isFront(args.app);
   if (!env.access())
     throw new Error('Allow Accessibility in System Settings → Privacy & Security, then retry.');
+  if (args.action === 'formatSelection') {
+    checkWindow(env, 'Pages');
+    return require('./formatSelection').formatSelection(args.style, env, signal);
+  }
   if (targeted.includes(args.action)) {
     if (args.app) await env.applications.activate(args.app, signal);
     else if (!bypass || env.focused()) {
@@ -531,7 +557,7 @@ async function dispatch(args, env, signal, bypass, point, target, beforePress, a
     if (args.action === 'inspect') {
       const id = resolveApp(args.app)?.id || env.currentApp?.();
       const observedApp = foreground(id) || { id };
-      const snapshot = await (env.readControls || inspect)(signal, id, env.displayArea?.());
+      const snapshot = await readView(env, signal, id, env.displayArea?.());
       signal.throwIfAborted();
       if (lostFocus()) throw Error('The target app lost focus. Inspection stopped.');
       checkWindow(env, args.app);
@@ -556,61 +582,93 @@ async function dispatch(args, env, signal, bypass, point, target, beforePress, a
       (args.action === 'type' && env.applications?.control)
     ) {
       if (!env.applications?.control) throw Error('Accessibility controls require macOS.');
-      const choose = allowChoice === true && args.action === 'pressControl' ? env.chooseControl : undefined;
+      if (env.recheck) await env.recheck(env.readControls || inspect, signal, env.displayArea?.());
+      const choose = !env.expectedCenter && allowChoice === true && args.action === 'pressControl'
+        ? env.chooseControl : undefined;
       env.assertTarget?.();
       return env.applications.control(args, signal, beforePress, env.displayArea?.(), choose);
     }
   }
-  const driver = point && env.pointerEvent ? null : env.driver();
-  signal.throwIfAborted();
-  if (args.action === 'type') {
-    const target = driver.getActiveWindow();
-    if (!target) throw new Error('Focus a window first.');
-    driver.setKeyboardDelay(5);
-    for (const ch of args.text) {
-      signal.throwIfAborted();
-      if (lostFocus() || env.focused() || driver.getActiveWindow() !== target)
-        throw new Error('Typing stopped because focus changed.');
+  const canSelect = args.action === 'key' && args.key === 'a' &&
+    args.modifiers?.length === 1 && args.modifiers[0] === 'cmd';
+  const observePoint = env.pointerEvent && (args.action === 'click' || args.action === 'scroll');
+  // Collect only a baseline for eligible operations. An unsupported target
+  // keeps the normal unverified result. A readback can never dispatch input.
+  const probe = env.prepareReadback && (observePoint || canSelect)
+    ? await env.prepareReadback({
+        action: canSelect ? 'selectAll' : args.action,
+        x: point?.x || 0, y: point?.y || 0, amount: args.amount || 0,
+        target: target || '', area: env.displayArea?.(),
+      }, signal)
+    : null;
+  const confirm = async () => {
+    if (!probe || !(await probe.confirm())) return false;
+    signal.throwIfAborted();
+    env.assertTarget?.();
+    if (!env.access() || lostFocus() || (canSelect && env.focused())) return false;
+    if (point) {
+      const now = position(args, env.bounds());
+      return now.x === point.x && now.y === point.y && !env.covered(now);
+    }
+    checkWindow(env, args.app);
+    return true;
+  };
+  try {
+    const driver = point && env.pointerEvent ? null : env.driver();
+    signal.throwIfAborted();
+    if (args.action === 'type') {
+      const target = driver.getActiveWindow();
+      if (!target) throw new Error('Focus a window first.');
+      driver.setKeyboardDelay(5);
+      for (const ch of args.text) {
+        signal.throwIfAborted();
+        if (lostFocus() || env.focused() || driver.getActiveWindow() !== target)
+          throw new Error('Typing stopped because focus changed.');
+        checkWindow(env, args.app);
+        env.assertTarget?.();
+        driver.typeString(ch);
+        await pause(5, null, { signal });
+      }
+    } else if (args.action === 'key') {
+      if (lostFocus() || (canSelect && env.focused())) throw Error('The target app lost focus. No key was sent.');
       checkWindow(env, args.app);
       env.assertTarget?.();
-      driver.typeString(ch);
-      await pause(5, null, { signal });
+      if (args.modifiers?.length) driver.keyTap(args.key, args.modifiers);
+      else driver.keyTap(args.key);
+    } else {
+      const p = position(args, env.bounds());
+      if (p.x !== point.x || p.y !== point.y) throw Error('The display changed. No input was sent.');
+      if (env.covered(p)) throw new Error('Move AstraOne away from the target and retry.');
+      env.assertTarget?.();
+      if (env.pointerEvent) {
+        env.pointerEvent(p.x, p.y, target, args.action, args.amount || 0);
+        return { dispatched: args.action, verified: await confirm() };
+      }
+      const native = env.toNative(p);
+      driver.moveMouse(native.x, native.y);
+      if (env.cursor) {
+        const actual = env.cursor();
+        if (Math.hypot(actual.x - p.x, actual.y - p.y) > 3)
+          throw Error('Pointer did not reach the selected display target. No click or scroll was sent.');
+      }
+      if (args.action === 'scroll') driver.scrollMouse(0, args.amount);
+      if (args.action.endsWith('Click') || args.action === 'click') {
+        driver.mouseClick(args.action === 'rightClick' ? 'right' : 'left', args.action === 'doubleClick');
+      }
     }
-  } else if (args.action === 'key') {
-    if (lostFocus()) throw Error('The target app lost focus. No key was sent.');
-    checkWindow(env, args.app);
-    env.assertTarget?.();
-    if (args.modifiers?.length) driver.keyTap(args.key, args.modifiers);
-    else driver.keyTap(args.key);
-  } else {
-    const p = position(args, env.bounds());
-    if (p.x !== point.x || p.y !== point.y) throw Error('The display changed. No input was sent.');
-    if (env.covered(p)) throw new Error('Move AstraOne away from the target and retry.');
-    env.assertTarget?.();
-    if (env.pointerEvent) {
-      env.pointerEvent(p.x, p.y, target, args.action, args.amount || 0);
-      return { dispatched: args.action, verified: false };
-    }
-    const native = env.toNative(p);
-    driver.moveMouse(native.x, native.y);
-    if (env.cursor) {
-      const actual = env.cursor();
-      if (Math.hypot(actual.x - p.x, actual.y - p.y) > 3)
-        throw Error('Pointer did not reach the selected display target. No click or scroll was sent.');
-    }
-    if (args.action === 'scroll') driver.scrollMouse(0, args.amount);
-    if (args.action.endsWith('Click') || args.action === 'click') {
-      driver.mouseClick(args.action === 'rightClick' ? 'right' : 'left', args.action === 'doubleClick');
-    }
+    if (canSelect && await confirm())
+      return { dispatched: 'key', verified: true, message: 'All text in the focused field is selected.' };
+    if (args.action === 'key')
+      return {
+        dispatched: 'key',
+        verified: false,
+        message:
+          'Sent the shortcut' + (args.app ? ' to ' + args.app : '') + '. Check the result before repeating.',
+      };
+    return { dispatched: args.action, verified: false };
+  } finally {
+    probe?.close();
   }
-  if (args.action === 'key')
-    return {
-      dispatched: 'key',
-      verified: false,
-      message:
-        'Sent the shortcut' + (args.app ? ' to ' + args.app : '') + '. Check the result before repeating.',
-    };
-  return { dispatched: args.action, verified: false };
 }
 
 // A menu can remember a previous bundle while it has focus. Confirm the real
@@ -672,7 +730,7 @@ async function observeForeground(env, signal, intent) {
     const cancelled = new Promise((resolve) => {
       stop.addEventListener('abort', () => resolve(null), { once: true });
     });
-    const snapshot = await Promise.race([(env.readControls || inspect)(stop, app.id, scope.area), cancelled]);
+    const snapshot = await Promise.race([readView(env, stop, app.id, scope.area), cancelled]);
     if (stop.aborted || !Array.isArray(snapshot?.controls)) return null;
     if (!isDeepStrictEqual(before, targetScope(env, app, true))) return null;
     const ranked = shortlist(snapshot, before.area || before.bounds, intent, 12, app);
@@ -717,8 +775,7 @@ async function withAppContext(args, result, env, signal, intent) {
     await pause(160, null, { signal });
     if (!current()) return result;
     checkWindow(env, name);
-    const read = env.readControls || inspect;
-    const snapshot = await read(signal, app.id, env.displayArea?.());
+    const snapshot = await readView(env, signal, app.id, env.displayArea?.());
     if (!current()) return result;
     checkWindow(env, name);
     return {
@@ -750,9 +807,24 @@ function register(registry, env) {
     renderPreview: preview,
     handler: (
       args,
-      { signal, bypass, hasScreen, contextual, intent, allowChoice, trace, afterAction, assertTarget },
+      { signal, bypass, hasScreen, contextual, intent, allowChoice, trace, afterAction, assertTarget, expectedCenter, external },
     ) => {
-      const targetEnv = assertTarget ? { ...env, assertTarget } : env;
+      // IDs are local to this client. MCP cannot inspect or redeem them.
+      if (args?.action === 'formatSelection' && (external || !assertTarget))
+        throw Error('Formatting requires a pinned local Pages request.');
+      const controlMap = external ? null : env.controlMap;
+      let targetEnv = external ? { ...env, controlMap: null } : env;
+      if (args?.controlId !== undefined) {
+        if (!controlMap) throw Error('This client has no control observation.');
+        const pin = controlMap.take(args);
+        targetEnv = { ...targetEnv, ...pin, assertTarget() { assertTarget?.(); pin.assertTarget(); } };
+      } else {
+        if (args?.action !== 'inspect') env.controlMap?.clear();
+        if (assertTarget || expectedCenter)
+          targetEnv = { ...targetEnv, ...(assertTarget && { assertTarget }), expectedCenter };
+      }
+      if (expectedCenter && args?.action !== 'pressControl')
+        throw Error('Numbered targets require a named press.');
       if (
         !hasScreen &&
         ['inspectText', 'locateText', 'move', 'click', 'rightClick', 'doubleClick', 'scroll'].includes(

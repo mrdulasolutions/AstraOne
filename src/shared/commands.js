@@ -87,9 +87,29 @@ const desktopCommands = (() => {
   function literal(value) {
     return value.trim().replace(/^(?:"(.+)"|“(.+)”)$/, (_, straight, curved) => straight || curved);
   }
+  function childItem(verb, raw, location) {
+    const base = folder(location);
+    const spoken = raw.replace(/^(?:the|my) /i, '');
+    const named = spoken.match(/^(?:folder|directory) (?:called|named) (.+)$/i);
+    const name = literal(named ? named[1] : spoken.replace(/ (?:folder|directory)$/i, '')).trim();
+    if (
+      !base || !name ||
+      /[/:;"“”]|^\.{1,2}$|\b(?:then|afterwards|and (?:open|click|delete|run|move|type|send|close))\b/i.test(name)
+    )
+      return null;
+    const open = /^(?:open(?: up)?|go to)$/i.test(verb);
+    return { action: open ? 'openFolder' : 'revealItem', path: base + '/' + name };
+  }
   function direct(line) {
     line = line.replace(/^open up /i, 'open ');
     const inFinder = line.replace(/ in (?:the )?finder$/i, '');
+    // Preserve case and quotes. A second location or instruction cannot be
+    // treated as part of the name of a single item.
+    const first = inFinder.match(/^(?:on|in|from|inside) (.+?),? (open(?: up)?|go to|show|reveal|select) (.+)$/i);
+    if (first) {
+      if (compound.test(literal(first[3])) || /\b(?:on|in|from|under|inside)\b/i.test(first[3])) return null;
+      return childItem(first[2], first[3], first[1]);
+    }
     const go = inFinder.match(/^go to (.+)$/i);
     if (go && folder(go[1])) return { action: 'openFolder', path: folder(go[1]) };
     // A spoken location is separate from the literal item name. Only accept
@@ -98,16 +118,7 @@ const desktopCommands = (() => {
     if (reveal) {
       const item = literal(reveal[2]);
       const nested = reveal[2].match(/^(.+) (?:in|on|inside|under|from) (.+)$/i);
-      if (nested) {
-        const base = folder(nested[2]);
-        const spoken = nested[1].replace(/^(?:the|my) /i, '');
-        const named = spoken.match(/^(?:folder|directory) (?:called|named) (.+)$/i);
-        const name = literal(named ? named[1] : spoken.replace(/ (?:folder|directory)$/i, '')).trim();
-        if (!base || !name || /[/:;"“”]|^\.{1,2}$|\b(?:then|afterwards|and (?:open|click|delete|run|move|type|send|close))\b/i.test(name))
-          return;
-        const open = /^(?:open|go to)$/i.test(reveal[1]);
-        return { action: open ? 'openFolder' : 'revealItem', path: base + '/' + name };
-      }
+      if (nested) return childItem(reveal[1], nested[1], nested[2]);
       if (/^go to$/i.test(reveal[1])) return;
       const path = folder(item);
       if (path && (line !== inFinder || / folder$/i.test(item) || !resolve(item)))
@@ -168,7 +179,7 @@ const desktopCommands = (() => {
   ];
   const documentKeys = [...format, find, ...editing];
   const textAdvice =
-    'Check the document and selection first. Cmd+B/I/U toggle bold, italic and underline. Verify the style before and after. Never repeat an unverified toggle.';
+    'Check the document and selection. Cmd+B/I/U toggle bold, italic and underline. Verify style before and after. Skip an already correct style and never repeat an unverified toggle.';
   skill(
     ['Pages'],
     'For one blank document use newDocument once and verify the editor opened. ' + textAdvice,
@@ -258,12 +269,23 @@ const desktopCommands = (() => {
     }
     const keys = skills.get(target?.name)?.keys;
     if (!keys?.length) return;
+    // A desired style needs a selection readback, never a blind toggle.
+    if (target.name === 'Pages' && target.id === frontId) {
+      const request = line.match(
+        /^(?:make (?:the )?(?:selected text|selection) (bold|italic|underlined)|(bold|italicize|underline) (?:the )?(?:selected text|selection))$/,
+      );
+      if (request) {
+        const style = (request[1] || request[2]).replace('italicize', 'italic').replace('underlined', 'underline');
+        return { action: 'formatSelection', app: 'Pages', style };
+      }
+    }
     if (line.startsWith('toggle ')) {
       const cells = ['Numbers', 'Microsoft Excel'].includes(target.name);
       const selection = cells
         ? / (?:on|for) (?:the )?(?:selection|selected text|selected cells?)$/
         : / (?:on|for) (?:the )?(?:selection|selected text)$/;
       line = line.replace(selection, '');
+      line = line.replace(/^(toggle (?:bold|italic|italics|underline)) (?:formatting|style)$/, '$1');
     }
     for (const [pattern, key, modifiers = ['cmd']] of keys)
       if (pattern.test(line)) return { action: 'key', app: target.name, key, modifiers: [...modifiers] };
@@ -342,10 +364,14 @@ const desktopCommands = (() => {
   // correction must not become a fresh request to a model.
   function continuation(prompt) {
     const line = requestText(prompt).toLowerCase();
-    const correction = line.replace(/^(?:(?:no|actually|sorry)[, ]+)?(?:i meant |make that )?/, '');
+    const correction = line.replace(
+      /^(?:(?:no|actually|sorry|correction|rather)[, ]+)?(?:i meant |make that |i mean |i wanted )?/,
+      '',
+    );
     if (correction !== line) {
-      const tab = tabPosition(correction.replace(/ one$/, ' tab')) ||
-        tabPosition(correction.replace(/^the /, '') + ' tab');
+      const position = correction.replace(/ instead$/, '');
+      const tab = tabPosition(position.replace(/ one$/, ' tab')) ||
+        tabPosition(position.replace(/^the /, '') + ' tab');
       if (tab) return { tab };
       if (/^(?:scroll )?(?:up|down)(?: a little)?$|^zoom (?:in|out)$/.test(correction))
         return { direction: correction };
@@ -353,8 +379,10 @@ const desktopCommands = (() => {
     if (/^(?:(?:the )?(?:other way|opposite direction)|again|once more|one more time|do (?:that|it) again|(?:scroll )?(?:(?:a little|a bit|a little bit|some) )?(?:more|further))$/.test(correction))
       return { repeat: correction };
   }
+  const backgroundSuffix =
+    /(?:,? (?:in the background|without switching (?:apps|applications)|without taking focus)|,? (?:and keep me|while i (?:stay|keep typing|keep working)) in (.+))$/i;
   function backgroundRequest(prompt) {
-    return / (?:in the background|without switching apps)$/i.test(requestText(prompt));
+    return backgroundSuffix.test(requestText(prompt).replace(/(?:,? for me)?(?:,? please)?$/i, ''));
   }
   function helpRequest(prompt) {
     return /^(?:what can (?:i|you) do (?:here|in this app)|show (?:me )?(?:the )?(?:app shortcuts|commands for this app))$/i.test(requestText(prompt));
@@ -385,6 +413,13 @@ const desktopCommands = (() => {
       }
     }
     line = line.replace(/^open up /, 'open ');
+    const browserTab = line.match(/^(?:switch|change|set) (.+?) to ((?:the )?(?:tab .+|.+ tab))$/);
+    if (browserTab && line === original) {
+      const browser = aliases.get(browserTab[1]);
+      const tab = tabPosition(browserTab[2]);
+      if (browser?.browser === 'chromium' && tab)
+        return { action: 'selectTab', app: browser.name, tab };
+    }
     const named = line.match(
       /^(?:(?:open|create|make|add|start) (?:a |one )?)?(?:new |blank |another )?(.+?) tab$/,
     );
@@ -449,6 +484,29 @@ const desktopCommands = (() => {
   const plusLabel = /^(?:plus(?: sign| symbol)?|[+＋➕])(?: icon)?$/iu;
   function browserAction(line, frontId) {
     const current = foreground(frontId);
+    // "The tab I'm looking at" is intentionally foreground-only. A named
+    // background browser must use "the active tab in <app>" instead.
+    if (
+      current?.browser === 'chromium' &&
+      /^(?:close|shut|get rid of) (?:this tab|the (?:current|active) tab|the tab (?:i am|i['’]m) (?:looking at|on|using))$/.test(line)
+    )
+      return { action: 'closeTab', app: current.name };
+    if (current) {
+      const add = line.match(/^(?:hit|click|press|tap)(?: on)? (?:the )?(?:little |small )?(\S+(?: (?:sign|symbol))?)(?: (?:button|icon))?$/);
+      if (add && plusLabel.test(add[1])) return { action: 'pressControl', label: '+', app: current.name };
+    }
+    // Preserve the heading for disclosures. Do not infer which group to
+    // expand from an open-ended request such as "the rest of the results".
+    const disclosure = line.match(
+      /^(?:click|press|tap)(?: on)? (?:the )?(show more|show less|see more|read more)(?: button)? (?:in|under|within|beneath) (?:the )?(.+?) section(?: in (.+))?$/,
+    );
+    if (disclosure) {
+      const app = disclosure[3] ? aliases.get(disclosure[3]) : current;
+      const context = exactName(disclosure[2]);
+      if (app?.browser && context)
+        return { action: 'pressControl', app: app.name, label: disclosure[1], context, webOnly: true };
+      return null;
+    }
     const scoped = line.match(
       /^(?:click|press|tap)(?: on)? (?:the )?(.+?)(?: (?:button|link|control))? (?:under|beneath|within) (?:the )?(.+?)(?: in (.+))?$/,
     );
@@ -597,10 +655,14 @@ const desktopCommands = (() => {
         return null;
     }
     if (backgroundRequest(prompt)) {
-      const base = command.replace(/ (?:in the background|without switching apps)$/, '');
+      const constraint = command.match(backgroundSuffix);
+      if (!constraint) return null;
+      const stay = constraint[1] && aliases.get(constraint[1]);
+      if (constraint[1] && (!stay || stay.id !== frontId)) return null;
+      const base = command.slice(0, constraint.index);
       // Deliberately omit frontId. Only an explicit browser name is valid.
       const action = navigation(base) || browserAction(base);
-      if (['newTab', 'selectTab', 'closeTab'].includes(action?.action) &&
+      if (['newTab', 'selectTab', 'closeTab'].includes(action?.action) && action.app !== stay?.name &&
           resolve(action.app)?.browser === 'chromium') return { ...action, background: true };
       return null;
     }
@@ -631,6 +693,56 @@ const desktopCommands = (() => {
     const target = resolve(match?.[1].replace(/^(?:the|my) /, ''));
     return target ? { action: 'activateApp', app: target.name } : null;
   }
+  // A phrase is only invoked with "Run shortcut", in the chosen foreground
+  // app. Re-parse saved commands locally on every use. Never relay stored
+  // command text to a provider or use it as text to type into an application.
+  function shortcutApps() {
+    return [...skills.keys()];
+  }
+  function shortcutRequest(prompt) {
+    return /^run (?:the )?shortcut\b/i.test(requestText(prompt));
+  }
+  function workflowRequest(prompt) {
+    return typeof prompt === 'string' &&
+      /^(?:(?:hey )?astra[,!.]? )?(?:(?:can|could|would) you )?(?:please )?run (?:the )?workflow\b/i.test(prompt.trim());
+  }
+  function shortcutSettings(value) {
+    if (typeof value?.app !== 'string' || typeof value.phrase !== 'string' || typeof value.command !== 'string')
+      return null;
+    const app = aliases.get(value.app.trim().toLowerCase());
+    if (!skills.has(app?.name) || /[\x00-\x1f\x7f\u2028\u2029]/.test(value.phrase + value.command)) return null;
+    const phrase = value.phrase.trim().replace(/ +/g, ' ');
+    const command = value.command.trim();
+    if (
+      !/^[\p{L}\d][\p{L}\d '’-]{0,35}$/u.test(phrase) ||
+      /\b(?:stop|cancel|run|shortcut|then|and|or|unless|password|passcode|token|secret|pin)\b/i.test(phrase) ||
+      command.length > 160 || continuation(command) || backgroundRequest(command) ||
+      /\b(?:password|passcode|api key|secret|token|credential|pin)\b/i.test(command)
+    )
+      return null;
+    const action = plan(command, app.id);
+    if (!action || (action.app && action.app !== app.name)) return null;
+    const folder = app.name === 'Finder' && action.action === 'openFolder' &&
+      Object.values(folders).some(base => action.path === base || (
+        action.path.startsWith(base + '/') && /^[\p{L}\d][\p{L}\d ._'’-]*$/u.test(action.path.slice(base.length + 1))
+      ));
+    const disclosure = action.action === 'pressControl' && action.webOnly &&
+      /^(?:show more|show less)$/.test(action.label) && exactName(action.context || '');
+    const safeKey = action.action === 'key' && !['z', 'n'].includes(action.key);
+    if (!folder && !disclosure && !safeKey && !['newTab', 'selectTab', 'newDocument'].includes(action.action))
+      return null;
+    return { app: app.name, phrase, command };
+  }
+  function planShortcut(prompt, frontId, shortcuts) {
+    const app = catalogIds.get(frontId);
+    if (!app || !Array.isArray(shortcuts) || !shortcutRequest(prompt)) return null;
+    const phrase = requestText(prompt).replace(/^run (?:the )?shortcut /i, '').replace(/ +/g, ' ').toLowerCase();
+    const matches = shortcuts.slice(0, 24).map(shortcutSettings).filter(
+      item => item?.app === app.name && item.phrase.toLowerCase() === phrase,
+    );
+    return matches.length === 1 ? plan(matches[0].command, frontId) : null;
+  }
+
   // A saved routine is an explicit pair of labels. Its value is supplied at
   // invocation, never retained in preferences or interpreted as another step.
   function routineSettings(value) {
@@ -683,6 +795,11 @@ const desktopCommands = (() => {
     backgroundRequest,
     helpRequest,
     foreground,
+    shortcutApps,
+    workflowRequest,
+    shortcutRequest,
+    shortcutSettings,
+    planShortcut,
     setInstalledApps,
     skillFor,
     routineSettings,

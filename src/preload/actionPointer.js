@@ -25,7 +25,26 @@ function caption({ action, app, direction }, phase) {
     revealItem: ['Showing item', 'Revealed'],
     findFiles: ['Searching', 'Search started'],
   };
-  if (phase === 'verified' && action === 'pressControl') return 'Pressed' + (app ? ' · ' + app : '');
+  const verified = {
+    click: 'Click verified',
+    doubleClick: 'Double-click verified',
+    rightClick: 'Right-click verified',
+    key: 'Shortcut verified',
+    scroll: 'Scrolled ' + direction,
+    pressControl: 'Pressed',
+    fillField: 'Field updated',
+    type: 'Text inserted',
+  };
+  if (phase === 'verified' && Object.hasOwn(verified, action))
+    return verified[action] + (app ? ' · ' + app : '');
+  // Never present an unconfirmed operation as a completed one.
+  if (
+    phase === 'sent' &&
+    ['newDocument', 'selectTab', 'closeTab', 'newTab', 'activateApp', 'openFolder', 'revealItem'].includes(
+      action,
+    )
+  )
+    return 'Check result' + (app ? ' · ' + app : '');
   const text =
     phase === 'failed'
       ? 'Couldn’t confirm'

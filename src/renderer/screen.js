@@ -18,6 +18,13 @@ async function openTrack(s, active, stop, bridge) {
     const setup = await bridge.prepareDisplay(id, retry);
     if (!active()) return;
     if (setup.error) throw Error(setup.error);
+    if (setup.private) {
+      // Main owns the filtered stream. This renderer never opens a display
+      // track, sees app pixels or sends an OCR crop for private sessions.
+      s.viewOnly = true;
+      if (!(await bridge.displayReady(id))) throw Error('Private sharing stopped.');
+      return { private: true };
+    }
     if (setup.picker && s.automatic)
       throw Error('Direct screen access is unavailable. Reopen AstraOne from Permissions.');
     s.viewOnly = setup.picker;
@@ -195,6 +202,11 @@ async function streamDisplay(s, active, send, stop, interval, bridge) {
   do {
     const input = await openTrack(s, active, stop, bridge);
     if (!input || !active()) return;
+    if (input.private) {
+      clearTimeout(s.startup);
+      s.hasVideo = true;
+      return;
+    }
     inputs.push(input);
   } while (inputs.length < (s.layout?.displays.length || 1));
   const layout = s.layout;
@@ -324,6 +336,10 @@ function createScreenFeed(changed, bridge = window.glass) {
         250,
         bridge,
       );
+      if (current === s && s.hasVideo) {
+        s.ready = true;
+        changed(true);
+      }
     } catch (e) {
       if (current === s) stop('Could not share the display. ' + e.message);
     }

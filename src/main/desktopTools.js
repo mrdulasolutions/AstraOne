@@ -9,6 +9,11 @@ const base = desktop.definitions.find((t) => t.id === 'astra.desktop').jsonSchem
 const named = ['app', 'label', 'context', 'webOnly'];
 function alias(name, action, description, fields, required) {
   const properties = Object.fromEntries(fields.map((k) => [k, base.properties[k]]));
+  if (action === 'pressControl')
+    properties.controlId = {
+      type: 'string',
+      description: 'Copy controlId from the latest inspection if provided. Never reuse or invent one.',
+    };
   const parametersJsonSchema = { type: 'object', properties, required, additionalProperties: false };
   return { action, declaration: { name: 'astra_' + name, description, parametersJsonSchema } };
 }
@@ -46,7 +51,7 @@ const declarations = aliases.map((a) => a.declaration);
 const byName = new Map(aliases.map((a) => [a.declaration.name, a]));
 const isAlias = (name) => byName.has(name);
 const instructions =
-  'Use one change per turn. Prefer astra_press_button with the exact label and section, astra_fill_field with label and text (skip the focus click), and astra_select_tab for tab positions. Use astra_inspect_app only when needed. Do not guess coordinates for a named control. A tool error is never success.';
+  'Use one change per turn. Include the newest controlId when present. Never reuse one. Prefer astra_press_button with the exact label and section, astra_fill_field with label and text (skip the focus click), and astra_select_tab for tab positions. Use astra_inspect_app only when needed. Do not guess coordinates for a named control. A tool error is never success.';
 
 const pixelActions = ['inspectText', 'locateText', 'move', 'scroll', 'rightClick', 'click', 'doubleClick'];
 const needsPixels = (action) => pixelActions.includes(action);
@@ -66,9 +71,7 @@ function toolsFor(tools, anthropic, shared) {
   const schema = anthropic ? desktopSpec.input_schema : desktopSpec.function.parameters;
   if (!schema?.properties?.action?.enum) return tools;
   const hidden = new Set(['pressControl', 'fillField', 'inspect', 'selectTab']);
-  if (!shared)
-    for (const k of pixelActions)
-      hidden.add(k);
+  if (!shared) for (const k of pixelActions) hidden.add(k);
   const properties = {
     ...schema.properties,
     action: {

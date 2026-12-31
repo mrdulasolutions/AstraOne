@@ -102,3 +102,14 @@
   font-weight: 550;
   cursor: pointer;
 }
+.projectPanel {background:var(--surface,#f5f6fa); margin:12px 0; border:1px solid var(--edge); border-radius:12px; padding:13px 15px;}
+.projectPanel summary {font-size:13px; font-weight:600; cursor:pointer;}
+.projectPanel summary span {font-weight:400;color:var(--muted);float:right;font-size:12px;}
+.projectPanel label {display:grid;gap:4px; margin:10px 0; min-width:0;}
+.projectPanel select, .projectPanel textarea {width:100%; min-width:0;}
+.projectPanel textarea {resize:vertical; border-radius:8px; background:white; color:inherit; font:inherit; border:1px solid var(--edge); padding:9px;}
+.projectPanel .wsActions {margin:10px 0;}
+#jobResults p {white-space:pre-wrap;overflow-wrap:anywhere;color:inherit;user-select:text;}
+#jobResults details {padding:7px 0;}
+#jobDisclosure, #pairStatus {overflow-wrap:anywhere;}
+#bridgeCode {font-family:monospace;user-select:text;}

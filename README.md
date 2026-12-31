@@ -29,21 +29,23 @@ Everyday commands can run locally. For tasks that need a model, choose OpenAI, C
 
 ### Download for macOS
 
-**[Download v1.0.0 for Apple silicon](https://github.com/mrdulasolutions/AstraOne/releases/download/v1.0.0/AstraOne-1.0.0-arm64.dmg)** · [Download for Intel Macs](https://github.com/mrdulasolutions/AstraOne/releases/download/v1.0.0/AstraOne-1.0.0-x64.dmg) · [Release notes and checksums](https://github.com/mrdulasolutions/AstraOne/releases/tag/v1.0.0)
+**[Download v2.0.0 for Apple silicon](https://github.com/mrdulasolutions/AstraOne/releases/download/v2.0.0/AstraOne-2.0.0-arm64.dmg)** · [Download for Intel Macs](https://github.com/mrdulasolutions/AstraOne/releases/download/v2.0.0/AstraOne-2.0.0-x64.dmg) · [Release notes and checksums](https://github.com/mrdulasolutions/AstraOne/releases/tag/v2.0.0)
 
 Both installers are signed and notarized. Open **Apple menu → About This Mac** and look for **Chip** or **Processor**. Choose Apple silicon for any Apple M-series chip. [Seeing a macOS 28 compatibility warning?](docs/wiki/FAQ.md#why-does-macos-say-an-update-is-required)
 
-## Try AstraOne 1.1 RC3
+## What you can do in 2.0
 
-Keep writing in Pages and say **“Select the second tab in Aside without switching apps.”** Ask **“What can I do here?”** to explore 16 app guides. Save the steps you repeat in a browser and supply a different value each time.
+**“Hey Astra, show numbers.”** Pick a visible control by number, even if you don’t know what the app calls it. Astra checks the window, display and target again before acting.
 
-Say **“Hey Astra”** and watch the cursor pulse as Astra listens. Prefer to hear a reply? On supported Macs, preview your own Apple Personal Voice before choosing it for local playback.
+**“Run workflow Brief with Blue Ridge.”** Teach Astra which sections to open and which field to fill in your browser. Give it a new project name every time. Keep the final submission in your hands.
 
-[Download the 1.1 RC3 prerelease](https://github.com/mrdulasolutions/AstraOne/releases/tag/v1.1.0-rc.3) · [Tour all 11 Settings tabs](docs/screenshots.md#rc3-settings) · [Try the new commands](docs/v1.1-plan.md#try-the-local-candidate)
+**Keep writing while Astra works.** Pair a trusted browser tab for background actions, or give a draft and an independent review to two models in Workspace. Choose exactly which project notes they receive.
+
+[Tour all 11 Settings tabs](docs/v2.md) · [Pair a browser tab](extensions/astra-browser/README.md) · [See what stays on your Mac](PRIVACY.md)
 
 <p align="center">
-  <a href="docs/screenshots/rc3/workspace.png"><img src="docs/screenshots/rc3/workspace.png" width="48%" alt="Explore commands for Aside in Workspace"></a>
-  <a href="docs/screenshots/rc3/routines.png"><img src="docs/screenshots/rc3/routines.png" width="48%" alt="Reuse a browser routine with a new project name"></a>
+  <a href="docs/screenshots/v2/workflow.png"><img src="docs/screenshots/v2/workflow.png" width="48%" alt="Build a browser workflow under Shortcuts"></a>
+  <a href="docs/screenshots/v2/agents-workspace.png"><img src="docs/screenshots/v2/agents-workspace.png" width="48%" alt="Choose a lead and a reviewer in Agent workspace"></a>
 </p>
 
 ## One command, two matching buttons
@@ -154,10 +156,10 @@ Model support for images and tools varies. [Compare providers](docs/wiki/Connect
 
 ## Try Astra before giving it a real task
 
-Open **Settings → Benchmark → Run practice**. Version 1.0 tries 16 requests in an isolated Chromium window. The [1.1 preview](docs/v1.1-plan.md#read-the-benchmark) runs 74 requests across 30 scenarios. Watch how it handles duplicate buttons, delayed fields, disabled controls and focus changes. No microphone, personal windows or model credits are involved.
+Start in **Settings → Benchmark**. **Run checks** tests 1,378 simulated phrases, display targets and control decisions offline. **Run practice** exercises 30 scenarios twice in a hidden Chromium window. See how Astra handles duplicates, delayed fields and focus changes without using the microphone, your windows or model credits.
 
 <p align="center">
-  <a href="docs/screenshots.md#benchmark"><img src="docs/screenshots/practice.png" width="490" alt="Practice results for eight paired scenarios, with verification times and zero model calls"></a>
+  <a href="docs/screenshots.md#benchmark"><img src="docs/screenshots/v2/practice.png" width="490" alt="Practice results for 30 scenarios, with verification times and zero model calls"></a>
 </p>
 
 The score describes the practice page. For everyday tasks, expand **Last request** to see where the time went. To compare a provider with local commands, run the separate [four-task benchmark](docs/wiki/Connectors.md#compare-tasks). Hosted runs may incur charges.
@@ -196,6 +198,9 @@ npm start
 ```sh
 npm run check
 npm run benchmark:targets
+npm run benchmark:commands
+npm run test:boot
+npm run test:paired
 ```
 
 Interactive Electron tests can take focus and move test windows between displays. Run them when the desktop is free. See the [testing guide](DEVELOPER.md).

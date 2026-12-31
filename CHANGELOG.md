@@ -1,10 +1,20 @@
 # Changelog
 
+## [2.0.0](https://github.com/mrdulasolutions/AstraOne/releases/tag/v2.0.0) · Stable
+
+- Say “Show numbers” to choose a control. Astra checks the active window, selected display and target again before input. More desktop operations report whether the result was verified.
+- Teach local speech a name, save a voice shortcut or build a browser workflow with up to five expandable sections and a fresh field value.
+- Pair a trusted Chromium page for background control. The optional [extension](extensions/astra-browser/README.md) limits access to one active tab.
+- Share one app or exclude apps on one display using a view-only stream. Apply the filter before starting a new share.
+- Run draft and review in parallel. Add an optional encrypted project brief, an A2A reviewer or text from a confirmed MCP read.
+- Check permissions and recent actions, run 1,378 offline checks or practice 30 scenarios in a hidden window.
+- Includes Personal Voice, app guides and browser routines from the 1.1 preview. See the [2.0 tour and limitations](docs/v2.md).
+
 ## [1.1.0-rc.3](https://github.com/mrdulasolutions/AstraOne/releases/tag/v1.1.0-rc.3) · Prerelease
 
 The first public 1.1 preview includes the changes from both local candidates below.
 
-- Use Apple Personal Voice for spoken replies on supported Macs after granting access. [Set it up](docs/wiki/Connectors.md#personal-voice-in-11-rc3).
+- Use Apple Personal Voice for spoken replies on supported Macs after granting access. [Set it up](docs/wiki/Connectors.md#personal-voice-in-astraone).
 - Preview a Mac voice before saving it. AstraOne combines the native voice list with older installed voices and flags a missing selection if you revoke access.
 - [Tour all 11 Settings tabs](docs/screenshots.md#rc3-settings), including Workspace, browser routines and offline practice.
 

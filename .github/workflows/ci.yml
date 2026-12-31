@@ -54,3 +54,6 @@ jobs:
           npm run test:practice
           npm run test:workspace
           npm run benchmark:targets
+          npm run benchmark:commands
+          npm run test:paired
+          npm run test:boot

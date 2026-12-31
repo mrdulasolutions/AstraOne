@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "AstraOne · Paired page",
+  "description": "Connect one tab to AstraOne on this Mac. Stop or navigate away to disconnect.",
+  "version": "2.0.0",
+  "minimum_chrome_version": "116",
+  "permissions": ["activeTab", "scripting"],
+  "action": { "default_popup": "popup.html", "default_title": "Pair this page with AstraOne" },
+  "background": { "service_worker": "worker.js" },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src ws://127.0.0.1:*"
+  }
+}

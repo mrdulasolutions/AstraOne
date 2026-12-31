@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>AstraOne · Paired page</title>
+<style>
+  :root { color-scheme: light dark; }
+  body {width:292px; margin:20px; font:13px/1.5 -apple-system,system-ui,sans-serif}
+  h1 {font-size:18px; margin:0 0 12px; letter-spacing:-.45px}
+  p {margin:0 0 14px}
+  input,button {width:100%; font:inherit; border-radius:9px; box-sizing:border-box; padding:10px 12px}
+  input {margin:6px 0 12px; border:1px solid #81869c66}
+  button {background:#513ade; color:white; font-weight:600; cursor:pointer; border:0}
+  #result {margin:14px 0 0; font-size:12px;}
+  #result:empty { display:none }
+</style>
+<h1>AstraOne · Paired page</h1>
+<p>Allow AstraOne to click buttons and fill text fields here, even in the background. Use only on a trusted page. Leave this tab active in a single browser window.</p>
+<form id="pair" hidden>
+  <label>Pairing code from Settings → Connections
+    <input id="code" type="password" autocomplete="off" spellcheck="false" maxlength="64" required>
+  </label>
+  <button>Pair this page</button>
+</form>
+<button id="disconnect" hidden>Disconnect paired page</button>
+<p id="result" role="status"></p>
+<script src="popup.js"></script>
+</html>

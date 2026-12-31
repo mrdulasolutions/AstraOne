@@ -46,6 +46,8 @@ const { mark, clearGuide } = require('./guide');
 const { createSession } = require('./agents/session');
 const choices = require('./controlChoices').createChoices((value) => emitToRenderer('glass:choosing', value));
 const routines = require('./routines');
+const { numberRequest, showNumbers } = require('./numbers');
+const { pairedRequest } = require('./browserBridge');
 const profiles = require('../shared/appSkills');
 const { createWorkspace, tabScope } = require('./workspace');
 let prepareForeground = () => {}, prepareVision = () => {};
@@ -97,6 +99,8 @@ const workspace = createWorkspace({
 function plan(prompt) {
   if (!nativeAccess) return null;
   const front = currentApp();
+  if (desktopCommands.shortcutRequest(prompt)) return desktopCommands.planShortcut(prompt, front, loadPrefs().shortcuts);
+  if (desktopCommands.workflowRequest(prompt)) return require('./workflows').plan(prompt, front, loadPrefs().workflows);
   if (desktopCommands.routineRequest(prompt)) return routines.plan(prompt, front, loadPrefs());
   if (desktopCommands.continuation(prompt)) return workspace.follow(prompt)?.action;
   return desktopCommands.planSequence(prompt, front) || desktopCommands.plan(prompt, front);
@@ -105,6 +109,10 @@ function localPlan(prompt) {
   const action = plan(prompt);
   if (!desktopCommands.continuation(prompt)) workspace.clear();
   if (!action) {
+    if (desktopCommands.shortcutRequest(prompt))
+      throw Error('Check the shortcut name and bring its app to the front.');
+    if (desktopCommands.workflowRequest(prompt))
+      throw Error('Check the workflow name and bring its browser to the front.');
     if (desktopCommands.routineRequest(prompt))
       throw Error('Open the saved browser window and say “Run routine Project with Blue Ridge”. Check the name in Shortcuts.');
     if (desktopCommands.continuation(prompt))
@@ -116,8 +124,9 @@ function localPlan(prompt) {
 }
 function bindLocal(prompt, action) {
   const follow = desktopCommands.continuation(prompt);
-  if (!follow && !Array.isArray(action)) return;
-  const token = follow ? workspace.follow(prompt)?.token : workspace.pin(action[0].app);
+  const shortcut = desktopCommands.shortcutRequest(prompt) || action?.action === 'formatSelection';
+  if (!follow && !shortcut && !Array.isArray(action)) return;
+  const token = follow ? workspace.follow(prompt)?.token : workspace.pin(shortcut ? desktopCommands.foreground(currentApp())?.name : action[0].app);
   const assertTarget = () => {
     if (!workspace.valid(token))
       throw Error('Window or display changed. Focus the intended window and try again.');
@@ -155,7 +164,16 @@ const displayAccess = require('./display').createDisplayAccess({
   picker: supportsPicker,
   screenPermission: access?.screenPermission,
 });
+const privateCapture = require('./private').createPrivate({
+  native: nativeAccess,
+  current: () => live || feed,
+  end: (owner) => {
+    if (owner === feed) endFeed();
+    else if (owner === live) live.stop();
+  },
+});
 function resetDisplayRequest() {
+  privateCapture.stop();
   displayRequest = false;
   displayAccess.clear();
 }
@@ -191,6 +209,7 @@ const a2a = require('./a2a').createBridge({
   emit: emitToRenderer,
 });
 function serverAllowed(name, prefs = loadPrefs()) {
+  if (prefs.privateApp) return false;
   const def = ASTRA_SERVER_TOOLS.find((d) => d.name === name);
   return !!def && (prefs.astraServerToolToggles?.[name] ?? !def.optIn);
 }
@@ -210,6 +229,26 @@ const actionPointer = require('./actionPointer').createActionPointer({
   },
 });
 let activity = { docked: true };
+const browserBridge = require('./browserBridge').createBrowserBridge({
+  getScope: activeScope, currentApp, windowInfo: id=>nativeAccess?.windowAnchor?.(id,true),
+  canControl:()=> !options?.privateApp && !feed?.viewOnly && !live && !displayRequest && access?.canControl(),
+  actionPointer,
+});
+const studio = require('./studio').createStudio({
+  catalog,providers,loadPrefs,getApiKey,getModel,a2a,tools:()=>toolRegistry,
+  blocked:()=>!!(options?.privateApp || feed?.viewOnly || live || !sessionAvailable()),
+  emit:state=>emitToRenderer('glass:studioState',state),
+  audit:entry=>toolAuditLog.record(entry),
+  approveSource:async(id,recipients)=>{
+    if(!mainWindow?.isVisible() || !activity.settings)return false;
+    const {response}=await dialog.showMessageBox(mainWindow,{
+      type:'question',buttons:['Cancel','Read and share'],defaultId:0,cancelId:0,
+      message:'Share this MCP result with both agents?',
+      detail:'Run '+id+' without arguments. Up to 1,600 characters from its text result will go to '+recipients.join(' and ')+'. Only use a server you trust.',
+    });
+    return response===1 && mainWindow?.isVisible() && activity.settings;
+  },
+});
 let lastAccess, lastReport;
 // Opt-in local diagnostics. Never log frames, app content or microphone input.
 function reportAccess(state = lastAccess) {
@@ -235,6 +274,7 @@ const sessionAvailable = () =>
 let feed = null;
 function endFeed(transferToLive = false) {
   if (!feed) return;
+  browserBridge.stop();
   const previous = feed;
   feed = null;
   resetDisplayRequest();
@@ -566,6 +606,8 @@ function selectedDisplay() {
   return display;
 }
 function captureTarget() {
+  if (options.privateApp && options.scope !== 'primary')
+    throw Error('Choose a single display for private sharing.');
   if (options.scope === 'all')
     return { layout: displayLayout(loadPrefs().allDisplayIds, screen.getAllDisplays()), display: null };
   if (options.scope === 'picker') return { display: null };
@@ -587,6 +629,7 @@ function monitors() {
 }
 function desktopOptions(prefs) {
   return {
+    ...privateCapture.options(prefs),
     pointer: prefs.pointer !== false,
     follow: prefs.follow !== false,
     continuity: prefs.continuity !== false,
@@ -606,6 +649,21 @@ function saveOptions(changes) {
   const prefs = loadPrefs();
   const single = Number.isInteger(changes.displayId);
   const scope = single ? 'primary' : changes.scope;
+  if (Object.hasOwn(changes, 'privateSharing')) {
+    if (!activity.settings || !mainWindow.isVisible() || live || pendingApprovals.size ||
+        agentRouter.isRunning() || Object.keys(changes).length !== 1)
+      throw Error('Finish any task or Live session before changing app privacy.');
+    privateCapture.save(prefs, changes.privateSharing);
+    browserBridge.stop();
+    studio.clear();
+    void a2a.stop();
+    endFeed();
+    inputSession.set(false);
+    cancelRun();
+    generation++;
+  }
+  if (options.privateApp && scope && scope !== 'primary')
+    throw Error('Turn off private app sharing before switching scopes.');
   if (
     scope === 'all' ||
     (['primary', 'picker'].includes(scope) && scope !== options.scope) ||
@@ -616,6 +674,7 @@ function saveOptions(changes) {
     if (single && !monitors().some((d) => d.id === changes.displayId)) throw Error('Display unavailable');
     if (live || pendingApprovals.size || agentRouter.isRunning())
       throw Error('Finish the current task before switching displays.');
+    browserBridge.stop();
     endFeed();
     clearGuide();
     inputSession.set(false);
@@ -758,6 +817,7 @@ function moveWin(dir) {
 }
 
 function cancelRun() {
+  studio.cancel();
   forgetSession();
   choices.cancel();
   actionPointer.clear();
@@ -773,6 +833,8 @@ function cancelRun() {
 }
 
 function doPanic() {
+  browserBridge.stop();
+  studio.clear();
   benchmarkController?.abort();
   void a2a.stop();
   spokenReply.stop();
@@ -824,6 +886,7 @@ function buildAstraServerHandlers() {
       ]),
     ),
     astra_ask_about_screen: async ({ prompt }) => {
+      if (options.privateApp || feed?.private) throw Error('External tools are off in private sharing.');
       const prefs = loadPrefs();
       const id = prefs.provider;
       if (providers[id]?.supportsImages?.(getModel(prefs, id)) === false)
@@ -959,17 +1022,17 @@ function awaitApprovalFromRenderer(descriptor, signal) {
   });
 }
 
-async function useDesktop(id, args, signal, origin, intent, afterAction) {
+async function useDesktop(id, args, signal, origin, intent, afterAction, assertTarget, paired) {
   const tool = toolRegistry.get(id);
-  if (feed?.viewOnly || live?.viewOnly || displayRequest) throw Error('Direct display access is required.');
-  desktop.validate(id, args);
-  const bypass = inputSession.bypass(id, args, origin);
-  const needsApproval =
-    origin === 'mcp' || (!bypass && (tool.alwaysConfirm || toolPermissions.evaluate({ tool }) !== 'auto'));
+  let bypass = false, needsApproval = false;
   const start = Date.now();
   let status = 'error';
-  let verified;
+  let verified, failureReason;
   try {
+    if (options.privateApp || feed?.viewOnly || live?.viewOnly || displayRequest) throw Error('Direct display access is required.');
+    desktop.validate(id, args);
+    bypass = inputSession.bypass(id, args, origin);
+    needsApproval = origin === 'mcp' || (!bypass && (tool.alwaysConfirm || toolPermissions.evaluate({ tool }) !== 'auto'));
     if (needsApproval) {
       const decision = await awaitApprovalFromRenderer(
         {
@@ -978,7 +1041,9 @@ async function useDesktop(id, args, signal, origin, intent, afterAction) {
           source: origin,
           effect: tool.effect,
           args,
-          previewText: tool.renderPreview?.(args) || 'Display a temporary guide on your screen.',
+          previewText: paired
+            ? 'Paired browser page, including in the background · ' + tool.renderPreview(args)
+            : tool.renderPreview?.(args) || 'Display a temporary guide on your screen.',
         },
         signal,
       );
@@ -989,10 +1054,12 @@ async function useDesktop(id, args, signal, origin, intent, afterAction) {
     }
     signal.throwIfAborted();
     if (origin === 'mcp' && !serverAllowed(id.replace('.', '_'))) throw new Error('Tool disabled');
-    const result = await tool.handler(args, {
+    const result = paired ? await paired.perform(signal) : await tool.handler(args, {
       signal,
       bypass,
       allowChoice: origin === 'live',
+      assertTarget,
+      external: origin === 'mcp',
       hasScreen: !!feed || origin === 'live',
       contextual: origin === 'live',
       afterAction,
@@ -1001,11 +1068,15 @@ async function useDesktop(id, args, signal, origin, intent, afterAction) {
     if (id === 'astra.desktop') verified = result?.verified;
     status = 'ok';
     return result;
+  } catch (err) {
+    failureReason = err;
+    throw err;
   } finally {
     toolAuditLog.record({
       id,
+      error: failureReason?.message,
       args,
-      action: id === 'astra.desktop' ? args.action : undefined,
+      action: id === 'astra.desktop' ? args?.action : undefined,
       source: origin,
       status,
       verified,
@@ -1034,7 +1105,9 @@ function initAgentStack() {
     getDisplays: () => screen.getAllDisplays(),
   });
   prepareVision = vision.prepare;
+  const controlMap = require('./controlMap').createControlMap(workspace);
   const desktopEnv = {
+    controlMap,
     tabScope: activeScope,
     chooseControl: (items, signal) =>
       choices.chooseControl(items, AbortSignal.any([signal, grantController.signal])),
@@ -1055,6 +1128,7 @@ function initAgentStack() {
     // Pin non-spatial input to the same capture as coordinate-based input.
     displayArea: () => (feed || live)?.area,
     windowAnchor: nativeAccess?.windowAnchor,
+    prepareReadback: nativeAccess?.prepareReadback ? require('./tools/builtins/controls').prepareReadback : undefined,
     // Never fall back to moving the user's Mac cursor if native targeting fails.
     pointerEvent:
       process.platform === 'darwin'
@@ -1109,6 +1183,31 @@ function initAgentStack() {
   };
   desktop.register(toolRegistry, desktopEnv);
   agentRouter = createRouter({
+    privateMode: () => !!options.privateApp,
+    clearControls: controlMap.clear,
+    paired: async (prompt, signal, trace) => {
+      workspace.clear();
+      controlMap.clear();
+      const operation = browserBridge.prepare(prompt);
+      const stop = AbortSignal.any([signal, grantController.signal]);
+      const result = await useDesktop('astra.desktop', operation.args, stop, 'local',
+        undefined, undefined, undefined, operation);
+      trace?.action(result.verified);
+      return { text: result.message, needsAttention: result.verified === false };
+    },
+    numbered: (request, signal, trace) => {
+      workspace.clear();
+      return showNumbers({
+        request,
+        currentApp,
+        workspace,
+        signal: AbortSignal.any([signal, grantController.signal]),
+        trace,
+        choose: desktopEnv.chooseControl,
+        call: (args, stop, assertTarget) =>
+          useDesktop('astra.desktop', args, stop, 'local', undefined, undefined, assertTarget),
+      });
+    },
     plan: localPlan,
     bindLocal,
     didLocal(args, result) {
@@ -1288,6 +1387,7 @@ function setupIpc() {
   };
   ipcMain.handle('screen:prepare', async (event, id, retry) => {
     const owner = displayOwner(event, id);
+    if (owner?.private || options.privateApp) return privateCapture.prepare(owner, options);
     if (retry && owner) displayAccess.clear();
     const setup = await displayAccess.prepare(owner, !!retry || options.scope === 'picker');
     if (setup.error || setup.picker || owner !== displayOwner(event, id)) return setup;
@@ -1295,6 +1395,11 @@ function setupIpc() {
   });
   ipcMain.handle('screen:ready', (event, id) => {
     const owner = displayOwner(event, id);
+    if (owner?.private || options.privateApp) {
+      if (!privateCapture.ready(owner)) return false;
+      displayRequest = false;
+      return true;
+    }
     if (!displayAccess.complete(owner)) return false;
     displayRequest = !!owner.layout && owner.displayIndex < owner.layout.displays.length;
     return true;
@@ -1313,7 +1418,12 @@ function setupIpc() {
     )
       return false;
     const target = captureTarget();
+    browserBridge.stop();
     feed = createScreen(id, provider, target.display, () => emitToRenderer('screen:refresh', id));
+    if (options.privateApp) {
+      inputSession.set(false);
+      feed.private = feed.viewOnly = true;
+    }
     feed.layout = target.layout;
     feed.area = target.area;
     feed.testDirect =
@@ -1322,7 +1432,7 @@ function setupIpc() {
     return true;
   });
   ipcMain.on('screen:frame', (event, id, bytes, capturedAt) => {
-    if (event.sender === mainWindow?.webContents && feed && feed.id === id && !displayRequest)
+    if (event.sender === mainWindow?.webContents && feed && !feed.private && feed.id === id && !displayRequest)
       feed.push(bytes, capturedAt);
   });
   ipcMain.on('screen:stop', (event, id) => {
@@ -1330,6 +1440,88 @@ function setupIpc() {
   });
   const fromMainFrame = (event) =>
     event.sender === mainWindow?.webContents && event.senderFrame === mainWindow.webContents.mainFrame;
+  const inSettings = (event) => fromMainFrame(event) && mainWindow.isVisible() && activity.settings;
+  ipcMain.handle('glass:checkOwnButton', (event) => {
+    const active = () => !!mainWindow && !mainWindow.isDestroyed() && inSettings(event) &&
+      !feed && !live && !options.privateApp && !agentRouter.isRunning() && !pendingApprovals.size;
+    if (!active() || !nativeAccess?.checkOwnButton || !systemPreferences.isTrustedAccessibilityClient(false))
+      return false;
+    return require('./buttonCheck').checkButton({ app, BrowserWindow, parent: mainWindow, active });
+  });
+  ipcMain.handle('glass:privateApps', (event) =>
+    inSettings(event) ? nativeAccess?.installedApps?.() || [] : [],
+  );
+  ipcMain.handle('glass:browserBridge', async(event,action,name)=>{
+    if(!inSettings(event)) return null;
+    if(action==='stop') browserBridge.stop();
+    if(action==='start'){
+      if(options.privateApp || live || feed?.viewOnly || agentRouter.isRunning()) throw Error('Finish the current session first.');
+      return browserBridge.start(name);
+    }
+    if(action==='reveal'){
+      const dir=app.isPackaged ? path.join(process.resourcesPath,'astra-browser') : path.join(app.getAppPath(),'extensions','astra-browser');
+      shell.showItemInFolder(path.join(dir,'manifest.json'));
+    }
+    return browserBridge.status();
+  });
+  ipcMain.handle('glass:studio', async(event,change={})=>{
+    if(!inSettings(event))return null;
+    const prefs=loadPrefs();
+    if(change.action==='stop')studio.cancel();
+    if(change.action==='clear')studio.clear();
+    if(change.action==='remember'){
+      if(typeof change.text!=='string'||change.text.length>1500)return null;
+      if(change.text && !safeStorage.isEncryptionAvailable())throw Error('Encrypted storage unavailable.');
+      if(change.text) prefs.studioBrief=encryptKey(change.text);else delete prefs.studioBrief;
+      savePrefs(prefs);
+    }
+    if(change.action==='start'){
+      if(agentRouter.isRunning())throw Error('Finish current task first.');
+      await studio.start(change);
+    }
+    return {...studio.choices(),memory:prefs.studioBrief && safeStorage.isEncryptionAvailable()?decryptKey(prefs.studioBrief):''};
+  });
+  ipcMain.handle('glass:shortcuts', (event, change) => {
+    if (!fromMainFrame(event) || !mainWindow.isVisible()) return null;
+    const prefs=loadPrefs();
+    try {
+      const list = require('./diagnostics').changeShortcuts(prefs.shortcuts,change);
+      if (change) {
+        if (!inSettings(event) || agentRouter.isRunning() || live) return null;
+        prefs.shortcuts=list;
+        savePrefs(prefs);
+      }
+      return {list};
+    } catch(err) { return {error:err.message}; }
+  });
+  ipcMain.handle('glass:workflows', (event, change) => {
+    if (!fromMainFrame(event) || !mainWindow.isVisible()) return null;
+    const prefs=loadPrefs(), workflows=require('./workflows');
+    try {
+      if (change) {
+        if (!inSettings(event) || agentRouter.isRunning() || live) return null;
+        prefs.workflows=workflows.change(prefs.workflows,change);
+        savePrefs(prefs);
+      }
+      return {items:workflows.list(prefs.workflows),browsers:workflows.browsers};
+    } catch(err) {return {error:err.message};}
+  });
+  ipcMain.handle('glass:readiness', event => {
+    if(!inSettings(event) || !access) return null;
+    const prefs=loadPrefs(), spec=catalog[prefs.provider];
+    const reply=output.settings(prefs);
+    let validScope=true;
+    try { captureTarget(); } catch { validScope=false; }
+    const voice=reply.engine==='elevenlabs'?'cloud':reply.voice.startsWith('av:') &&
+      !nativeAccess?.speechVoices?.().some(v=>'av:'+v.id===reply.voice)?'missing':'local';
+    return require('./diagnostics').readiness({
+      access:access.status(), options, displays:monitors(), validScope,
+      version:app.getVersion(), packaged:app.isPackaged, voice,
+      loaded:speech?.isReady(), frame:!!feed && Date.now()-feed.lastReceived<3000,
+      model:spec?.name || 'a provider', configured:!!(spec?.cli || spec?.local || prefs['apiKey_'+prefs.provider]),
+      servers:mcpClient?.list()||[],
+    });
+  });
   ipcMain.handle('glass:workspace', (event, request) => {
     if (!fromMainFrame(event) || !mainWindow.isVisible()) return null;
     const prefs = loadPrefs();
@@ -1384,7 +1576,7 @@ function setupIpc() {
     if (benchmarkController || live || agentRouter.isRunning() || pendingApprovals.size)
       return { ok: false, error: 'Finish the active task or Live session first.' };
     const { id, model } = input || {};
-    const local = id === 'local' || id === 'practice';
+    const local = id === 'local' || id === 'practice' || id === 'suite';
     if (typeof id !== 'string' || (!local && (!Object.hasOwn(catalog, id) || catalog[id].cli)))
       return { ok: false, error: 'Choose a supported benchmark provider.' };
     if (!local && (typeof model !== 'string' || !/^[^\s\x00-\x1f\x7f]{1,150}$/.test(model)))
@@ -1395,7 +1587,7 @@ function setupIpc() {
     const controller = new AbortController();
     benchmarkController = controller;
     try {
-      const report =
+      const report = id==='suite' ? await require('./suite').run(controller.signal) :
         id === 'practice'
           ? await require('./practice').runPractice({ signal: controller.signal })
           : await runBenchmark({
@@ -1443,7 +1635,7 @@ function setupIpc() {
     if (fromMainFrame(event)) prepareForeground();
   });
   ipcMain.handle('glass:bypass', async (_, enabled) => {
-    if (!enabled) return inputSession.set(false);
+    if (!enabled || options.privateApp) return inputSession.set(false);
     const start = generation;
     const grantSignal = grantController.signal;
     if (!mainWindow.isVisible() || pendingApprovals.size || agentRouter.isRunning() || live) return 0;
@@ -1511,12 +1703,14 @@ function setupIpc() {
       const transfer = !!(
         share &&
         control &&
+        !options.privateApp &&
         options.scope !== 'picker' &&
         !feed?.viewOnly &&
         inputSession.active()
       );
       const apiKey = getApiKey('gemini');
       if (!apiKey) return { ok: false, error: 'Add a Gemini key in Models before starting Live.' };
+      browserBridge.stop();
       if (feed) endFeed(transfer);
       else if (!transfer) inputSession.set(false);
       const target = share ? captureTarget() : { display: null };
@@ -1525,7 +1719,8 @@ function setupIpc() {
         apiKey,
         model: loadPrefs().liveModel || liveModel,
         share: !!share,
-        control: !!control,
+        control: !!control && !options.privateApp,
+        viewOnly: !!options.privateApp,
         layout: target.layout || target.area,
         currentApp,
         useTool: (id, args, signal, intent, afterAction) => {
@@ -1549,6 +1744,7 @@ function setupIpc() {
         },
       });
       Object.assign(live, target, { sessionId });
+      if (options.privateApp) live.private = live.viewOnly = true;
       return { ok: true };
     } catch (err) {
       resetDisplayRequest();
@@ -1558,6 +1754,7 @@ function setupIpc() {
   });
   ipcMain.on('glass:liveInput', (event, kind, data, sessionId, capturedAt) => {
     if (event.sender !== mainWindow.webContents || live?.sessionId !== sessionId) return;
+    if (live?.private && kind !== 'audio' && kind !== 'text') return;
     if (kind === 'text' ? typeof data !== 'string' : !(data instanceof ArrayBuffer)) return;
     live?.input(kind, data, capturedAt);
   });
@@ -1812,7 +2009,7 @@ function setupIpc() {
 
   ipcMain.handle(
     'glass:canPlan',
-    (event, prompt) => fromMainFrame(event) && (desktopCommands.helpRequest(prompt) || !!plan(prompt)),
+    (event, prompt) => fromMainFrame(event) && (desktopCommands.helpRequest(prompt) || !!numberRequest(prompt) || pairedRequest(prompt) || !!plan(prompt)),
   );
   ipcMain.handle('glass:runAgent', async (event, payload = {}) => {
     if (!fromMainFrame(event)) return { ok: false, error: 'Unexpected sender.' };
@@ -1825,7 +2022,7 @@ function setupIpc() {
     const model = getModel(prefs, providerId);
     if (desktopCommands.helpRequest(payload.prompt))
       return { ok: true, text: workspaceHelp(), localOnly: true };
-    if (!model && !plan(payload.prompt)) {
+    if (!model && !numberRequest(payload.prompt) && !pairedRequest(payload.prompt) && !plan(payload.prompt)) {
       return {
         ok: false,
         error: `No model id set for provider "${providerId}". Open ⚙ Settings and pick one.`,
@@ -1840,8 +2037,8 @@ function setupIpc() {
         model,
         prompt: String(payload.prompt || ''),
         screen: payload.screenId ? feed : null,
-        control: !!payload.control,
-        history: Array.isArray(payload.history) ? payload.history.filter((turn) => !turn?.localOnly) : [],
+        control: !!payload.control && !options.privateApp,
+        history: !options.privateApp && Array.isArray(payload.history) ? payload.history.filter((turn) => !turn?.localOnly) : [],
       });
       return { ok: true, ...out, timing: trace.finish(!out.needsAttention) };
     } catch (err) {
@@ -2191,6 +2388,7 @@ else
       const displays = monitors();
       if (!relevant && JSON.stringify(options.displays) === JSON.stringify(displays)) return;
       if (relevant) {
+        browserBridge.stop();
         endFeed();
         cancelRun();
         inputSession.set(false);
@@ -2270,6 +2468,8 @@ else
   });
 
 app.on('before-quit', () => {
+  browserBridge.stop();
+  studio.cancel();
   benchmarkController?.abort();
   void a2a.stop();
   spokenReply.stop();

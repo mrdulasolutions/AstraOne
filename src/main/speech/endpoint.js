@@ -1,5 +1,5 @@
 'use strict';
-const { plan } = require('../../shared/commands');
+const { plan, continuation } = require('../../shared/commands');
 const { intent } = require('./intent');
 
 // Additional time after Silero's first quiet boundary. Tentative plans stay in
@@ -13,7 +13,11 @@ function prepareIntent(text, mode, shortName) {
   if (candidate.type === 'wake' || candidate.type === 'idle') return { holdMs: 64, hearing };
 
   const request = candidate.text;
+  // A correction is only actionable later against a still-pinned window.
+  // Never send its tentative target out of the speech worker.
+  if (continuation(request)) return { holdMs: 192, hearing };
   const action = plan(request)?.action;
+  if (action === 'selectTab') return { holdMs: 192, hearing };
   if (['activateApp', 'openFolder', 'newTab'].includes(action)) return { holdMs: 64, hearing };
   // Keep pauses in text entry, multi-step commands and unfinished phrases.
   if (

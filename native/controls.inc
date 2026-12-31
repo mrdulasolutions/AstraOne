@@ -523,7 +523,7 @@ static bool findNamedControl(AXUIElementRef app, id window, AXSearch &q) {
   return !cancelled(q);
 }
 
-enum class AXProof { None, Expanded, Selected, Checked, Caption, Text };
+enum class AXProof { None, Expanded, Selected, Checked, Caption, Text, Dialog, Focus, Scroll };
 struct StableProof {
   AXProof last = AXProof::None;
   double since = 0;
@@ -776,6 +776,7 @@ static AXProof pressProof(NSDictionary *before, NSDictionary *after, NSString *r
     return AXProof::Caption;
   return AXProof::None;
 }
+#include "dialog.inc"
 static bool settable(AXUIElementRef node, CFStringRef key) {
   Boolean writable = false;
   return AXUIElementIsAttributeSettable(node, key, &writable) == kAXErrorSuccess && writable;
@@ -922,7 +923,9 @@ static napi_value control(napi_env env, napi_callback_info info) {
       napi_valuetype callback;
       if (argc >= 6 && napi_typeof(env, argv[5], &callback) == napi_ok && callback == napi_function) {
         CGPoint before = midpoint(boundsOf(initial));
-        if (isfinite(before.x) && isfinite(before.y)) {
+        if (!isfinite(before.x) || !isfinite(before.y))
+          return failure(env, "No safe control center. No press was sent.");
+        {
           napi_value coords[2], receiver, ok;
           napi_create_double(env, before.x, &coords[0]);
           napi_create_double(env, before.y, &coords[1]);
@@ -943,7 +946,9 @@ static napi_value control(napi_env env, napi_callback_info info) {
       if (!CGRectIsNull(query.pinnedFrame) &&
           (!advertisesPress(node) || !CGRectEqualToRect(boundsOf(metadata(node)), query.pinnedFrame)))
         return failure(env, "The selected button changed. No press was sent.");
-      if (!current())
+      NSArray *existing = [role isEqual:@"AXButton"] && !prior[@"AXExpanded"]
+          ? dialogBaseline(app, (__bridge AXUIElementRef)window) : nil;
+      if (!current() || !unchanged(node, query) || cancelled(query))
         return failure(env, "Focus changed before pressing the control.");
       AXError result = AXUIElementPerformAction(node, kAXPressAction);
       if (result != kAXErrorSuccess && result != kAXErrorCannotComplete)
@@ -954,7 +959,22 @@ static napi_value control(napi_env env, napi_callback_info info) {
       // A simple add button with no expanded state rarely exposes a
       // disclosure transition. A missing proof still reports unverified.
       const double budget = query.plus && !prior[@"AXExpanded"] ? .42 : 1.4;
-      return boolean(env, changes.confirm(budget, current, [&]() {
+      // Pin one specific attached dialog through both stability samples.
+      id presented = nil;
+      auto sameSurface = [&]() {
+        if (cancelled(query)) return false;
+        NSDictionary *state = batch(app, @[@"AXFocusedWindow", @"AXFrontmost"]);
+        if (![state[@"AXFrontmost"] isEqual:@YES] || cancelled(query)) return false;
+        id focused = state[@"AXFocusedWindow"];
+        if (sameNode(window, focused)) return !presented;
+        if ((presented && !sameNode(focused, presented)) ||
+            !dialogFromPress(focused, window, node, pid, existing, query.matchedName ?: label, query.area))
+          return false;
+        presented = focused;
+        return !cancelled(query);
+      };
+      return boolean(env, changes.confirm(budget, sameSurface, [&]() {
+        if (presented) return AXProof::Dialog;
         NSDictionary *a = metadata(node);
         if (unsafeNode(a) || ![a[@"AXRole"] isEqual:role] || !within(query.matchedClip, boundsOf(a)))
           return AXProof::None;

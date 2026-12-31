@@ -25,7 +25,7 @@ static bool samePointerTarget(NSString *prior, NSString *pin, NSString *hit) {
 // Resolve a point in Quartz global logical coordinates. An action may animate for
 // several hundred ms before delivery. Pin both the owner and window geometry
 // and compare them again at delivery. Never redirect to the hardware cursor.
-static NSDictionary *pointerWindow(CGPoint point, NSString *__strong &hit) {
+static NSDictionary *pointerWindow(CGPoint point, NSString *__strong &hit, id __strong *observed = nullptr) {
   // Hit-test through transparent overlays, including the non-interactive Astra cursor.
   AXUIElementRef system = AXUIElementCreateSystemWide(), element = nullptr;
   AXUIElementSetMessagingTimeout(system, 0.12);
@@ -39,6 +39,7 @@ static NSDictionary *pointerWindow(CGPoint point, NSString *__strong &hit) {
       CGRect rect = boundsOf(a);
       if (CGRectIsNull(rect) || CGRectContainsPoint(rect, point)) {
         hit = pointerHit(a);
+        if (observed) *observed = (__bridge id)element;
         AXUIElementGetPid(element, &owner);
       }
     }

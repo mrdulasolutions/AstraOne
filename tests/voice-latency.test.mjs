@@ -12,6 +12,7 @@ test('Partial recognition only prepares timing and a wake indicator', () => {
   const timing = (text, mode = 'once') => prepareIntent(text, mode, false).holdMs;
   assert.deepEqual(prepareIntent('Open Safari', 'standby', false), { holdMs: 256 });
   assert.deepEqual(prepareIntent('Hey Astra, open Safari', 'standby', false), { holdMs: 64, hearing: true });
+  assert.equal(timing('Hey Astra, open the Legacy Lane app.', 'standby'), timing('Open Safari'));
   assert.deepEqual(prepareIntent('Hey Astra, type my secret', 'standby', false), {
     holdMs: 512,
     hearing: true,
@@ -157,5 +158,17 @@ test(
     const note = recognize('Summarize this message', 'dictate', 'and send it tomorrow');
     assert.match(note.text, /summarize.*tomorrow/i);
     assert.ok(note.delay > 800);
+    // The speech worker has no installed-app index. Resolve the final
+    // transcript only after wake detection, as the main process does.
+    const launch = recognize('Hey Astra, open the Legacy Lane app', 'standby');
+    const spoken = intent(launch.text, 'standby');
+    assert.equal(spoken?.type, 'command');
+    const commands = require('../src/shared/commands.js');
+    commands.setInstalledApps([{ name: 'Legacy Lane', id: 'example.legacy' }]);
+    try {
+      assert.deepEqual(plan(spoken.text), { action: 'activateApp', app: 'Legacy Lane' });
+    } finally {
+      commands.setInstalledApps([]);
+    }
   },
 );

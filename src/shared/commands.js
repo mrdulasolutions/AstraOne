@@ -66,6 +66,39 @@ const desktopCommands = (() => {
     const key = name.trim().toLowerCase();
     return aliases.get(key) || installed.get(key);
   }
+  // Spoken wrappers belong to launch requests only. Never strip words
+  // from file paths, button labels, dictated text or arbitrary tool args.
+  function launchRequest(prompt) {
+    const line = requestText(prompt).replace(/\s+/g, ' ').replace(/(?:,? for me)?(?:,? please)?[?!.]*$/i, '');
+    const match = line.match(/^(?:open(?: up)?|launch|activate|focus|switch to|bring up) (.+)$/i);
+    if (!match) return;
+    const raw = match[1].replace(/^(?:the|my) /i, '');
+    const named = raw.match(/^(?:app|application) (?:called|named) (.+)$/i);
+    const suffix = /(?: (?:app|application)|\.app)$/i;
+    const explicit = !!named || suffix.test(raw);
+    const name = literal(named ? named[1] : raw.replace(suffix, ''));
+    if (!name || name.length > 64 || /[/:;]|(?:^| )(?:and then|then|instead|unless|afterwards)\b/i.test(name)) return;
+    // Preserve actual names like "Sample App". A null entry is a collision,
+    // so never reinterpret that name as a different, shorter app name.
+    const exact = resolve(literal(raw));
+    if (exact !== undefined) return { name, explicit, target: exact };
+    if (!explicit) return;
+    const target = resolve(name);
+    if (target !== undefined) return { name, explicit, target };
+    // Speech recognition can join or split words. Require a unique bundle
+    // after removing word separators. Never use a substring or fuzzy match.
+    const compact = (s) => s.normalize('NFC').toLowerCase().replace(/[\s-]+/g, '');
+    const key = compact(name);
+    let found;
+    if (key.length >= 4) {
+      for (const [label, app] of [...aliases, ...installed]) {
+        if (compact(label) !== key) continue;
+        if (!app || (found && found.id !== app.id)) return { name, explicit, target: null };
+        found = app;
+      }
+    }
+    return { name, explicit, target: found };
+  }
   const folders = {
     desktop: '~/Desktop',
     downloads: '~/Downloads',
@@ -737,8 +770,7 @@ const desktopCommands = (() => {
     const local = shortcut(command, frontId) || direct(request);
     if (local) return local;
     if (intent) return intent;
-    const match = command.match(/^(?:open|launch|activate|focus|switch to|bring up) (.+)$/);
-    const target = resolve(match?.[1].replace(/^(?:the|my) /, ''));
+    const target = launchRequest(command)?.target;
     return target ? { action: 'activateApp', app: target.name } : null;
   }
   // A phrase is only invoked with "Run shortcut", in the chosen foreground
@@ -836,6 +868,7 @@ const desktopCommands = (() => {
   }
   return {
     resolve,
+    launchRequest,
     plan,
     planSequence,
     displayPress,

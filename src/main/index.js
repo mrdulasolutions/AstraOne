@@ -119,6 +119,11 @@ function localPlan(prompt) {
   const action = plan(prompt);
   if (!desktopCommands.continuation(prompt)) workspace.clear();
   if (!action) {
+    const launch = desktopCommands.launchRequest(prompt);
+    if (launch?.target === null)
+      throw Error('More than one app matches that name. Use the full app name.');
+    if (launch?.explicit)
+      throw Error('I couldn’t find that app. Check the app name or use Workspace → Rescan.');
     if (desktopCommands.shortcutRequest(prompt))
       throw Error('Check the shortcut name and bring its app to the front.');
     if (desktopCommands.workflowRequest(prompt))

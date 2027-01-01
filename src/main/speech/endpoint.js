@@ -1,5 +1,5 @@
 'use strict';
-const { plan, continuation } = require('../../shared/commands');
+const { plan, continuation, launchRequest } = require('../../shared/commands');
 const { intent } = require('./intent');
 
 // Additional time after Silero's first quiet boundary. Tentative plans stay in
@@ -19,6 +19,10 @@ function prepareIntent(text, mode, shortName) {
   const action = plan(request)?.action;
   if (action === 'selectTab') return { holdMs: 192, hearing };
   if (['activateApp', 'openFolder', 'newTab'].includes(action)) return { holdMs: 64, hearing };
+  // The worker does not receive the Mac's app index. Recognize a complete
+  // spoken app suffix for timing only. Main resolves the final name.
+  if (!action && launchRequest(request)?.explicit && / (?:app|application)[.?!]*$/i.test(request))
+    return { holdMs: 64, hearing };
   // Keep pauses in text entry, multi-step commands and unfinished phrases.
   if (
     action ||

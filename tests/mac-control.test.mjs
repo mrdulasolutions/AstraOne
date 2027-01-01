@@ -5,6 +5,7 @@ import commands from '../src/shared/commands.js';
 import { createApplications } from '../src/main/tools/builtins/applications.js';
 import { execute, validate, preview } from '../src/main/tools/builtins/desktop.js';
 import { finder, finderPath } from '../src/main/tools/builtins/finder.js';
+import { resolveCall } from '../src/main/desktopTools.js';
 const { plan, resolve, setInstalledApps } = commands;
 const signal = new AbortController().signal;
 
@@ -26,6 +27,44 @@ test('Startup resolves exact app names, Creator Studio synonyms and rejects ambi
   } finally {
     setInstalledApps([]);
   }
+});
+
+test('Spoken app names launch the installed app and stay separate from Finder', async (t) => {
+  setInstalledApps([
+    { name: 'Legacy Lane', id: 'example.legacy' },
+    { name: 'Sample', id: 'example.short' },
+    { name: 'Sample App', id: 'example.long' },
+    { name: 'OneTwo', id: 'example.one' },
+    { name: 'One Two', id: 'example.two' },
+    { name: 'Duplicate', id: 'example.first' },
+    { name: 'Duplicate', id: 'example.second' },
+  ]);
+  t.after(() => setInstalledApps([]));
+  const phrase = 'Hey Astra, open the Legacy Lane app.';
+  const result = { action: 'activateApp', app: 'Legacy Lane' };
+  for (const text of [phrase, 'launch my Legacy Lane application', 'Open up LegacyLane.app',
+    'Open the app called Legacy Lane', 'Switch to “Legacy Lane” app', 'open Legacy Lane']) {
+    assert.deepEqual(plan(text), result, text);
+  }
+  assert.equal(plan('Launch Sample App').app, 'Sample App');
+  assert.equal(plan('Open the Safari app').app, 'Safari');
+  for (const invalid of ['open duplicate app', 'launch one-two app', 'open legacy app',
+    'open /tmp/Legacy Lane.app', 'open Legacy Lane app then click OK']) {
+    assert.equal(plan(invalid), null, invalid);
+  }
+  const folder = 'Open the Legacy Lane folder on the desktop';
+  assert.deepEqual(plan(folder), { action: 'openFolder', path: '~/Desktop/Legacy Lane' });
+  const search = { action: 'findFiles', text: 'Legacy Lane' };
+  assert.deepEqual(resolveCall('astra_desktop', search, '', phrase), result);
+  assert.deepEqual(resolveCall('astra_desktop', search, '', folder), search);
+  assert.throws(() => resolveCall('astra_desktop', search, '', 'Open duplicate app'), /unique app/);
+  let front = 'com.apple.finder';
+  const applications = createApplications({ frontBundle: () => front }, async (exe, args) => {
+    assert.equal(exe, '/usr/bin/open');
+    assert.deepEqual(args, ['-b', 'example.legacy']);
+    front = args[1];
+  });
+  assert.ok((await execute(plan(phrase), { applications }, signal)).verified);
 });
 
 test('Voice commands preserve case, punctuation and named targets', () => {

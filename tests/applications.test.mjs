@@ -178,6 +178,31 @@ test('Named activation checks exact foreground bundle and stops on focus loss', 
   await assert.rejects(applications.activate('../Aside.app', signal), /Unsupported/);
 });
 
+test('A stale launch observation gets a fresh exact bundle check, never a second open', async () => {
+  const calls = [];
+  const applications = createApplications({ frontBundle: () => 'com.apple.finder' }, async (exe, args) => {
+    calls.push(exe);
+    if (exe === '/usr/bin/open') return assert.deepEqual(args, ['-b', aside]);
+    assert.equal(exe, '/usr/bin/osascript');
+    assert.deepEqual(args.slice(0, 3), ['-l', 'JavaScript', '-e']);
+    assert.doesNotMatch(args[3], /activate|Application\(|\.windows|\.title/);
+    return { stdout: aside + '\n' };
+  });
+  assert.equal((await applications.activate('Aside', signal)).verified, true);
+  assert.deepEqual(calls, ['/usr/bin/open', '/usr/bin/osascript']);
+  assert.equal(applications.isFront('Aside'), false, 'launch proof must not authorize later input');
+});
+
+test('Foreground verification rejects a different bundle and respects stop', async () => {
+  const controller = new AbortController();
+  const applications = createApplications({ frontBundle: () => 'com.apple.finder' }, async (exe) => {
+    if (exe === '/usr/bin/open') return;
+    setTimeout(() => controller.abort(), 20);
+    return { stdout: aside + '.helper' };
+  });
+  await assert.rejects(applications.activate('Aside', controller.signal), { name: 'AbortError' });
+});
+
 test('Named Cmd+T uses verified browser action, blind clicks are blocked', async () => {
   const applications = createApplications({}, async () => ({ stdout: 'verified' }));
   const args = { action: 'key', modifiers: ['cmd'], key: 't', app: 'Aside' };

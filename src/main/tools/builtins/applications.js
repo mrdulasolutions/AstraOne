@@ -6,6 +6,12 @@ const { resolve } = require('../../../shared/commands');
 
 const { tabScript, closeTabScript, selectTabScript } = require('./browserTabs');
 
+// During a cold launch, the host's Workspace snapshot can keep reporting
+// the previous app. Read only the foreground bundle in a fresh process.
+// No Apple events, user-supplied code or retry of the launch itself.
+const foregroundProbe =
+  "ObjC.import('AppKit'); ObjC.unwrap($.NSWorkspace.sharedWorkspace.frontmostApplication.bundleIdentifier)";
+
 function createApplications(native, run = promisify(execFile)) {
   function isFront(app, pinnedApp) {
     const target = pinnedApp || resolve(app);
@@ -26,7 +32,23 @@ function createApplications(native, run = promisify(execFile)) {
         signal.throwIfAborted();
         throw Error('Could not open ' + target.name + '. Check that it is installed.');
       }
-      for (let i = 0; i < 80 && !isFront(app); i++) await pause(75, null, { signal });
+      const deadline = performance.now() + 6000;
+      let probeAt = performance.now() + 375;
+      while (!isFront(app) && performance.now() < deadline) {
+        await pause(75, null, { signal });
+        if (performance.now() < probeAt || isFront(app)) continue;
+        try {
+          const { stdout } = await run('/usr/bin/osascript', ['-l', 'JavaScript', '-e', foregroundProbe], {
+            signal, timeout: 750,
+          });
+          signal.throwIfAborted();
+          if (stdout.trim() === target.id)
+            return { verified: true, message: target.name + ' is in front.' };
+        } catch {
+          signal.throwIfAborted();
+        }
+        probeAt = performance.now() + 1200;
+      }
     }
     signal.throwIfAborted();
     if (!isFront(app, pinnedApp))

@@ -113,6 +113,11 @@ function createLive({ status, caption, changed }, bridge = window.glass) {
     const s = current;
     if (!s || msg.sessionId !== s.sessionId) return;
     if (msg.type === 'end') return stop(msg.error);
+    if (msg.type === 'appResult') {
+      caption({type:'output', text:msg.text});
+      caption({type:'turn'});
+      return;
+    }
     if (msg.type === 'ready' && s.phase === 'connecting')
       media(s).catch((e) => {
         if (s === current) stop('Media unavailable · ' + e.message);

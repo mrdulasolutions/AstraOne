@@ -116,12 +116,10 @@ function resolveCall(name, raw, frontId, intent) {
   if (args.background === true && !args.app) throw Error('Name the browser for background tab control.');
   // Live providers may mistake an app name for a Finder request. Only use
   // the user's exact, single-app intent, before policy, preview and audit.
-  const launch = commands.launchRequest(intent);
-  if (launch?.explicit && name === 'astra_desktop' &&
-      ['activateApp', 'findFiles', 'openFolder', 'revealItem'].includes(args.action)) {
-    if (!launch.target) throw Error('No unique app matches the request. Do not search Finder.');
-    if (commands.plan(intent, frontId)?.action === 'activateApp')
-      return { action: 'activateApp', app: launch.target.name };
+  const operation = commands.appOperation(intent, frontId);
+  if (operation && name === 'astra_desktop') {
+    if (operation.error) throw Error(operation.error);
+    if (commands.plan(intent, frontId)?.action === operation.action) return operation;
   }
   const front = commands.foreground(frontId);
   if (

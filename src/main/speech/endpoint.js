@@ -19,6 +19,7 @@ function prepareIntent(text, mode, shortName) {
   const action = plan(request)?.action;
   if (action === 'selectTab') return { holdMs: 192, hearing };
   if (['activateApp', 'openFolder', 'newTab'].includes(action)) return { holdMs: 64, hearing };
+  if (action === 'quitApp') return { holdMs: 256, hearing };
   // The worker does not receive the Mac's app index. Recognize a complete
   // spoken app suffix for timing only. Main resolves the final name.
   if (!action && launchRequest(request)?.explicit && / (?:app|application)[.?!]*$/i.test(request))

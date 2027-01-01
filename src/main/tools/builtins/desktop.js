@@ -5,7 +5,7 @@ const { Worker } = require('node:worker_threads');
 const { isDeepStrictEqual } = require('node:util');
 
 const { position, inspectionTargets, inside } = require('../../displayLayout');
-const { resolve: resolveApp, foreground } = require('../../../shared/commands');
+const { resolve: resolveApp, foreground, quitTarget } = require('../../../shared/commands');
 const { guidanceFor: skillFor } = require('../../../shared/appSkills');
 const { shortlist } = require('../../grounding');
 const { pinFor } = require('../../displayPress');
@@ -136,6 +136,11 @@ const definitions = [
 function validate(id, args) {
   const mark = id === 'astra.annotate';
   const a = args?.action;
+  if (id === 'astra.desktop' && a === 'quitApp') {
+    const target = quitTarget(args);
+    if (!target || resolveApp(args.app)?.id !== target.id) throw Error('Quit requires an exact local app request.');
+    return;
+  }
   // Local requests only. Keep this action out of provider schemas and require
   // the foreground window pin from bindLocal at dispatch.
   if (id === 'astra.desktop' && a === 'formatSelection') {
@@ -337,6 +342,7 @@ function preview(args) {
   if (opensTab(args))
     return 'Open and verify a new tab in ' + browser + '. macOS may ask for Automation access.';
   if (args.action === 'activateApp') return 'Bring ' + name + ' to the foreground.';
+  if (args.action === 'quitApp') return 'Quit ' + name + ' normally. Any save prompt stays open for you.';
   const destination =
     (args.context ? ' under “' + args.context + '”' : '') +
     (args.webOnly ? ' on the page' : '') +
@@ -545,6 +551,7 @@ async function dispatch(args, env, signal, bypass, point, target, beforePress, a
   if (closesTab(args)) return env.applications.closeTab(args.app, signal, tab.area, tab.options);
   if (opensTab(args)) return env.applications.newTab(args.app, signal, tab.area, tab.options);
   if (args.action === 'activateApp') return env.applications.activate(args.app, signal);
+  if (args.action === 'quitApp') return env.applications.quit(args, signal);
   const lostFocus = () => args.app && !env.applications.isFront(args.app, env.pinnedApp);
   if (!env.access())
     throw new Error('Allow Accessibility in System Settings → Privacy & Security, then retry.');

@@ -19,6 +19,7 @@ function caption({ action, app, direction }, phase) {
     closeTab: ['Closing tab', 'Tab closed'],
     newTab: ['Opening tab', 'Tab opened'],
     activateApp: ['Switching apps', 'In front'],
+    quitApp: ['Quitting app', 'App quit'],
     fillField: ['Filling field', 'Text sent'],
     pressControl: ['Pressing control', 'Press sent'],
     openFolder: ['Opening folder', 'Folder opened'],
@@ -40,7 +41,7 @@ function caption({ action, app, direction }, phase) {
   // Never present an unconfirmed operation as a completed one.
   if (
     phase === 'sent' &&
-    ['newDocument', 'selectTab', 'closeTab', 'newTab', 'activateApp', 'openFolder', 'revealItem'].includes(
+    ['newDocument', 'selectTab', 'closeTab', 'newTab', 'activateApp', 'quitApp', 'openFolder', 'revealItem'].includes(
       action,
     )
   )

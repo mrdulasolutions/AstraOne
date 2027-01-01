@@ -2,7 +2,7 @@
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const { setTimeout: pause } = require('node:timers/promises');
-const { resolve } = require('../../../shared/commands');
+const { resolve, quitTarget } = require('../../../shared/commands');
 
 const { tabScript, closeTabScript, selectTabScript } = require('./browserTabs');
 
@@ -11,6 +11,50 @@ const { tabScript, closeTabScript, selectTabScript } = require('./browserTabs');
 // No Apple events, user-supplied code or retry of the launch itself.
 const foregroundProbe =
   "ObjC.import('AppKit'); ObjC.unwrap($.NSWorkspace.sharedWorkspace.frontmostApplication.bundleIdentifier)";
+
+// Finder can be frontmost with just the desktop. When AX has no matching
+// focused window, verify a visible regular window independently. Read only
+// owner, layer and bounds, never titles, file paths or window contents.
+const finderProbe = `
+ObjC.import('AppKit');
+ObjC.import('CoreGraphics');
+function run() {
+  const front = $.NSWorkspace.sharedWorkspace.frontmostApplication;
+  if (ObjC.unwrap(front.bundleIdentifier) !== 'com.apple.finder') return '';
+  const flags = Number($.kCGWindowListOptionOnScreenOnly) | Number($.kCGWindowListExcludeDesktopElements);
+  const rows = ObjC.castRefToObject($.CGWindowListCopyWindowInfo(flags, 0));
+  for (let i = 0; i < Number(rows.count); i++) {
+    const row = rows.objectAtIndex(i);
+    if (Number(row.objectForKey('kCGWindowOwnerPID').intValue) !== front.processIdentifier ||
+        Number(row.objectForKey('kCGWindowLayer').intValue) !== 0 ||
+        Number(row.objectForKey('kCGWindowAlpha').doubleValue) <= 0) continue;
+    const bounds = ObjC.deepUnwrap(row.objectForKey('kCGWindowBounds'));
+    if (bounds.Width > 0 && bounds.Height > 0) return 'com.apple.finder';
+  }
+  return '';
+}`;
+
+// Deliver the normal macOS quit request to one existing GUI process. Leave
+// document review, save prompts and cancellations entirely to the user.
+const quitScript = `
+ObjC.import('AppKit');
+function run(argv) {
+  const apps = $.NSRunningApplication.runningApplicationsWithBundleIdentifier(argv[0]);
+  // JXA can bridge NSUInteger and NSInteger as decimal strings.
+  if (Number(apps.count) === 0) return 'absent';
+  if (Number(apps.count) !== 1) return 'ambiguous';
+  const app = apps.objectAtIndex(0);
+  if (Number(app.activationPolicy) !== 0 || app.terminated) return 'unavailable';
+  if (argv[1] === 'current' && $.NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier !== app.processIdentifier)
+    return 'changed';
+  if (!app.terminate) return 'refused';
+  for (let i = 0; i < 60; i++) {
+    delay(0.08);
+    if (Number($.NSRunningApplication.runningApplicationsWithBundleIdentifier(argv[0]).count) === 0)
+      return 'closed';
+  }
+  return 'pending';
+}`;
 
 function createApplications(native, run = promisify(execFile)) {
   function isFront(app, pinnedApp) {
@@ -25,7 +69,7 @@ function createApplications(native, run = promisify(execFile)) {
       if (!native.activateExisting?.(target.id))
         throw Error('Focus an open ' + target.name + ' window first. No input was sent.');
       for (let i = 0; i < 30 && !isFront(app, pinnedApp); i++) await pause(40, null, { signal });
-    } else if (!existingOnly && !isFront(app)) {
+    } else if (!existingOnly && (!isFront(app) || (native.windowAnchor && !native.windowAnchor(target.id, true)))) {
       try {
         await run('/usr/bin/open', ['-b', target.id], { signal, timeout: 5000 });
       } catch {
@@ -34,11 +78,14 @@ function createApplications(native, run = promisify(execFile)) {
       }
       const deadline = performance.now() + 6000;
       let probeAt = performance.now() + 375;
-      while (!isFront(app) && performance.now() < deadline) {
+      const needsWindow = target.id === 'com.apple.finder' && !!native.windowAnchor;
+      const visible = () => !needsWindow || !!native.windowAnchor(target.id, true);
+      while ((!isFront(app) || !visible()) && performance.now() < deadline) {
         await pause(75, null, { signal });
-        if (performance.now() < probeAt || isFront(app)) continue;
+        if (performance.now() < probeAt) continue;
         try {
-          const { stdout } = await run('/usr/bin/osascript', ['-l', 'JavaScript', '-e', foregroundProbe], {
+          const probe = needsWindow ? finderProbe : foregroundProbe;
+          const { stdout } = await run('/usr/bin/osascript', ['-l', 'JavaScript', '-e', probe], {
             signal, timeout: 750,
           });
           signal.throwIfAborted();
@@ -49,11 +96,29 @@ function createApplications(native, run = promisify(execFile)) {
         }
         probeAt = performance.now() + 1200;
       }
+      if (!visible()) throw Error('Finder is running but no visible Finder window was confirmed.');
     }
     signal.throwIfAborted();
     if (!isFront(app, pinnedApp))
       throw Error(target.name + ' did not come to the foreground. No input was sent.');
     return { verified: true, message: target.name + ' is in front.' };
+  }
+  async function quit(args, signal) {
+    const target = quitTarget(args);
+    if (!target || resolve(args.app)?.id !== target.id)
+      throw Error('The requested app changed. No quit was sent.');
+    signal.throwIfAborted();
+    const { stdout } = await run('/usr/bin/osascript', [
+      '-l', 'JavaScript', '-e', quitScript, target.id, target.current ? 'current' : 'named',
+    ], { signal, timeout: 8000 });
+    signal.throwIfAborted();
+    switch (stdout.trim()) {
+      case 'closed': return { verified: true, message: args.app + ' quit.' };
+      case 'absent': return { verified: true, message: args.app + ' is already closed.' };
+      case 'changed': throw Error('Focus changed. Name the app to quit.');
+      case 'ambiguous': throw Error('Multiple copies are running. No quit was sent.');
+      default: return { verified: false, message: 'Check ' + args.app + ' for a save prompt. I left it open.' };
+    }
   }
   async function newDocument(signal) {
     // Only the catalog's two Apple bundle IDs are permitted. No model-supplied
@@ -228,6 +293,6 @@ function createApplications(native, run = promisify(execFile)) {
       choose,
       visualFrame,
     );
-  return { activate, newTab, selectTab, closeTab, newDocument, isFront, finder, control };
+  return { activate, quit, newTab, selectTab, closeTab, newDocument, isFront, finder, control };
 }
 module.exports = { createApplications, tabScript, closeTabScript, selectTabScript };

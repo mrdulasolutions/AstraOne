@@ -33,6 +33,9 @@ const desktopCommands = (() => {
   const aliases = new Map();
   const catalogIds = new Map();
   const installed = new Map();
+  // Only a locally parsed app-close request carries this authority. Neither a
+  // model tool payload nor a serialized copy can manufacture it.
+  const quitTargets = new WeakMap();
   // Catalog aliases always take priority over untrusted app display names.
   function setInstalledApps(entries) {
     installed.clear();
@@ -98,6 +101,32 @@ const desktopCommands = (() => {
       }
     }
     return { name, explicit, target: found };
+  }
+  function appOperation(prompt, frontId) {
+    const text = requestText(prompt).replace(/\s+/g, ' ').replace(/(?:,? for me)?(?:,? please)?[?!.]*$/i, '');
+    if (/^(?:open(?: up)?|launch|activate|focus|show|bring up|switch to|go to|find) (?:the |my |a )?finder(?: app| application| window)?$/i.test(text))
+      return { action: 'activateApp', app: 'Finder' };
+    const close = text.match(/^(?:close|quit|exit) (.+)$/i);
+    if (!close) {
+      const launch = launchRequest(text);
+      if (launch?.target) return { action: 'activateApp', app: launch.target.name };
+      if (launch?.explicit || launch?.target === null)
+        return { error: 'No unique app matches that name. Check Workspace → Rescan.' };
+      return;
+    }
+    const name = close[1];
+    if (/\b(?:tab|window|document|file|folder|tabs|windows)$/i.test(name)) return;
+    const current = /^(?:(?:the|this|that|my) )?(?:(?:current|active|frontmost) )?(?:app|application)$/i.test(name);
+    const requested = current ? null : launchRequest('open ' + name);
+    const target = current ? foreground(frontId) : requested?.target;
+    if (!target && !current && !requested?.explicit && requested?.target !== null) return;
+    if (!target || resolve(target.name)?.id !== target.id)
+      return { error: 'Name one running app to quit.' };
+    if (['com.apple.finder', 'com.mrdulasolutions.astra-dock'].includes(target.id))
+      return { error: 'Choose an app other than Finder or AstraOne to quit.' };
+    const args = Object.freeze({ action: 'quitApp', app: target.name });
+    quitTargets.set(args, { id: target.id, current });
+    return args;
   }
   const folders = {
     desktop: '~/Desktop',
@@ -596,7 +625,7 @@ const desktopCommands = (() => {
       return '';
     return prompt
       .trim()
-      .replace(/^(?:hey )?astra[,!.]? /i, '')
+      .replace(/^(?:hey[,!]? )?astra[,!.:?]? /i, '')
       .replace(/^(?:(?:can|could|would) you )?(?:please )?/i, '')
       .replace(/[?!.]$/, '');
   }
@@ -770,8 +799,8 @@ const desktopCommands = (() => {
     const local = shortcut(command, frontId) || direct(request);
     if (local) return local;
     if (intent) return intent;
-    const target = launchRequest(command)?.target;
-    return target ? { action: 'activateApp', app: target.name } : null;
+    const operation = appOperation(request, frontId);
+    return operation?.action ? operation : null;
   }
   // A phrase is only invoked with "Run shortcut", in the chosen foreground
   // app. Re-parse saved commands locally on every use. Never relay stored
@@ -869,6 +898,8 @@ const desktopCommands = (() => {
   return {
     resolve,
     launchRequest,
+    appOperation,
+    quitTarget: (args) => quitTargets.get(args),
     plan,
     planSequence,
     displayPress,
